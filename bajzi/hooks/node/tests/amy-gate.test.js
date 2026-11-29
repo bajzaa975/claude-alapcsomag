@@ -75,6 +75,9 @@ test('copy of the r2 outside runtime/findings (plain or symlinked folder) -> den
   fs.mkdirSync(path.join(d, 'sub/runtime/findings'), { recursive: true });
   fs.copyFileSync(path.join(d, 'runtime/findings/s1-r2.md'), path.join(d, 'sub/runtime/findings/s1-r2.md'));
   denied(await gate(fcCmd('sub/runtime/findings/s1-r2.md'), { cwd: d, env: { CLAUDE_PROJECT_DIR: d } }), /runtime\/findings folder/);
+  fs.mkdirSync(path.join(d, 'runtime/out'));
+  fs.symlinkSync(path.join(d, 'runtime/findings/s1-r2.md'), path.join(d, 'runtime/out/s1-r2.md'));
+  denied(await gate(fcCmd('runtime/out/s1-r2.md'), { cwd: d }), /runtime\/findings folder/);
   assert.strictEqual(seen.length, 0);
 });
 

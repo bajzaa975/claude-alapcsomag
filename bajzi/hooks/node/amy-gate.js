@@ -47,7 +47,9 @@ function body(input) {
   // One anchor: FC keeps its ledger in the findings file's folder, so that folder must be the root's runtime/findings.
   const fdir = path.join(root, 'runtime', 'findings');
   const abs = path.resolve(cwd, p.file);
-  if (path.dirname(fs.realpathSync(abs)) !== fs.realpathSync(fdir)) return no('the findings file must be in the project runtime/findings folder');
+  // both the typed folder (where FC writes) and the file's real folder must be it; realpath throws on a missing path -> fail closed
+  const real = fs.realpathSync(fdir);
+  if (fs.realpathSync(path.dirname(abs)) !== real || path.dirname(fs.realpathSync(abs)) !== real) return no('the findings file must be in the project runtime/findings folder');
   const ledger = path.join(fdir, 'amy-round3.log');
   const rows = fs.existsSync(ledger) ? fs.readFileSync(ledger, 'utf8').split(/\r?\n/).map((l) => l.split('\t')) : [];
   if (rows.some((r) => r[2] === p.id)) return no('this authorisation was already used');
