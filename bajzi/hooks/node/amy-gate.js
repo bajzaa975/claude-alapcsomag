@@ -44,7 +44,11 @@ function body(input) {
   // anchored like critic-gate and FC's ledger: CLAUDE_PROJECT_DIR else cwd
   const root = path.resolve(String(process.env.CLAUDE_PROJECT_DIR || '') || cwd);
 
-  const ledger = path.join(root, 'runtime', 'findings', 'amy-round3.log');
+  // One anchor: FC keeps its ledger in the findings file's folder, so that folder must be the root's runtime/findings.
+  const fdir = path.join(root, 'runtime', 'findings');
+  const abs = path.resolve(cwd, p.file);
+  if (path.dirname(fs.realpathSync(abs)) !== fs.realpathSync(fdir)) return no('the findings file must be in the project runtime/findings folder');
+  const ledger = path.join(fdir, 'amy-round3.log');
   const rows = fs.existsSync(ledger) ? fs.readFileSync(ledger, 'utf8').split(/\r?\n/).map((l) => l.split('\t')) : [];
   if (rows.some((r) => r[2] === p.id)) return no('this authorisation was already used');
   if (rows.some((r) => r[1] === p.slice)) return no('this slice already had its Amy round 3');
@@ -66,7 +70,7 @@ function body(input) {
       if (rules.matchProtected(f, extra)) return { kind: 'deny', rule: 'amy-gate', reason: 'owner only: the slice touches a secret or key file' };
     }
   }
-  const text = fs.readFileSync(path.resolve(cwd, p.file), 'utf8');
+  const text = fs.readFileSync(abs, 'utf8');
   const F = require('../../lib/findings');
   const doc = F.parse(text);
   if (doc.kind !== 'findings' || doc.round !== 2 || doc.slice !== p.slice) return no('the findings file is not the round-2 file of this slice');

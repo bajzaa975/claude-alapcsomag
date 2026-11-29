@@ -1000,7 +1000,8 @@ on 200 and exits 0; any other outcome exits 1 with one reason line (never the to
 `... findings-cli.js" copy fixer <path> --amy <32 hex>` (the path may be quoted); `; & | < >`, backtick, `$(` or a newline -> deny. The
 path basename must be `<slice>-r2.md`. The hook runs `amy-fetch.js` with `spawnSync(process.execPath, ..., {timeout: 4000, env: process.env})`:
 the env is the hook's own (the claude process), never anything from the command. It allows only if `authority === "amy"`, the
-subject is exactly `bajzi-authorize round3 <slice>`, neither the id nor the slice is in the ledger and no exception applies. The ledger and slice-file lookups are anchored at `CLAUDE_PROJECT_DIR` else the tool call's cwd (as `critic-gate`); FC keeps its ledger in the folder of the findings file it is given (`copy fixer --amy`, `validate` of a `-r3.md`), never at cwd or `CLAUDE_PROJECT_DIR`, since Bash children do not get that variable; the findings path itself resolves against the cwd.
+subject is exactly `bajzi-authorize round3 <slice>`, neither the id nor the slice is in the ledger and no exception applies. The ledger and slice-file lookups are anchored at `CLAUDE_PROJECT_DIR` else the tool call's cwd (as `critic-gate`); FC keeps its ledger in the folder of the findings file it is given (`copy fixer --amy`, `validate` of a `-r3.md`), never at cwd or `CLAUDE_PROJECT_DIR`, since Bash children do not get that variable; the findings path itself resolves against the cwd. One anchor: the hook denies
+unless the findings file's real folder (symlinks resolved) is the project's `runtime/findings`, so FC's ledger is always the one the hook reads.
 
 **Fail closed.** The whole body is in a try/catch; a throw, a non-zero fetch, a timeout, unparsable JSON or missing env
 -> deny "round 3 stays the owner's call". (`runChecks` fails open on a throw; this check does not.)

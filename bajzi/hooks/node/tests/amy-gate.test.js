@@ -64,6 +64,28 @@ test('allow: valid stamp, right subject, clean slice; the bus gets pane + token 
   assert.ok(!r.stderr.includes(TOKEN));
 });
 
+test('copy of the r2 outside runtime/findings (plain or symlinked folder) -> deny, before the bus', async () => {
+  stamp(); seen.length = 0;
+  const d = repo();
+  fs.mkdirSync(path.join(d, 'runtime/tmp'));
+  fs.copyFileSync(path.join(d, 'runtime/findings/s1-r2.md'), path.join(d, 'runtime/tmp/s1-r2.md'));
+  denied(await gate(fcCmd('runtime/tmp/s1-r2.md'), { cwd: d }), /runtime\/findings folder/);
+  fs.symlinkSync(path.join(d, 'runtime/tmp'), path.join(d, 'runtime/findings/link'));
+  denied(await gate(fcCmd('runtime/findings/link/s1-r2.md'), { cwd: d }), /runtime\/findings folder/);
+  fs.mkdirSync(path.join(d, 'sub/runtime/findings'), { recursive: true });
+  fs.copyFileSync(path.join(d, 'runtime/findings/s1-r2.md'), path.join(d, 'sub/runtime/findings/s1-r2.md'));
+  denied(await gate(fcCmd('sub/runtime/findings/s1-r2.md'), { cwd: d, env: { CLAUDE_PROJECT_DIR: d } }), /runtime\/findings folder/);
+  assert.strictEqual(seen.length, 0);
+});
+
+test('allow: subfolder cwd with ../ path into the project runtime/findings', async () => {
+  stamp();
+  const d = repo();
+  fs.mkdirSync(path.join(d, 'sub'));
+  const r = await gate(fcCmd('../runtime/findings/s1-r2.md'), { cwd: path.join(d, 'sub'), env: { CLAUDE_PROJECT_DIR: d } });
+  assert.strictEqual(r.res, null);
+});
+
 test('allow: quoted path', async () => {
   stamp();
   const r = await gate(fcCmd('"runtime/findings/s1-r2.md"'), { cwd: repo() });
