@@ -1209,6 +1209,24 @@ test('FC copy fixer --amy: nothing but resolved/test-gap -> CLEAN, no ledger lin
   } finally { t.rm(); }
 });
 
+test('FC copy fixer --amy: ledger follows the findings file folder, not cwd; CLAUDE_PROJECT_DIR unset', () => {
+  const t = amyRepo();
+  try {
+    t.w('sub/.keep', '');
+    const run = (cwd, ...a) => require('child_process').spawnSync('node', [t.path.join(__dirname, '..', 'findings-cli.js'), ...a], { cwd, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: '' } });
+    const sub = t.path.join(t.d, 'sub');
+    const r = run(sub, 'copy', 'fixer', '../runtime/findings/s42-r2.md', '--amy', AMY);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(t.log(), new RegExp(`\\ts42\\t${AMY}\\n$`));
+    assert.ok(!t.fs.existsSync(t.path.join(sub, 'runtime')));
+    const again = run(t.d, 'copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', 'd'.repeat(32));
+    assert.strictEqual(again.status, 3);
+    assert.strictEqual(run(t.d, 'copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', AMY).status, 3);
+    t.w('runtime/findings/s42-r3.md', r2([['F1', 'major', 'open']]).replace('round 2', 'round 3'));
+    assert.strictEqual(run(sub, 'validate', '../runtime/findings/s42-r3.md').status, 0);
+  } finally { t.rm(); }
+});
+
 test('FC validate: -r3.md needs a ledger line for its slice; -r4.md is always exit 3', () => {
   const t = amyRepo();
   try {
