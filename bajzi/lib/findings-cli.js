@@ -61,7 +61,8 @@ const fwd = (p) => p.replace(/\\/g, '/');
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const BRIEF_MAX = 24000; // under dispatch-guard.sh R3 (24576 chars), with margin
 const read = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '');
-const LEDGER = at('amy-round3.log'); // `<ISO>\t<slice>\t<id>` per Amy-authorised round 3
+// `<ISO>\t<slice>\t<id>` per Amy-authorised round 3; anchored at CLAUDE_PROJECT_DIR else cwd, like the amy-gate hook
+const LEDGER = path.join(process.env.CLAUDE_PROJECT_DIR || process.cwd(), DIR, 'amy-round3.log');
 const ledgerRows = () => read(LEDGER).split(/\r?\n/).filter(Boolean).map((l) => l.split('\t'));
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -340,10 +341,13 @@ acceptance: ${s.acceptance}`);
       if (path.posix.basename(fwd(file)) !== `${doc.slice}-r2.md`) die(2, `${file}: name must be ${doc.slice}-r2.md`);
       if (fs.existsSync(path.posix.join(dir, `${doc.slice}-r3.md`))) die(3, `STOP: ${doc.slice}-r3.md exists; round 3 was already run`);
       if (ledgerRows().some((r) => r[2] === amyId)) die(3, 'STOP: this Amy authorisation was already used');
-      if (!doc.findings.some((f) => f.severity !== F.TEST_GAP)) return console.log('CLEAN: nothing to fix');
+      if (ledgerRows().some((r) => r[1] === doc.slice)) die(3, `STOP: ${doc.slice} already had its Amy round 3`);
+      // Only OPEN findings are work for round 3 (the gate screens only open ones); resolved blocks are dropped.
+      const done = new Set(doc.findings.filter((f) => f.status === 'resolved').map((f) => f.id));
+      if (!doc.findings.some((f) => f.severity !== F.TEST_GAP && !done.has(f.id))) return console.log('CLEAN: nothing to fix');
       const out = fwd(file).replace(/\.md$/, '.fixer.md');
-      fs.writeFileSync(out, F.stripForFixer(read(file)));
-      fs.mkdirSync(DIR, { recursive: true });
+      fs.writeFileSync(out, F.stripForFixer(read(file)).split(/^(?=## )/m).filter((b) => !done.has((/^## (\S+)/.exec(b) || [])[1])).join(''));
+      fs.mkdirSync(path.dirname(LEDGER), { recursive: true });
       fs.appendFileSync(LEDGER, `${new Date().toISOString()}\t${doc.slice}\t${amyId}\n`);
       return console.log(out);
     }

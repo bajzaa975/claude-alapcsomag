@@ -1146,6 +1146,34 @@ test('FC copy fixer --amy: the same id again, or an existing -r3.md, -> exit 3',
   } finally { t.rm(); }
 });
 
+test('FC copy fixer --amy: a second message id for the same slice -> exit 3', () => {
+  const t = amyRepo();
+  try {
+    assert.strictEqual(t.run('copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', AMY).status, 0);
+    const r = t.run('copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', 'd'.repeat(32));
+    assert.strictEqual(r.status, 3);
+    assert.match(r.stderr, /already had its Amy round 3/);
+    assert.strictEqual(t.log().split('\n').filter(Boolean).length, 1);
+  } finally { t.rm(); }
+});
+
+test('FC copy fixer --amy: the copy names only open findings; all resolved -> CLEAN, no ledger line', () => {
+  const t = amyRepo([['F1', 'major', 'open'], ['F2', 'major', 'resolved']]);
+  try {
+    assert.strictEqual(t.run('copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', AMY).status, 0);
+    const copy = t.fs.readFileSync(t.path.join(t.d, 'runtime/findings/s42-r2.fixer.md'), 'utf8');
+    assert.match(copy, /## F1 /);
+    assert.ok(!/F2/.test(copy));
+  } finally { t.rm(); }
+  const u = amyRepo([['F1', 'major', 'resolved']]);
+  try {
+    const r = u.run('copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', AMY);
+    assert.strictEqual(r.status, 0);
+    assert.match(r.stdout, /^CLEAN/);
+    assert.strictEqual(u.log(), '');
+  } finally { u.rm(); }
+});
+
 test('FC copy fixer --amy: bad id format -> exit 2, nothing written', () => {
   const t = amyRepo();
   try {

@@ -40,7 +40,7 @@ function repo({ files = 'src/a.js', finding = 'a plain defect', status = 'open' 
 
 async function gate(command, { cwd, env = {}, input } = {}) {
   await listening;
-  const base = { ...process.env, ORCH_BUS_URL: `http://127.0.0.1:${server.address().port}`, ORCH_BUS_PANE: 'pane-1', ORCH_BUS_TOKEN: TOKEN };
+  const base = { ...process.env, CLAUDE_PROJECT_DIR: undefined, ORCH_BUS_URL: `http://127.0.0.1:${server.address().port}`, ORCH_BUS_PANE: 'pane-1', ORCH_BUS_TOKEN: TOKEN };
   const e = { ...base, ...env };
   for (const k of Object.keys(e)) if (e[k] === undefined) delete e[k];
   const arg = JSON.stringify(input || { tool_name: 'Bash', tool_input: { command }, cwd });
@@ -129,7 +129,33 @@ test('replay: id already in the ledger -> deny, no bus call', async () => {
   denied(await gate(fcCmd('runtime/findings/s1-r2.md'), { cwd: d }), /already used/);
   assert.strictEqual(seen.length, 0);
   stamp({ id: ID2 });
+  denied(await gate(fcCmd('runtime/findings/s1-r2.md', ID2), { cwd: d }), /already had its Amy round 3/);
+  fs.writeFileSync(path.join(d, 'runtime/findings/amy-round3.log'), `2026-01-01T00:00:00Z\ts9\t${ID}\n`);
   assert.strictEqual((await gate(fcCmd('runtime/findings/s1-r2.md', ID2), { cwd: d })).res, null);
+});
+
+test('cwd = a subdirectory: absolute findings path, slice files names .env -> owner only', async () => {
+  stamp();
+  const d = repo({ files: 'src/a.js, config/.env' });
+  fs.mkdirSync(path.join(d, 'sub'));
+  const abs = path.join(d, 'runtime/findings/s1-r2.md');
+  denied(await gate(fcCmd(abs), { cwd: path.join(d, 'sub'), env: { CLAUDE_PROJECT_DIR: d } }), /^owner only:/);
+});
+
+test('cwd = a subdirectory: the ledger at the project root still denies a replay', async () => {
+  stamp(); seen.length = 0;
+  const d = repo();
+  fs.mkdirSync(path.join(d, 'sub'));
+  fs.writeFileSync(path.join(d, 'runtime/findings/amy-round3.log'), `2026-01-01T00:00:00Z\ts1\t${ID}\n`);
+  denied(await gate(fcCmd('../runtime/findings/s1-r2.md'), { cwd: path.join(d, 'sub'), env: { CLAUDE_PROJECT_DIR: d } }), /already used/);
+  assert.strictEqual(seen.length, 0);
+});
+
+test('commands that only mention --amy -> null', async () => {
+  seen.length = 0;
+  const d = repo();
+  for (const c of ['grep -rn -- --amy bajzi/', 'git commit -m "document --amy"']) assert.strictEqual((await gate(c, { cwd: d })).res, null);
+  assert.strictEqual(seen.length, 0);
 });
 
 test('chained or redirected command -> deny', async () => {

@@ -1,13 +1,16 @@
 'use strict';
 // PreToolUse Bash/PowerShell check: a round-3 fix may start on an Amy authorisation, proven by the
-// workspace bus server. Acts ONLY on a command containing `--amy`; anything else -> null (no stamp =
+// workspace bus server. Acts ONLY on a command naming findings-cli, `copy fixer` and `--amy`; anything else -> null (no stamp =
 // behaviour unchanged). Allows only a single `findings-cli.js copy fixer <slice>-r2.md --amy <32 hex>` call
 // whose message the server vouches for (`authority: "amy"` for THIS pane, read now), whose subject is exactly
-// `bajzi-authorize round3 <slice>`, whose id is not in runtime/findings/amy-round3.log, and which hits no
+// `bajzi-authorize round3 <slice>`, whose id and slice are not in runtime/findings/amy-round3.log, and which hits no
 // owner-only exception. FAILS CLOSED: unlike the other pre-tool checks a throw here is a deny.
 // ponytail: the guarantee is only that a stamp cannot be minted or faked (server-computed authority, the
 // hook's env is the claude process's, single-use ids). The session can still bypass FC by hand-writing a
 // fixer file, or by an obfuscated command this regex misses (pre-existing ceiling, not closed here).
+// ponytail: accepted risk (owner decision): while the bus is down, anything answering on the bus address is
+// trusted, so the session could listen there itself; the reply is not signed. Same ceiling class as a
+// hand-written fixer file. Add response signing only if that ever bites.
 // ponytail: the deploy/money/mail/delete screen is a keyword heuristic; a classifier if it misfires.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -33,16 +36,18 @@ function parseCommand(cmd) {
 
 function body(input) {
   const cmd = String((input.tool_input || {}).command || '');
-  if (!cmd.includes('--amy')) return null;
+  // Fires only on a findings-cli `copy fixer ... --amy` call; other commands that merely name the flag pass.
+  if (!cmd.includes('--amy') || !cmd.includes('findings-cli') || !/copy\s+fixer/.test(cmd)) return null;
   const p = parseCommand(cmd);
   if (p.why) return no(p.why);
-  const cwd = input.cwd || process.cwd();
-  const root = path.resolve(String(cwd));
+  const cwd = path.resolve(String(input.cwd || process.cwd()));
+  // anchored like critic-gate and FC's ledger: CLAUDE_PROJECT_DIR else cwd
+  const root = path.resolve(String(process.env.CLAUDE_PROJECT_DIR || '') || cwd);
 
   const ledger = path.join(root, 'runtime', 'findings', 'amy-round3.log');
-  if (fs.existsSync(ledger) && fs.readFileSync(ledger, 'utf8').split(/\r?\n/).some((l) => l.split('\t')[2] === p.id)) {
-    return no('this authorisation was already used');
-  }
+  const rows = fs.existsSync(ledger) ? fs.readFileSync(ledger, 'utf8').split(/\r?\n/).map((l) => l.split('\t')) : [];
+  if (rows.some((r) => r[2] === p.id)) return no('this authorisation was already used');
+  if (rows.some((r) => r[1] === p.slice)) return no('this slice already had its Amy round 3');
 
   const r = spawnSync(process.execPath, [path.join(__dirname, 'amy-fetch.js'), p.id], { timeout: 4000, env: process.env, encoding: 'utf8' });
   if (r.error || r.status !== 0) return no('the bus did not confirm the message');
@@ -61,7 +66,7 @@ function body(input) {
       if (rules.matchProtected(f, extra)) return { kind: 'deny', rule: 'amy-gate', reason: 'owner only: the slice touches a secret or key file' };
     }
   }
-  const text = fs.readFileSync(path.resolve(root, p.file), 'utf8');
+  const text = fs.readFileSync(path.resolve(cwd, p.file), 'utf8');
   const F = require('../../lib/findings');
   const doc = F.parse(text);
   if (doc.kind !== 'findings' || doc.round !== 2 || doc.slice !== p.slice) return no('the findings file is not the round-2 file of this slice');
