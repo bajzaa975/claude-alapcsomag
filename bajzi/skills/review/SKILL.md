@@ -30,7 +30,7 @@ the skill has no other round.
    verbatim, including any `DEBT CAP HIT` line, then list the new `needs-owner.md` lines. Exit 4 =
    the owner lines are written but `debt.md` refused the merge (the ids it names are NOT parked):
    print it and tell the owner. Then step 7 (the closing gate and report run before the stop). STOP after step 7: there is no
-   further round in the skill; a third round is the owner's call, started by hand.
+   further round in the skill; a third round is the owner's call, started by hand, or an Amy authorisation message for this slice (`FC copy fixer <slice>-r2.md --amy <message-id>`, subject `bajzi-authorize round3 <slice>`); never ask Amy for it yourself.
    Under autopilot the autopilot skill's follow-up-slice rule applies instead.
 7. **Sprint end** (after a round-1 `CLEAN`, after the round-2 close, same for a lone slice). For a plan sprint (slice ids `<stem>-t<N>`) first run
    `FC ledger "<stem>"` (stem = the slice id without `-t<N>`) and print its line. The repo's full gate (the command its README
