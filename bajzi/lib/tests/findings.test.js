@@ -1109,3 +1109,140 @@ for (const [pos, text] of [
     fs.rmSync(d, { recursive: true, force: true });
   });
 }
+
+// ---------- FC copy fixer --amy / validate round 3 (Amy authorisation) ----------
+
+const AMY = 'c'.repeat(32);
+function amyRepo(rows = [['F1', 'major', 'open'], ['F2', 'minor', 'resolved']]) {
+  const t = cliRepo('amy-');
+  t.w('runtime/findings/s42-r2.md', r2(rows));
+  t.log = () => (t.fs.existsSync(t.path.join(t.d, 'runtime/findings/amy-round3.log')) ? t.fs.readFileSync(t.path.join(t.d, 'runtime/findings/amy-round3.log'), 'utf8') : '');
+  return t;
+}
+
+test('FC copy fixer --amy: writes the fixer copy and one ledger line', () => {
+  const t = amyRepo();
+  try {
+    const r = t.run('copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', AMY);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stdout.trim(), 'runtime/findings/s42-r2.fixer.md');
+    assert.ok(!/blocker|major|minor|why_severity/.test(t.fs.readFileSync(t.path.join(t.d, 'runtime/findings/s42-r2.fixer.md'), 'utf8')));
+    assert.match(t.log(), new RegExp(`^\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z\\ts42\\t${AMY}\\n$`));
+  } finally { t.rm(); }
+});
+
+test('FC copy fixer --amy: the same id again, or an existing -r3.md, -> exit 3', () => {
+  const t = amyRepo();
+  try {
+    assert.strictEqual(t.run('copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', AMY).status, 0);
+    const again = t.run('copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', AMY);
+    assert.strictEqual(again.status, 3);
+    assert.match(again.stderr, /already used/);
+    t.w('runtime/findings/s42-r3.md', 'x');
+    const r3 = t.run('copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', 'd'.repeat(32));
+    assert.strictEqual(r3.status, 3);
+    assert.match(r3.stderr, /s42-r3\.md exists/);
+    assert.strictEqual(t.log().split('\n').filter(Boolean).length, 1);
+  } finally { t.rm(); }
+});
+
+test('FC copy fixer --amy: a second message id for the same slice -> exit 3', () => {
+  const t = amyRepo();
+  try {
+    assert.strictEqual(t.run('copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', AMY).status, 0);
+    const r = t.run('copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', 'd'.repeat(32));
+    assert.strictEqual(r.status, 3);
+    assert.match(r.stderr, /already had its Amy round 3/);
+    assert.strictEqual(t.log().split('\n').filter(Boolean).length, 1);
+  } finally { t.rm(); }
+});
+
+test('FC copy fixer --amy: the copy names only open findings; all resolved -> CLEAN, no ledger line', () => {
+  const t = amyRepo([['F1', 'major', 'open'], ['F2', 'major', 'resolved']]);
+  try {
+    assert.strictEqual(t.run('copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', AMY).status, 0);
+    const copy = t.fs.readFileSync(t.path.join(t.d, 'runtime/findings/s42-r2.fixer.md'), 'utf8');
+    assert.match(copy, /## F1 /);
+    assert.ok(!/F2/.test(copy));
+  } finally { t.rm(); }
+  const u = amyRepo([['F1', 'major', 'resolved']]);
+  try {
+    const r = u.run('copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', AMY);
+    assert.strictEqual(r.status, 0);
+    assert.match(r.stdout, /^CLEAN/);
+    assert.strictEqual(u.log(), '');
+  } finally { u.rm(); }
+});
+
+test('FC copy fixer --amy: bad id format -> exit 2, nothing written', () => {
+  const t = amyRepo();
+  try {
+    for (const id of ['abc', 'C'.repeat(32), 'c'.repeat(31), 'g'.repeat(32), undefined]) {
+      const r = id === undefined ? t.run('copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy') : t.run('copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', id);
+      assert.strictEqual(r.status, 2, String(id));
+    }
+    assert.strictEqual(t.run('copy', 'fixer', 'runtime/findings/s42-r2.md', '--other', AMY).status, 2);
+    assert.strictEqual(t.log(), '');
+    assert.ok(!t.fs.existsSync(t.path.join(t.d, 'runtime/findings/s42-r2.fixer.md')));
+  } finally { t.rm(); }
+});
+
+test('FC copy fixer --amy: a round-1 file, an r3 file -> exit 3; without --amy a round-2 file is still STOP', () => {
+  const t = amyRepo();
+  try {
+    t.w('runtime/findings/s42-r1.md', r1([['F1', 'major', 'open']]));
+    assert.strictEqual(t.run('copy', 'fixer', 'runtime/findings/s42-r1.md', '--amy', AMY).status, 3);
+    t.w('runtime/findings/s42-r3.md', r2([['F1', 'major', 'open']]).replace('round 2', 'round 3'));
+    assert.strictEqual(t.run('copy', 'fixer', 'runtime/findings/s42-r3.md', '--amy', AMY).status, 3);
+    assert.strictEqual(t.run('copy', 'fixer', 'runtime/findings/s42-r2.md').status, 3);
+    assert.strictEqual(t.log(), '');
+  } finally { t.rm(); }
+});
+
+test('FC copy fixer --amy: nothing but resolved/test-gap -> CLEAN, no ledger line', () => {
+  const t = amyRepo([['G1', 'test-gap', 'open']]);
+  try {
+    const r = t.run('copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', AMY);
+    assert.strictEqual(r.status, 0);
+    assert.match(r.stdout, /^CLEAN/);
+    assert.strictEqual(t.log(), '');
+  } finally { t.rm(); }
+});
+
+test('FC copy fixer --amy: ledger follows the findings file folder, not cwd; CLAUDE_PROJECT_DIR unset', () => {
+  const t = amyRepo();
+  try {
+    t.w('sub/.keep', '');
+    const run = (cwd, ...a) => require('child_process').spawnSync('node', [t.path.join(__dirname, '..', 'findings-cli.js'), ...a], { cwd, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: '' } });
+    const sub = t.path.join(t.d, 'sub');
+    const r = run(sub, 'copy', 'fixer', '../runtime/findings/s42-r2.md', '--amy', AMY);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(t.log(), new RegExp(`\\ts42\\t${AMY}\\n$`));
+    assert.ok(!t.fs.existsSync(t.path.join(sub, 'runtime')));
+    const again = run(t.d, 'copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', 'd'.repeat(32));
+    assert.strictEqual(again.status, 3);
+    assert.strictEqual(run(t.d, 'copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', AMY).status, 3);
+    t.w('runtime/findings/s42-r3.md', r2([['F1', 'major', 'open']]).replace('round 2', 'round 3'));
+    assert.strictEqual(run(sub, 'validate', '../runtime/findings/s42-r3.md').status, 0);
+  } finally { t.rm(); }
+});
+
+test('FC validate: -r3.md needs a ledger line for its slice; -r4.md is always exit 3', () => {
+  const t = amyRepo();
+  try {
+    const r3 = r2([['F1', 'major', 'open']]).replace('round 2', 'round 3');
+    t.w('runtime/findings/s42-r3.md', r3);
+    assert.strictEqual(t.run('validate', 'runtime/findings/s42-r3.md').status, 3);
+    t.w('runtime/findings/amy-round3.log', `2026-01-01T00:00:00Z\tother\t${AMY}\n`);
+    assert.strictEqual(t.run('validate', 'runtime/findings/s42-r3.md').status, 3);
+    t.w('runtime/findings/amy-round3.log', `2026-01-01T00:00:00Z\ts42\t${AMY}\n`);
+    const ok = t.run('validate', 'runtime/findings/s42-r3.md');
+    assert.strictEqual(ok.status, 0, ok.stderr);
+    assert.match(ok.stdout, /^FINDINGS 1 /);
+    t.w('runtime/findings/s42-r4.md', r3.replace('round 3', 'round 4'));
+    assert.strictEqual(t.run('validate', 'runtime/findings/s42-r4.md').status, 3);
+    // a r3-named file whose title says another round is still a name error, not a pass
+    t.w('runtime/findings/s42-r3.md', r2([['F1', 'major', 'open']]));
+    assert.strictEqual(t.run('validate', 'runtime/findings/s42-r3.md').status, 2);
+  } finally { t.rm(); }
+});

@@ -12,6 +12,7 @@ const CHECKS = [
   ['context-guard', () => true, () => require('./context-guard')],
   ['secret-guard', t => /^(?:Read|Grep|Glob|Bash|PowerShell)$/.test(t), () => require('./secret-guard')],
   ['kill-guard', t => /^(?:Bash|PowerShell)$/.test(t), () => require('./kill-guard')],
+  ['amy-gate', t => /^(?:Bash|PowerShell)$/.test(t), () => require('./amy-gate')], // fail-closed inside (a throw = deny)
   ['writer-guard', t => /^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(t), () => require('./writer-guard')],
   ['saver-guard', t => /^(?:Edit|Write|MultiEdit|NotebookEdit|Agent|Task|Bash|PowerShell)$/.test(t), () => require('./saver-guard')],
   ['critic-gate', t => t === 'Skill', () => require('./critic-gate')],

@@ -33,6 +33,9 @@
 //                                  `range: <base>..<tip>` from the oldest `<stem>-t<N>: implement` commit
 //   copy fixer <findings|debt>     writes <file>.fixer.md; a round-2 file, or an r1 whose slice
 //                                  already has an r2 -> STOP (exit 3)
+//   copy fixer <slice>-r2.md --amy <32 hex>   round 3 on an Amy authorisation (bus message id, checked by the
+//                                  amy-gate hook): single use, appended to runtime/findings/amy-round3.log
+//                                  (`<ISO>\t<slice>\t<id>`); an r3 file, an existing -r3.md or a used id -> exit 3
 //   copy blind                     writes debt.blind.md (severity-stripped, D7)
 //   brief review <slice> <1|2> <base>..<tip>   writes the full diff to runtime/briefs/<slice>-r<n>.diff
 //                                  and the reviewer brief (paths, not contents); prints its path;
@@ -58,6 +61,9 @@ const fwd = (p) => p.replace(/\\/g, '/');
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const BRIEF_MAX = 24000; // under dispatch-guard.sh R3 (24576 chars), with margin
 const read = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '');
+// `<ISO>\t<slice>\t<id>` per Amy-authorised round 3; lives in the folder of the findings file given (never cwd or CLAUDE_PROJECT_DIR)
+const ledgerOf = (file) => path.join(path.dirname(file), 'amy-round3.log');
+const ledgerRows = (file) => read(ledgerOf(file)).split(/\r?\n/).filter(Boolean).map((l) => l.split('\t'));
 const today = () => new Date().toISOString().slice(0, 10);
 
 function die(code, msg) { process.stderr.write(`${msg}\n`); process.exit(code); }
@@ -301,25 +307,52 @@ acceptance: ${s.acceptance}`);
   validate(file) {
     if (!file) die(2, 'usage: validate <findings-file>');
     const m = path.basename(file).match(/^(.+)-r(\d+)\.md$/);
-    if (m && Number(m[2]) > 2) die(3, `STOP: round ${m[2]} is not a skill round; round 3 is the owner's call`);
-    const doc = mustParse(mustRead(file), file);
+    if (m && Number(m[2]) > 3) die(3, `STOP: round ${m[2]} is not a skill round; there is no round ${m[2]}`);
+    let text = mustRead(file);
+    const r3 = m && m[2] === '3';
+    if (r3) {
+      if (!ledgerRows(file).some((r) => r[1] === m[1])) die(3, `STOP: round 3 is not a skill round; round 3 is the owner's call (or an Amy authorisation)`);
+      const shim = text.replace(/^(\s*# Findings · \S+ · round )3\b/, '$12'); // round-3 files use the round-2 grammar
+      if (shim === text) die(2, `${file}: name must be ${m[1]}-r${m[2]}.md and its title "round 3"`);
+      text = shim;
+    }
+    const doc = mustParse(text, file);
     if (doc.kind !== 'findings') die(2, `${file}: not a findings file`);
-    if (!m || m[1] !== doc.slice || Number(m[2]) !== doc.round) die(2, `${file}: name must be ${doc.slice}-r${doc.round}.md`);
+    if (!m || m[1] !== doc.slice || (r3 ? doc.round !== 2 : Number(m[2]) !== doc.round)) die(2, `${file}: name must be ${doc.slice}-r${doc.round}.md`);
     const open = doc.findings.filter((f) => f.status !== 'resolved');
     const counts = [...F.SEVERITIES].reverse().concat(F.TEST_GAP).map((s) => `${s} ${open.filter((f) => f.severity === s).length}`);
     console.log(`${doc.header.verdict} · ${counts.join(' · ')}`);
   },
 
-  copy(kind, file) {
+  copy(kind, file, flag, amyId) {
     if (kind === 'blind') {
       fs.writeFileSync(at('debt.blind.md'), F.stripSeverity(mustRead(at('debt.md'))));
       return console.log(at('debt.blind.md'));
     }
     if (kind !== 'fixer' || !file) die(2, 'usage: copy fixer <findings-file> | copy blind');
+    if (/-r([3-9]|\d\d+)\.md$/.test(fwd(file))) die(3, 'STOP: there is no fixer copy past round 2 (no round 4)');
+    if (flag !== undefined && (flag !== '--amy' || !/^[0-9a-f]{32}$/.test(amyId || ''))) die(2, 'usage: copy fixer <findings-file> [--amy <32 hex message id>]');
     const doc = mustParse(mustRead(file), file);
+    if (flag) {
+      // Round 3 on an Amy authorisation (the hook proved it): exactly round 2 -> 3, once per message id.
+      const dir = path.posix.dirname(fwd(file));
+      if (doc.kind !== 'findings' || doc.round !== 2) die(3, 'STOP: --amy applies to a round-2 findings file only; there is no round 4');
+      checkId(doc.slice);
+      if (path.posix.basename(fwd(file)) !== `${doc.slice}-r2.md`) die(2, `${file}: name must be ${doc.slice}-r2.md`);
+      if (fs.existsSync(path.posix.join(dir, `${doc.slice}-r3.md`))) die(3, `STOP: ${doc.slice}-r3.md exists; round 3 was already run`);
+      if (ledgerRows(file).some((r) => r[2] === amyId)) die(3, 'STOP: this Amy authorisation was already used');
+      if (ledgerRows(file).some((r) => r[1] === doc.slice)) die(3, `STOP: ${doc.slice} already had its Amy round 3`);
+      // Only OPEN findings are work for round 3 (the gate screens only open ones); resolved blocks are dropped.
+      const done = new Set(doc.findings.filter((f) => f.status === 'resolved').map((f) => f.id));
+      if (!doc.findings.some((f) => f.severity !== F.TEST_GAP && !done.has(f.id))) return console.log('CLEAN: nothing to fix');
+      const out = fwd(file).replace(/\.md$/, '.fixer.md');
+      fs.writeFileSync(out, F.stripForFixer(read(file)).split(/^(?=## )/m).filter((b) => !done.has((/^## (\S+)/.exec(b) || [])[1])).join(''));
+      fs.appendFileSync(ledgerOf(file), `${new Date().toISOString()}\t${doc.slice}\t${amyId}\n`);
+      return console.log(out);
+    }
     const r2 = doc.kind === 'findings' ? path.posix.join(path.posix.dirname(fwd(file)), `${doc.slice}-r2.md`) : '';
     if (doc.kind === 'findings' && (doc.round === 2 || fs.existsSync(r2))) {
-      die(3, `STOP: round 2 was the last skill round${doc.round === 2 ? '' : ` (${r2} exists)`}; what is open is routed by close. Round 3 is the owner's call.`);
+      die(3, `STOP: round 2 was the last skill round${doc.round === 2 ? '' : ` (${r2} exists)`}; what is open is routed by close. Round 3 is the owner's call (or an Amy authorisation).`);
     }
     if (!doc.findings.some((f) => f.severity !== F.TEST_GAP)) return console.log('CLEAN: nothing to fix');
     const out = fwd(file).replace(/\.md$/, '.fixer.md');

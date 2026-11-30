@@ -1044,7 +1044,13 @@ if [ $rc -eq 3 ] && printf '%s' "$out" | grep -q 'STOP' && [ ! -f "$FD/s1-r2.fix
 cp "$FD/s1-r2.md" "$FD/s1-r3.md"
 out="$(cli validate runtime/findings/s1-r3.md 2>&1)"; rc=$?
 [ $rc -eq 3 ] && pass "16a3 round-3 file refused (exit 3)" || fail "16a3 round 3 accepted" "rc=$rc $out"
-rm -f "$FD/s1-r3.md"
+# 16a6: an Amy ledger line for s1 lets validate pass the round check on s1-r3.md (round-2 grammar, title round 3); r4 still exit 3.
+sed -i '1s/round 2/round 3/' "$FD/s1-r3.md"
+printf '2026-01-01T00:00:00Z\ts1\t%s\n' "$(printf 'a%.0s' $(seq 32))" > "$FD/amy-round3.log"
+out="$(cli validate runtime/findings/s1-r3.md 2>&1)"; rc=$?
+cp "$FD/s1-r3.md" "$FD/s1-r4.md"; out4="$(cli validate runtime/findings/s1-r4.md 2>&1)"; rc4=$?
+if [ $rc -eq 0 ] && [ $rc4 -eq 3 ]; then pass "16a6 ledger line -> r3 validates, r4 still exit 3"; else fail "16a6 amy ledger" "rc=$rc $out rc4=$rc4 $out4"; fi
+rm -f "$FD/s1-r3.md" "$FD/s1-r4.md" "$FD/amy-round3.log"
 if grep -q 'copy fixer' "$SKILLS/fix/SKILL.md" && grep -q 'STOP' "$SKILLS/fix/SKILL.md" \
     && ! grep -qE -- '--round 3' "$SKILLS/fix/SKILL.md" "$SKILLS/review/SKILL.md"; then
     pass "16a4 fix SKILL.md stops after round 2, no round-3 call"; else fail "16a4 fix SKILL.md" "round cap text missing"; fi
