@@ -441,6 +441,16 @@ test('task file: a staged path outside the task file list blocks (exit 1) before
   const bin = fakes({ gitleaks: CLEAN });
   const x = gate(r, bin);
   assert.strictEqual(x.code, 1, x.out);
-  assert.match(x.out, /task 12 may only change its listed files; outside the list: README\.md\. Update the file list in the task issue \(https:\/\/example\.test\/i\/12\) and restart the task, or ask the owner\./);
+  assert.match(x.out, /task 12 may only change its listed files; outside the list: README\.md\. Add the file to the exclusive-files of the task issue \(https:\/\/example\.test\/i\/12\), then refresh the task files \(task_files_refresh\), or ask the owner\./);
   assert.deepStrictEqual(calls(bin, 'gitleaks'), []);
+});
+
+test('task file: refusal names the task and issue even with a byte-order mark', () => {
+  const r = repo({ 'src/a.txt': 'a\n', 'README.md': 'r\n' });
+  git(r, 'symbolic-ref', 'HEAD', 'refs/heads/dev/12-login');
+  fs.writeFileSync(path.join(r, '.git', 'bajzi-task-files.json'), '\uFEFF' + JSON.stringify({ v: 1, branch: 'dev/12-login', task_id: '12', issue: 'https://example.test/i/12', files: ['src/**'] }));
+  const x = gate(r, fakes({ gitleaks: CLEAN }));
+  assert.strictEqual(x.code, 1, x.out);
+  assert.match(x.out, /task 12 may only change/);
+  assert.match(x.out, /https:\/\/example\.test\/i\/12/);
 });

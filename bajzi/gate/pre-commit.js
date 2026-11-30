@@ -298,13 +298,15 @@ function checkTaskFiles({ gitDir, branch, staged }) {
     process.stderr.write('gate: task-file guard skipped (this Node has no path.matchesGlob)\n');
     return skip('no-glob');
   }
-  const listed = p => t.files.some(g => path.posix.matchesGlob(p, g));
+  // matchesGlob skips dot files; mask each segment's leading dot on both sides so `src/**` lists `src/.x`.
+  const mask = x => x.replace(/(^|\/)\./g, '$1\u0001');
+  const listed = p => t.files.some(g => path.posix.matchesGlob(mask(p), mask(g)));
   const offending = [];
   for (const s of staged) {
     // A rename touches both sides; either side outside the list refuses the commit, naming that side.
     for (const p of [s.path, s.oldPath]) if (p !== undefined && !listed(p)) offending.push(p);
   }
-  return { ok: offending.length === 0, offending };
+  return { ok: offending.length === 0, offending, task: t };
 }
 
 // Guard wrapper: fails open on detached HEAD and git errors.
@@ -324,9 +326,8 @@ function taskFileGuard(root) {
   const gitDir = gd.stdout.trim();
   const res = checkTaskFiles({ gitDir, branch: br.stdout.trim(), staged });
   if (res.ok) return 0;
-  let t = {};
-  try { t = JSON.parse(fs.readFileSync(path.join(gitDir, 'bajzi-task-files.json'), 'utf8')); } catch { /* checked above */ }
-  process.stderr.write(`bajzi gate: task ${t.task_id} may only change its listed files; outside the list: ${res.offending.join(', ')}. Update the file list in the task issue (${t.issue}) and restart the task, or ask the owner.\n`);
+  const t = res.task;
+  process.stderr.write(`bajzi gate: task ${t.task_id} may only change its listed files; outside the list: ${res.offending.join(', ')}. Add the file to the exclusive-files of the task issue (${t.issue}), then refresh the task files (task_files_refresh), or ask the owner.\n`);
   return 1;
 }
 

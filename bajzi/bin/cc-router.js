@@ -289,23 +289,48 @@ function cmdUsage(rest) {
   return true;
 }
 
-// --- step0: tokens a session spends before its first edit (search waste). ---
-let step0Pending = false;   // --step0 is async: the top level returns instead of exiting, the callback exits
+// --- step0: tokens a session spends before its first edit (search waste). Inlined: the file is installed alone. ---
+const STEP0_EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+function step0File(file) {
+  const turns = [], byId = new Map();   // one entry per distinct message.id, in order
+  let editTurn = null;                  // 1-based
+  const n = v => (Number.isFinite(v) ? v : 0);
+  let text; try { text = fs.readFileSync(file, 'utf8'); } catch (_) { text = ''; }
+  for (const l of text.split('\n')) {
+    let o; try { o = JSON.parse(l); } catch (_) { continue; }
+    const m = o && o.type === 'assistant' ? o.message : null;
+    if (!m || typeof m.usage !== 'object' || m.usage === null) continue;
+    const id = typeof m.id === 'string' ? m.id : null;
+    let i = id ? byId.get(id) : undefined;
+    if (i === undefined) {
+      const u = m.usage;
+      turns.push(n(u.input_tokens) + n(u.cache_creation_input_tokens) + n(u.output_tokens));
+      i = turns.length - 1;
+      if (id) byId.set(id, i);
+    }
+    if (editTurn === null && Array.isArray(m.content) && m.content.some(b => b && b.type === 'tool_use' && STEP0_EDITS.has(b.name))) editTurn = i + 1;
+  }
+  const total = turns.reduce((a, b) => a + b, 0);
+  const before = editTurn === null ? total : turns.slice(0, editTurn - 1).reduce((a, b) => a + b, 0);
+  return { session: path.basename(file, '.jsonl'), tokens_before_edit: before, tokens_total: total, first_edit_turn: editTurn };
+}
+// ponytail: sub-agent search tokens not counted; add a subagents/ scan if the main-thread number looks too low.
+function step0(root, since) {
+  return listJsonl(root).filter(f => !f.split(path.sep).includes('subagents'))
+    .filter(f => { try { return fs.statSync(f).mtimeMs >= since; } catch (_) { return false; } }).map(step0File);
+}
 function cmdStep0(rest) {
   const bad = rest.find(x => x.startsWith('--') && x !== '--json');
   if (bad) die('unknown option ' + bad + '\nusage: worker --step0 [since] [--json]', 64);
   const since = parseSince(rest.find(x => x !== '--json'));
   if (!since) die('usage: worker --step0 [since] [--json]   since: same forms as --usage', 64);
-  const root = process.env.CC_PROJECTS_DIR || path.join(DIR, 'projects');
-  step0Pending = true;
-  require('../lib/step0').step0(root, since).then(rows => {
-    if (rest.includes('--json')) { console.log(JSON.stringify(rows, null, 2)); return; }
-    const sh = r => (r.tokens_total ? Math.round(100 * r.tokens_before_edit / r.tokens_total) : 0);
-    for (const r of rows) console.log(r.session + '  before=' + fmtInt(r.tokens_before_edit) + '  total=' + fmtInt(r.tokens_total) + '  first_edit_turn=' + (r.first_edit_turn === null ? '-' : r.first_edit_turn) + '  share=' + sh(r) + '%');
-    const s = rows.map(sh).sort((a, b) => a - b), k = s.length;
-    const med = k ? (k % 2 ? s[(k - 1) / 2] : Math.round((s[k / 2 - 1] + s[k / 2]) / 2)) : 0;
-    console.log('median before-edit share: ' + med + '% over ' + k + ' sessions');
-  }).then(() => process.exit(0), e => die(String(e && e.message || e), 1));
+  const rows = step0(process.env.CC_PROJECTS_DIR || path.join(DIR, 'projects'), since);
+  if (rest.includes('--json')) { console.log(JSON.stringify(rows, null, 2)); return true; }
+  const sh = r => Math.round(100 * r.tokens_before_edit / r.tokens_total);
+  for (const r of rows) console.log(r.session + '  before=' + fmtInt(r.tokens_before_edit) + '  total=' + fmtInt(r.tokens_total) + '  first_edit_turn=' + (r.first_edit_turn === null ? '-' : r.first_edit_turn) + '  share=' + (r.tokens_total ? sh(r) + '%' : '-'));
+  const s = rows.filter(r => r.tokens_total > 0).map(sh).sort((a, b) => a - b), k = s.length;   // zero-token sessions have no share
+  const med = k ? (k % 2 ? s[(k - 1) / 2] : Math.round((s[k / 2 - 1] + s[k / 2]) / 2)) : 0;
+  console.log('median before-edit share: ' + med + '% over ' + k + ' sessions');
   return true;
 }
 
@@ -388,7 +413,7 @@ else if (entry === 'kimi') { provider = 'kimi'; }
 else if (entry === 'split') {   // the main session stays on the Claude subscription: no level read, no peak refusal
   if (args.some(a => a === '--settings' || a.startsWith('--settings='))) die('split passes its own --settings (the OS sandbox); drop yours, or start plain claude', 64);
   provider = 'claude';
-} else { if (workerAdmin()) { if (step0Pending) return; process.exit(0); } const rm = resolveMode(); provider = GLM_MODES.includes(rm.mode) ? 'glm' : 'claude'; if (rm.src.startsWith('session')) sessionMode = rm.mode; }
+} else { if (workerAdmin()) { process.exit(0); } const rm = resolveMode(); provider = GLM_MODES.includes(rm.mode) ? 'glm' : 'claude'; if (rm.src.startsWith('session')) sessionMode = rm.mode; }
 
 function peakOpen(now) { const h = now.getUTCHours(); return h >= 6 && h < 10; }   // 14:00-18:00 UTC+8, Z.ai 3x quota
 if (provider === 'glm' && process.env.CC_GLM_PEAK_OK !== '1') {

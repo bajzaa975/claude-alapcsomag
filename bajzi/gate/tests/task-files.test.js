@@ -28,7 +28,7 @@ test('branch mismatch -> ok, skipped', () => {
 });
 test('all staged under globs -> ok', () => {
   const r = checkTaskFiles({ gitDir: dir(T(['src/login/**', 'tests/login/**'])), branch: BR, staged: [M('src/login/a.js'), { status: 'A', path: 'tests/login/deep/b.js' }] });
-  assert.deepStrictEqual(r, { ok: true, offending: [] });
+  assert.deepStrictEqual([r.ok, r.offending], [true, []]);
 });
 test('unlisted modify -> refused', () => {
   const r = checkTaskFiles({ gitDir: dir(T(['src/**'])), branch: BR, staged: [M('src/a.js'), M('README.md')] });
@@ -46,4 +46,8 @@ test('delete of unlisted file refused', () => {
 test('dot dir glob and spaces match', () => {
   const r = checkTaskFiles({ gitDir: dir(T(['.github/**', 'docs/**'])), branch: BR, staged: [M('.github/workflows/ci.yml'), M('docs/a b.md'), M('docs/日.md')] });
   assert.strictEqual(r.ok, true);
+});
+test('dot files inside a listed folder or ** count as listed', () => {
+  assert.strictEqual(checkTaskFiles({ gitDir: dir(T(['src/**'])), branch: BR, staged: [M('src/.eslintrc.json')] }).ok, true);
+  assert.strictEqual(checkTaskFiles({ gitDir: dir(T(['**'])), branch: BR, staged: [M('.gitignore')] }).ok, true);
 });
