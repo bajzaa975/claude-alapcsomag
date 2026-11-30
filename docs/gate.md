@@ -55,7 +55,7 @@ verbatim to `<repo>/.githooks/pre-commit` when the repo's `.claude/project-profi
 
 ## Exit codes
 
-`0` clean, `1` blocked, `2` tool error or a needed tool missing (also blocks). The task-file guard (staged paths must match the globs in `<git-dir>/bajzi-task-files.json`; it fails open without a valid file, on a branch mismatch or on a detached HEAD) runs first and refuses with `1` before any tool runs. Then all tools run, the
+`0` clean, `1` blocked, `2` tool error or a needed tool missing (also blocks). The task-file guard (staged paths must match the globs in `<git-dir>/bajzi-task-files.json`; it fails open without a valid file (a missing or non-string `task_id`, `issue`, `branch` or `files` is invalid), on a branch mismatch or on a detached HEAD) runs first and refuses with `1` before any tool runs. Then all tools run, the
 worst result wins. Callers read the exit code only, never the console text (the RTK lesson).
 
 ## Configuration (`.claude/project-profile.json`)

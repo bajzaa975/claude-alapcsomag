@@ -292,7 +292,7 @@ function checkTaskFiles({ gitDir, branch, staged }) {
   let t;
   try { t = JSON.parse(fs.readFileSync(path.join(gitDir, 'bajzi-task-files.json'), 'utf8').replace(/^﻿/, '')); }
   catch (e) { return skip(e.code === 'ENOENT' ? 'no-task-file' : 'invalid'); }
-  if (!t || typeof t !== 'object' || !Array.isArray(t.files) || !t.files.every(g => typeof g === 'string') || typeof t.branch !== 'string') return skip('invalid');
+  if (!t || typeof t !== 'object' || !Array.isArray(t.files) || !t.files.every(g => typeof g === 'string') || typeof t.branch !== 'string' || !t.task_id || typeof t.task_id !== 'string' || !t.issue || typeof t.issue !== 'string') return skip('invalid');
   if (t.branch !== branch) return skip('branch-mismatch');
   if (typeof path.posix.matchesGlob !== 'function') {
     process.stderr.write('gate: task-file guard skipped (this Node has no path.matchesGlob)\n');
@@ -300,7 +300,7 @@ function checkTaskFiles({ gitDir, branch, staged }) {
   }
   // matchesGlob skips dot files; mask each segment's leading dot on both sides so `src/**` lists `src/.x`.
   const mask = x => x.replace(/(^|\/)\./g, '$1\u0001');
-  const listed = p => t.files.some(g => path.posix.matchesGlob(mask(p), mask(g)));
+  const listed = p => t.files.some(g => path.posix.matchesGlob(p, g) || path.posix.matchesGlob(mask(p), mask(g)));
   const offending = [];
   for (const s of staged) {
     // A rename touches both sides; either side outside the list refuses the commit, naming that side.

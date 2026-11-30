@@ -51,3 +51,16 @@ test('dot files inside a listed folder or ** count as listed', () => {
   assert.strictEqual(checkTaskFiles({ gitDir: dir(T(['src/**'])), branch: BR, staged: [M('src/.eslintrc.json')] }).ok, true);
   assert.strictEqual(checkTaskFiles({ gitDir: dir(T(['**'])), branch: BR, staged: [M('.gitignore')] }).ok, true);
 });
+test('missing task_id or issue -> ok, skipped invalid', () => {
+  for (const k of ['task_id', 'issue']) {
+    const t = T(['src/**']); delete t[k];
+    const r = checkTaskFiles({ gitDir: dir(t), branch: BR, staged: [M('README.md')] });
+    assert.deepStrictEqual([r.ok, r.skipped], [true, 'invalid']);
+  }
+  const e = T(['src/**']); e.issue = '';
+  assert.strictEqual(checkTaskFiles({ gitDir: dir(e), branch: BR, staged: [M('README.md')] }).skipped, 'invalid');
+});
+test('dot opening a brace alternative counts as listed', () => {
+  assert.strictEqual(checkTaskFiles({ gitDir: dir(T(['{.github,docs}/**'])), branch: BR, staged: [M('.github/workflows/ci.yml')] }).ok, true);
+  assert.strictEqual(checkTaskFiles({ gitDir: dir(T(['src/{.eslintrc,package.json}'])), branch: BR, staged: [M('src/.eslintrc')] }).ok, true);
+});
