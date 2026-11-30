@@ -4,6 +4,11 @@ Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](doc
 
 ## Unreleased
 
+## 1.54.0
+- Added: an Amy-authorised round 3. `findings-cli.js copy fixer <slice>-r2.md --amy <bus message id>` starts a third fix round when the `amy-gate` hook has verified the authorisation with the orchestrator app. Each id works once per slice and is logged to `runtime/findings/amy-round3.log`, and `validate` accepts the resulting `<slice>-r3.md`. Without an authorisation, round 2 is still the last skill round.
+- Added: a task-file commit guard. The pre-commit gate refuses a commit that touches files outside the task's exclusive file list (`<git-dir>/bajzi-task-files.json`). It fails open when there is no task file or the file does not match the branch.
+- Added: `worker --step0 [days]`, which measures how many tokens a session spends before its first edit, to decide whether a context pack is worth building.
+
 ## 1.53.0
 - Added: `/bajzi:review` can route a Tier 2/3 review round to `kimi` or `glm` through the `worker --reviewer` switch (read-only `bajzi/lib/reviewer-deny.settings.json`); Tier 1, an `opus` switch, or a GLM reviewer on a GLM-written session keeps the Opus Agent reviewer, and any external failure falls back to Opus.
 - Added: a `kimi` launcher (third provider next to GLM; `KIMI_API_KEY`, `KIMI_BASE_URL`/`kimi_base_url`, `KIMI_MODEL`/`kimi_model`, the same permission guard as `glm`) and `worker --reviewer opus|kimi|glm [--global]` / `--set-kimi-model <id>`; `worker --status` shows the reviewer, the Kimi model and whether the key is set.
