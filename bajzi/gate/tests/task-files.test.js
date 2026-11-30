@@ -1,0 +1,49 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { checkTaskFiles } = require('../task-files.js');
+
+const BR = 'dev/12-login-form';
+function dir(task) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bajzi-tf-'));
+  if (task !== undefined) fs.writeFileSync(path.join(d, 'bajzi-task-files.json'), typeof task === 'string' ? task : JSON.stringify(task));
+  return d;
+}
+const T = (files, branch = BR) => ({ v: 1, branch, task_id: '12', issue: 'u', files });
+const M = p => ({ status: 'M', path: p });
+
+test('no task file -> ok, skipped', () => {
+  assert.deepStrictEqual(checkTaskFiles({ gitDir: dir(), branch: BR, staged: [M('x')] }), { ok: true, skipped: 'no-task-file', offending: [] });
+});
+test('invalid json -> ok, skipped', () => {
+  assert.strictEqual(checkTaskFiles({ gitDir: dir('{nope'), branch: BR, staged: [M('x')] }).skipped, 'invalid');
+  assert.strictEqual(checkTaskFiles({ gitDir: dir({ v: 1, branch: BR, files: 'x' }), branch: BR, staged: [M('x')] }).skipped, 'invalid');
+});
+test('branch mismatch -> ok, skipped', () => {
+  const r = checkTaskFiles({ gitDir: dir(T(['src/**'])), branch: 'other', staged: [M('README.md')] });
+  assert.deepStrictEqual([r.ok, r.skipped], [true, 'branch-mismatch']);
+});
+test('all staged under globs -> ok', () => {
+  const r = checkTaskFiles({ gitDir: dir(T(['src/login/**', 'tests/login/**'])), branch: BR, staged: [M('src/login/a.js'), { status: 'A', path: 'tests/login/deep/b.js' }] });
+  assert.deepStrictEqual(r, { ok: true, offending: [] });
+});
+test('unlisted modify -> refused', () => {
+  const r = checkTaskFiles({ gitDir: dir(T(['src/**'])), branch: BR, staged: [M('src/a.js'), M('README.md')] });
+  assert.deepStrictEqual([r.ok, r.offending], [false, ['README.md']]);
+});
+test('rename listed -> unlisted refused, names the new path; unlisted -> listed refused too', () => {
+  const g = dir(T(['src/**']));
+  assert.deepStrictEqual(checkTaskFiles({ gitDir: g, branch: BR, staged: [{ status: 'R100', oldPath: 'src/a.js', path: 'lib/a.js' }] }).offending, ['lib/a.js']);
+  assert.deepStrictEqual(checkTaskFiles({ gitDir: g, branch: BR, staged: [{ status: 'R100', oldPath: 'lib/a.js', path: 'src/a.js' }] }).offending, ['lib/a.js']);
+});
+test('delete of unlisted file refused', () => {
+  const r = checkTaskFiles({ gitDir: dir(T(['src/**'])), branch: BR, staged: [{ status: 'D', path: 'README.md' }] });
+  assert.deepStrictEqual([r.ok, r.offending], [false, ['README.md']]);
+});
+test('dot dir glob and spaces match', () => {
+  const r = checkTaskFiles({ gitDir: dir(T(['.github/**', 'docs/**'])), branch: BR, staged: [M('.github/workflows/ci.yml'), M('docs/a b.md'), M('docs/é.md')] });
+  assert.strictEqual(r.ok, true);
+});

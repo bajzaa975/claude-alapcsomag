@@ -284,7 +284,35 @@ function main(argv) {
   return code;
 }
 
+// Two-deputy task-file guard: refuse staged paths outside <git-dir>/bajzi-task-files.json. Fails open
+// on every unreadable input (task-files.js missing beside the hook, detached HEAD, git errors).
+function taskFileGuard(root) {
+  let check;
+  try { ({ checkTaskFiles: check } = require('./task-files.js')); } catch { return 0; }
+  const g = (...a) => spawnSync('git', a, { cwd: root, encoding: 'utf8' });
+  const gd = g('rev-parse', '--absolute-git-dir');
+  const br = g('symbolic-ref', '--short', 'HEAD');
+  const ns = g('diff', '--cached', '--name-status', '-M', '-z');
+  if (gd.status !== 0 || br.status !== 0 || ns.status !== 0) return 0;
+  const f = ns.stdout.split('\0').filter(Boolean);
+  const staged = [];
+  for (let i = 0; i < f.length;) {
+    const st = f[i++];
+    if (/^[RC]/.test(st)) { staged.push({ status: st, oldPath: f[i], path: f[i + 1] }); i += 2; }
+    else staged.push({ status: st, path: f[i++] });
+  }
+  const gitDir = gd.stdout.trim();
+  const res = check({ gitDir, branch: br.stdout.trim(), staged });
+  if (res.ok) return 0;
+  let t = {};
+  try { t = JSON.parse(fs.readFileSync(path.join(gitDir, 'bajzi-task-files.json'), 'utf8')); } catch { /* checked above */ }
+  process.stderr.write(`bajzi gate: task ${t.task_id} may only change its listed files; outside the list: ${res.offending.join(', ')}. Update the file list in the task issue (${t.issue}) and restart the task, or ask the owner.\n`);
+  return 1;
+}
+
 function commitGate(root, cfg, baseFile) {
+  const tf = taskFileGuard(root);
+  if (tf) { log('BLOCKED'); return tf; }
   let worst = 0;
   const files = stagedFiles(root);
   if (cfg.tools.has('gitleaks')) {
