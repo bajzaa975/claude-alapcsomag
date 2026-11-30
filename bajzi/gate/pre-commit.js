@@ -284,7 +284,56 @@ function main(argv) {
   return code;
 }
 
+// Two-deputy task-file contract: the orchestrator writes <git-dir>/bajzi-task-files.json when a task
+// starts: {"v":1,"branch","task_id","issue","files":[globs]}. A staged path outside every glob is refused.
+// Fails OPEN on: no file, invalid file, branch mismatch, no path.matchesGlob. Never touches the network.
+function checkTaskFiles({ gitDir, branch, staged }) {
+  const skip = skipped => ({ ok: true, skipped, offending: [] });
+  let t;
+  try { t = JSON.parse(fs.readFileSync(path.join(gitDir, 'bajzi-task-files.json'), 'utf8').replace(/^﻿/, '')); }
+  catch (e) { return skip(e.code === 'ENOENT' ? 'no-task-file' : 'invalid'); }
+  if (!t || typeof t !== 'object' || !Array.isArray(t.files) || !t.files.every(g => typeof g === 'string') || typeof t.branch !== 'string' || !t.task_id || typeof t.task_id !== 'string' || !t.issue || typeof t.issue !== 'string') return skip('invalid');
+  if (t.branch !== branch) return skip('branch-mismatch');
+  if (typeof path.posix.matchesGlob !== 'function') {
+    process.stderr.write('gate: task-file guard skipped (this Node has no path.matchesGlob)\n');
+    return skip('no-glob');
+  }
+  // matchesGlob skips dot files; mask each segment's leading dot on both sides so `src/**` lists `src/.x`.
+  const mask = x => x.replace(/(^|\/)\./g, '$1\u0001');
+  const listed = p => t.files.some(g => path.posix.matchesGlob(p, g) || path.posix.matchesGlob(mask(p), mask(g)));
+  const offending = [];
+  for (const s of staged) {
+    // A rename touches both sides; either side outside the list refuses the commit, naming that side.
+    for (const p of [s.path, s.oldPath]) if (p !== undefined && !listed(p)) offending.push(p);
+  }
+  return { ok: offending.length === 0, offending, task: t };
+}
+
+// Guard wrapper: fails open on detached HEAD and git errors.
+function taskFileGuard(root) {
+  const g = (...a) => spawnSync('git', a, { cwd: root, encoding: 'utf8' });
+  const gd = g('rev-parse', '--absolute-git-dir');
+  const br = g('symbolic-ref', '--short', 'HEAD');
+  const ns = g('diff', '--cached', '--name-status', '-M', '-z');
+  if (gd.status !== 0 || br.status !== 0 || ns.status !== 0) return 0;
+  const f = ns.stdout.split('\0').filter(Boolean);
+  const staged = [];
+  for (let i = 0; i < f.length;) {
+    const st = f[i++];
+    if (/^[RC]/.test(st)) { staged.push({ status: st, oldPath: f[i], path: f[i + 1] }); i += 2; }
+    else staged.push({ status: st, path: f[i++] });
+  }
+  const gitDir = gd.stdout.trim();
+  const res = checkTaskFiles({ gitDir, branch: br.stdout.trim(), staged });
+  if (res.ok) return 0;
+  const t = res.task;
+  process.stderr.write(`bajzi gate: task ${t.task_id} may only change its listed files; outside the list: ${res.offending.join(', ')}. Add the file to the exclusive-files of the task issue (${t.issue}), then refresh the task files (task_files_refresh), or ask the owner.\n`);
+  return 1;
+}
+
 function commitGate(root, cfg, baseFile) {
+  const tf = taskFileGuard(root);
+  if (tf) { log('BLOCKED'); return tf; }
   let worst = 0;
   const files = stagedFiles(root);
   if (cfg.tools.has('gitleaks')) {
@@ -345,4 +394,4 @@ if (require.main === module) {
   try { process.exitCode = main(process.argv.slice(2)); } catch (e) { log('error: ' + e.message); process.exitCode = 2; }
 }
 
-module.exports = { TOOLS, HINTS, main };
+module.exports = { TOOLS, HINTS, main, checkTaskFiles };
