@@ -289,6 +289,26 @@ function cmdUsage(rest) {
   return true;
 }
 
+// --- step0: tokens a session spends before its first edit (search waste). ---
+let step0Pending = false;   // --step0 is async: the top level returns instead of exiting, the callback exits
+function cmdStep0(rest) {
+  const bad = rest.find(x => x.startsWith('--') && x !== '--json');
+  if (bad) die('unknown option ' + bad + '\nusage: worker --step0 [since] [--json]', 64);
+  const since = parseSince(rest.find(x => x !== '--json'));
+  if (!since) die('usage: worker --step0 [since] [--json]   since: same forms as --usage', 64);
+  const root = process.env.CC_PROJECTS_DIR || path.join(DIR, 'projects');
+  step0Pending = true;
+  require('../lib/step0').step0(root, since).then(rows => {
+    if (rest.includes('--json')) { console.log(JSON.stringify(rows, null, 2)); return; }
+    const sh = r => (r.tokens_total ? Math.round(100 * r.tokens_before_edit / r.tokens_total) : 0);
+    for (const r of rows) console.log(r.session + '  before=' + fmtInt(r.tokens_before_edit) + '  total=' + fmtInt(r.tokens_total) + '  first_edit_turn=' + (r.first_edit_turn === null ? '-' : r.first_edit_turn) + '  share=' + sh(r) + '%');
+    const s = rows.map(sh).sort((a, b) => a - b), k = s.length;
+    const med = k ? (k % 2 ? s[(k - 1) / 2] : Math.round((s[k / 2 - 1] + s[k / 2]) / 2)) : 0;
+    console.log('median before-edit share: ' + med + '% over ' + k + ' sessions');
+  }).then(() => process.exit(0), e => die(String(e && e.message || e), 1));
+  return true;
+}
+
 function workerAdmin() {
   const a0 = (args[0] || '').replace(/^--/, '');
   if (a0 === 'mode') { console.log(readMode()); return true; }
@@ -319,6 +339,7 @@ function workerAdmin() {
     console.log('glm_orchestrator_model = ' + c.glm_orchestrator_model + '   glm_model = ' + c.glm_model + '   glm_fast_model = ' + c.glm_fast_model); return true;
   }
   if (a0 === 'usage') return cmdUsage(args.slice(1));
+  if (a0 === 'step0') return cmdStep0(args.slice(1));
   if (a0 === 'log') {
     const n = parseInt(args[1], 10) || 10;
     try { console.log(fs.readFileSync(LOG_FILE, 'utf8').trimEnd().split('\n').slice(-n).join('\n')); } catch (_) { console.log('(no launches logged yet)'); }
@@ -343,7 +364,7 @@ function workerAdmin() {
     return true;
   }
   if (a0 === 'router-help') {
-    console.log('worker --status | --mode | --level 0|1|2|3 [--global] | --set claude|light|glm|tight [--global] | --set-orchestrator-model <id> | --set-model <id> | --set-fast-model <id> | --set-kimi-model <id> | --reviewer [opus|kimi|glm] [--global] | --log [n] | --usage [since] [--json]\nanything else is passed to Claude Code unchanged, e.g.  worker -p "..." --model sonnet'); return true;
+    console.log('worker --status | --mode | --level 0|1|2|3 [--global] | --set claude|light|glm|tight [--global] | --set-orchestrator-model <id> | --set-model <id> | --set-fast-model <id> | --set-kimi-model <id> | --reviewer [opus|kimi|glm] [--global] | --log [n] | --usage [since] [--json] | --step0 [since] [--json]\nanything else is passed to Claude Code unchanged, e.g.  worker -p "..." --model sonnet'); return true;
   }
   return false;
 }
@@ -367,7 +388,7 @@ else if (entry === 'kimi') { provider = 'kimi'; }
 else if (entry === 'split') {   // the main session stays on the Claude subscription: no level read, no peak refusal
   if (args.some(a => a === '--settings' || a.startsWith('--settings='))) die('split passes its own --settings (the OS sandbox); drop yours, or start plain claude', 64);
   provider = 'claude';
-} else { if (workerAdmin()) process.exit(0); const rm = resolveMode(); provider = GLM_MODES.includes(rm.mode) ? 'glm' : 'claude'; if (rm.src.startsWith('session')) sessionMode = rm.mode; }
+} else { if (workerAdmin()) { if (step0Pending) return; process.exit(0); } const rm = resolveMode(); provider = GLM_MODES.includes(rm.mode) ? 'glm' : 'claude'; if (rm.src.startsWith('session')) sessionMode = rm.mode; }
 
 function peakOpen(now) { const h = now.getUTCHours(); return h >= 6 && h < 10; }   // 14:00-18:00 UTC+8, Z.ai 3x quota
 if (provider === 'glm' && process.env.CC_GLM_PEAK_OK !== '1') {
