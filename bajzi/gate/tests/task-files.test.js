@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { checkTaskFiles } = require('../task-files.js');
+const { checkTaskFiles } = require('../pre-commit.js');
 
 const BR = 'dev/12-login-form';
 function dir(task) {
@@ -44,6 +44,6 @@ test('delete of unlisted file refused', () => {
   assert.deepStrictEqual([r.ok, r.offending], [false, ['README.md']]);
 });
 test('dot dir glob and spaces match', () => {
-  const r = checkTaskFiles({ gitDir: dir(T(['.github/**', 'docs/**'])), branch: BR, staged: [M('.github/workflows/ci.yml'), M('docs/a b.md'), M('docs/é.md')] });
+  const r = checkTaskFiles({ gitDir: dir(T(['.github/**', 'docs/**'])), branch: BR, staged: [M('.github/workflows/ci.yml'), M('docs/a b.md'), M('docs/日.md')] });
   assert.strictEqual(r.ok, true);
 });
