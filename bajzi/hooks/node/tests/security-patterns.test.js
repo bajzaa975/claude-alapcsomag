@@ -10,6 +10,8 @@ const POST = path.join(NODE_DIR, 'post-tool.js');
 // Secret-looking samples are assembled at runtime so no literal secret sits in the source.
 const AWS = ['AK', 'IA', 'ABCDEFGHIJKLMNOP'].join('');
 const PEM = ['-----BEG', 'IN RSA PRIV', 'ATE KEY-----'].join('');
+const GHP = ['gh', 'p_', 'a1B2c3D4e5F6g7H8i9J0k1L2'].join('');
+const SK = ['s', 'k-', 'proj1234567890abcdefghij'].join('');
 const PW = ['pass', 'word = "', 'hunter2', 'hunter2"'].join('');
 
 // [rule id, file, text]
@@ -27,6 +29,8 @@ const POSITIVE = [
   ['aws-key-id', 'a.py', `key = "${AWS}"`],
   ['private-key-block', 'k.txt.bak', PEM],
   ['hardcoded-password', 'a.js', PW],
+  ['github-token', 'a.md', `token ${GHP}`],
+  ['api-key-sk', 'a.md', `key ${SK}`],
   ['tls-verify-off', 'a.py', 'requests.get(u, verify=False)'],
   ['chmod-777', 'a.sh', 'chmod -R 777 /srv/data'],
   ['gha-event-in-run', '.github/workflows/ci.yml', 'steps:\n  - run: echo "${{ github.event.issue.title }}"'],
@@ -167,4 +171,8 @@ test('perf: 200 KB of new text scans in < 100 ms (adversarial and ordinary)', ()
     const ms = Number(process.hrtime.bigint() - t0) / 1e6;
     assert.ok(ms < 100, `${file}: ${ms} ms`);
   }
+});
+
+test('sk- shape needs a left boundary', () => {
+  assert.ok(!scanText('branch task-draft-abcdefghijklmnopqrstuvwx', 'a.md').some(r => r.id === 'api-key-sk'));
 });

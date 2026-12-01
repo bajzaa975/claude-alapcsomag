@@ -3,6 +3,7 @@
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
 ## Unreleased
+- Added: `FC task-draft <slice-id>` renders a slice file into a joint-task issue body (`runtime/task-drafts/<id>.md`, template `bajzi/templates/task-draft.md`); missing fields become `TODO (owner)`. It refuses (exit 2) on file overlap with another slice of the same plan (globs and directories included) or a secret in the body, and replaces a stale draft with a `REFUSED, do not send` stub. It sends nothing. `security-rules.js` gains `doc: true` rules for GitHub tokens (`ghp_`, `github_pat_`) and `sk-` API keys.
 - Added: a one-page plan template (`bajzi/templates/plan.md`, marker `standard: plan-v1`) and `FC plan-check <stem>`: exit 2 names each missing field (goal, scope, acceptance, harm, tier, four-limits yes/no, slices, done, review, estimate); a plan without the marker is legacy and passes. `/bajzi:critic` step 0 runs it first, and `FC slice`/`FC sprint` refuse a non-harm plan-v1 plan with a missing field in every repo size.
 
 ## 1.56.0
