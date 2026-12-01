@@ -22,7 +22,7 @@ function run(entry, args, extraEnv = {}, opts = {}) {   // opts.cwd: the router'
   });
   // The test process may run inside Claude Code: its session id must never reach the router unless a test sets it.
   for (const k of ['CC_WORKER_MODE', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'BAJZI_HOME', 'BAJZI_SESSION_LEVEL', 'BAJZI_LOCK_OWNER',
-    'GLM_MODEL', 'GLM_FAST_MODEL', 'GLM_ORCHESTRATOR_MODEL', 'GLM_ORCHESTRATOR_EFFORT', 'KIMI_API_KEY', 'KIMI_MODEL', 'KIMI_BASE_URL']) delete env[k];
+    'GLM_MODEL', 'GLM_FAST_MODEL', 'GLM_ORCHESTRATOR_MODEL', 'GLM_ORCHESTRATOR_EFFORT', 'GLM_EFFORT', 'KIMI_API_KEY', 'KIMI_MODEL', 'KIMI_BASE_URL']) delete env[k];
   for (const [k, v] of Object.entries(extraEnv)) {
     for (const o of Object.keys(env)) if (o !== k && o.toUpperCase() === k.toUpperCase()) delete env[o];   // win32 copies PATH as Path
     if (v === '' || v === undefined) delete env[k]; else env[k] = v;
@@ -367,7 +367,7 @@ test('top-level GLM launch, no --model: main = orchestrator glm-5.4[1m], sub-age
   assert.strictEqual(r.childEnv.ANTHROPIC_MODEL, 'glm-5.4[1m]');
   assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_OPUS_MODEL, 'glm-5.4[1m]');
   assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_SONNET_MODEL, 'glm-5.4[1m]');
-  assert.strictEqual(r.childEnv.CLAUDE_CODE_SUBAGENT_MODEL, 'glm-5.3-flash');
+  assert.strictEqual(r.childEnv.CLAUDE_CODE_SUBAGENT_MODEL, 'glm-5.4[1m]');
   assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'glm-5.3-flash');
   assert.match(lastLog(r), / asked=- model=glm-5\.4\[1m\] /);   // the log names the model actually served
 });
@@ -376,7 +376,7 @@ test('top-level GLM launch --model OPUS[1m]: DEFAULT_OPUS = glm-5.4[1m], no ANTH
   assert.strictEqual(r.code, 0, r.stderr);
   assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_OPUS_MODEL, 'glm-5.4[1m]');
   assert.strictEqual(r.childEnv.ANTHROPIC_MODEL, undefined);
-  assert.strictEqual(r.childEnv.CLAUDE_CODE_SUBAGENT_MODEL, 'glm-5.3-flash');
+  assert.strictEqual(r.childEnv.CLAUDE_CODE_SUBAGENT_MODEL, 'glm-5.4[1m]');
   assert.match(lastLog(r), / asked=OPUS\[1m\] model=glm-5\.4\[1m\] /);
   const o = runFull(['-p', 'x', '--model', 'opus'], { CLAUDECODE: '' });
   assert.strictEqual(o.childEnv.ANTHROPIC_DEFAULT_OPUS_MODEL, 'glm-5.4[1m]');
@@ -384,18 +384,18 @@ test('top-level GLM launch --model OPUS[1m]: DEFAULT_OPUS = glm-5.4[1m], no ANTH
   const id = runFull(['-p', 'x', '--model', 'glm-9'], { CLAUDECODE: '' });   // an explicit non-alias id passes through
   assert.match(lastLog(id), / asked=glm-9 model=glm-9 /);
 });
-test('nested GLM launch (CLAUDECODE=1) -p --model opus: every alias and the sub-agents land on glm-5.3-flash', () => {
+test('nested GLM launch (CLAUDECODE=1) -p --model opus: every alias and the sub-agents land on glm-5.4[1m] (haiku stays flash)', () => {
   const r = runFull(['-p', 'x', '--model', 'opus'], { CLAUDECODE: '1' });
   assert.strictEqual(r.code, 0, r.stderr);
-  assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_OPUS_MODEL, 'glm-5.3-flash');
-  assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_SONNET_MODEL, 'glm-5.3-flash');
-  assert.strictEqual(r.childEnv.CLAUDE_CODE_SUBAGENT_MODEL, 'glm-5.3-flash');
+  assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_OPUS_MODEL, 'glm-5.4[1m]');
+  assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_SONNET_MODEL, 'glm-5.4[1m]');
+  assert.strictEqual(r.childEnv.CLAUDE_CODE_SUBAGENT_MODEL, 'glm-5.4[1m]');
   assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'glm-5.3-flash');
   assert.strictEqual(r.childEnv.ANTHROPIC_MODEL, undefined);
-  assert.match(lastLog(r), / asked=opus model=glm-5\.3-flash /);
+  assert.match(lastLog(r), / asked=opus model=glm-5\.4\[1m\] /);
   const n = runFull(['-p', 'x'], { CLAUDECODE: '1' });
-  assert.strictEqual(n.childEnv.ANTHROPIC_MODEL, 'glm-5.3-flash');
-  assert.match(lastLog(n), / asked=- model=glm-5\.3-flash /);
+  assert.strictEqual(n.childEnv.ANTHROPIC_MODEL, 'glm-5.4[1m]');
+  assert.match(lastLog(n), / asked=- model=glm-5\.4\[1m\] /);
 });
 test('worker --set-orchestrator-model writes the key and --status shows it; a bad id is refused', () => {
   const r = run('worker', ['--set-orchestrator-model', 'glm-6']);
@@ -403,7 +403,7 @@ test('worker --set-orchestrator-model writes the key and --status shows it; a ba
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(r.dir, 'cc-router.json'), 'utf8')).glm_orchestrator_model, 'glm-6');
   const s = run('worker', ['--status'], { CC_ROUTER_CONFIG: path.join(r.dir, 'cc-router.json') });
   assert.match(s.stdout, /^orchestrator    glm-6$/m);
-  assert.match(s.stdout, /^glm model       glm-5\.3-flash$/m);
+  assert.match(s.stdout, /^glm model       glm-5\.4\[1m\]$/m);
   assert.match(s.stdout, /^glm fast model  glm-5\.3-flash$/m);
   const top = runFull(['-p', 'x'], { CC_ROUTER_CONFIG: path.join(r.dir, 'cc-router.json') });
   assert.strictEqual(top.childEnv.ANTHROPIC_MODEL, 'glm-6');
@@ -455,8 +455,34 @@ test('top-level GLM launch appends --effort medium; an existing --effort is kept
   assert.deepStrictEqual(runFull(['-p', 'x'], { CLAUDECODE: '' }).rawArgv.slice(-2), ['--effort', 'medium']);
   assert.strictEqual(eff(runFull(['-p', 'x', '--effort', 'high'], { CLAUDECODE: '' }).rawArgv), '--effort');
   assert.strictEqual(eff(runFull(['-p', 'x', '--effort=high'], { CLAUDECODE: '' }).rawArgv), '--effort=high');
-  assert.strictEqual(eff(runFull(['-p', 'x'], { CLAUDECODE: '1' }).rawArgv), '');
   assert.deepStrictEqual(runFull(['-p', 'x'], { CLAUDECODE: '', GLM_ORCHESTRATOR_EFFORT: 'max' }).rawArgv.slice(-2), ['--effort', 'max']);
+});
+test('nested GLM launch appends --effort <glm_effort> (medium); caller --effort / --effort= not duplicated; GLM_EFFORT wins; top-level uses orchestrator effort only', () => {
+  const eff = a => a.filter(x => /^--effort/.test(x)).join(' ');
+  assert.deepStrictEqual(runFull(['-p', 'x'], { CLAUDECODE: '1' }).rawArgv.slice(-2), ['--effort', 'medium']);
+  assert.strictEqual(eff(runFull(['-p', 'x', '--effort', 'high'], { CLAUDECODE: '1' }).rawArgv), '--effort');
+  assert.strictEqual(eff(runFull(['-p', 'x', '--effort=high'], { CLAUDECODE: '1' }).rawArgv), '--effort=high');
+  assert.deepStrictEqual(runFull(['-p', 'x'], { CLAUDECODE: '1', GLM_EFFORT: 'high' }).rawArgv.slice(-2), ['--effort', 'high']);
+  const top = runFull(['-p', 'x'], { CLAUDECODE: '', GLM_EFFORT: 'low' }).rawArgv;   // glm_effort never reaches a top-level launch
+  assert.deepStrictEqual(top.slice(-2), ['--effort', 'medium']);
+  assert.strictEqual(top.filter(x => x === '--effort').length, 1);
+});
+test('worker --set-effort: valid value is stored and shown as glm effort; invalid exits 2; default is medium', () => {
+  assert.match(run('worker', ['--status']).stdout, /^glm effort\s+medium$/m);
+  const r = run('worker', ['--set-effort', 'high']);
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(r.dir, 'cc-router.json'), 'utf8')).glm_effort, 'high');
+  const bad = run('worker', ['--set-effort', 'turbo']);
+  assert.strictEqual(bad.code, 2);
+  assert.match(bad.stderr, /usage: worker --set-effort/);
+  assert.match(run('worker', ['--status'], { GLM_EFFORT: 'max' }).stdout, /^glm effort\s+max\s+\(forced by GLM_EFFORT\)$/m);
+});
+test('default glm_model is glm-5.4[1m]; a configured glm_model still wins; GLM_MODEL env wins over both', () => {
+  assert.match(run('worker', ['--status']).stdout, /^glm model\s+glm-5\.4\[1m\]$/m);
+  const conf = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-gm-')), 'cc-router.json');
+  fs.writeFileSync(conf, JSON.stringify({ glm_model: 'glm-x' }));
+  assert.match(run('worker', ['--status'], { CC_ROUTER_CONFIG: conf }).stdout, /^glm model\s+glm-x$/m);
+  assert.match(run('worker', ['--status'], { CC_ROUTER_CONFIG: conf, GLM_MODEL: 'glm-y' }).stdout, /^glm model\s+glm-y\s+\(forced/m);
 });
 test('worker --set-orchestrator-effort: valid value is stored and shown; invalid exits 2', () => {
   const r = run('worker', ['--set-orchestrator-effort', 'xhigh']);

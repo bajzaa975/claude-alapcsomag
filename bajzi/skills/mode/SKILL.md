@@ -97,12 +97,12 @@ summaries, 4 first-round fixes, 5 implementing.
 |---|---|---|---|---|
 | **L0 Claude** | - | - | everything | 0% |
 | **L1 Light** | 1-3 (replaces haiku) | - | 4-5 (sonnet), orchestration + every review (reviewer allow-list) | 20-30% |
-| **L2 Balanced** | 1-3 | 4-5 | orchestration, every review (reviewer allow-list), risk-bearing slices (Sonnet, bajzi:implementer-risk) | 60-70% |
+| **L2 Optimized** (shown `L2 (Opt.)`) | 1-3 | 4-5 | orchestration, every review (reviewer allow-list), risk-bearing slices (Sonnet, bajzi:implementer-risk) | 60-70% |
 | **L3 Tight** | 1-3 | 4-5, orchestration, Tier-2 findings | the sprint review - **queued** (SAVER-L3.md) | 85-90% build-phase |
 
 GLM models (`~/.claude/cc-router.json`): a top-level GLM session (the L3 orchestrator) runs on
 `glm_orchestrator_model` (default `glm-5.4[1m]`, effort `medium`); its sub-agents and every `glm -p` dispatch, GLM rung and
-flash rung alike, run on `glm_model` / `glm_fast_model` (defaults: both `glm-5.3-flash`).
+flash rung alike, run on `glm_model` (default `glm-5.4[1m]`, effort `medium`, `glm_effort`) / `glm_fast_model` (default `glm-5.3-flash`). At the Z.ai peak (06:00-10:00 UTC) the GLM rung falls back to Claude.
 
 Fixed rules, all levels: risk-bearing slices never start on GLM below L3; GLM never reviews GLM's
 code as a substitute for a reviewer-allow-list review - where no such review is available the review is queued, never downgraded; the GLM
