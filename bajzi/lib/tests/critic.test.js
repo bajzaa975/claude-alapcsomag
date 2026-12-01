@@ -251,6 +251,16 @@ test('owner approve on the unchanged plan after r1+r2 changes opens the gate; a 
   assert.deepStrictEqual(C.verdictNext(d, 'h'), { round: 3 });
 });
 
+test('verdictNext: r1 changes, r2 changes: plan unchanged -> exit 3; plan edited after r2 -> round 3 (Fable, not owner)', () => {
+  const d = harmRepo({ size: 'S' }, '# p\nharm: auth\n');
+  verdict(d, 1, { verdict: 'changes' });
+  wr(d, 'runtime/plans/h.md', '# p\nharm: auth\nfixed\n');
+  verdict(d, 2, { verdict: 'changes' });
+  assert.strictEqual(C.verdictNext(d, 'h').code, 3);
+  wr(d, 'runtime/plans/h.md', '# p\nharm: auth\nowner asked edits\n');
+  assert.deepStrictEqual(C.verdictNext(d, 'h'), { round: 3 });
+});
+
 test('harmOf is per plan file: runtime plan-v1 without harm line + docs harm: none -> harm (and the swapped pair)', () => {
   const d = harmRepo({ size: 'S' }, '# p\nstandard: plan-v1\n');
   fs.rmSync(path.join(d, 'runtime', 'slices', 'h-t1.md'));

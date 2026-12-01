@@ -30,7 +30,7 @@
 //                                  a harm plan (tier 1 slice / harm: tag) also needs a matching Fable approve verdict, in any repo size
 //   harm <stem>                    `harm: <why>` when the plan is a harm plan (tier 1 slice, harm: tag), else `harm: none`
 //   plan-hash <stem>               sha256 of the plan file + its slice files (the verdict's plan-sha256)
-//   verdict-next <stem>            the Fable verdict round to run (n+1 after an approve whose plan changed, no cap); exit 2 "fix the plan first", exit 3 owner (two `changes` in a row);
+//   verdict-next <stem>            the Fable verdict round to run (n+1 after an approve whose plan changed, no cap); exit 2 "fix the plan first", exit 3 owner (two `changes` in a row, plan unchanged since the second);
 //                                  `approved: ...` when the highest verdict already approves the current plan
 //   validate <findings-file>       verdict + counts by severity (test gaps last); name must match slice/round
 //   sprint <stem>                  runtime/slices/<stem>-t<N>.md -> runtime/slices/<stem>.md (lowest tier,

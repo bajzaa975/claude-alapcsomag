@@ -187,14 +187,14 @@ function pendingHarm(cwd) {
 }
 
 // The round `/bajzi:critic <stem> --verdict` runs next: {round} or {approved} or {refuse, code, why}.
-// An approve whose plan/slices changed since goes back to Fable (no cap); two consecutive `changes` go to the owner.
+// An approve whose plan/slices changed since goes back to Fable (no cap); two consecutive `changes` go to the owner only while the plan is unchanged since the second; after an edit it is the next Fable round.
 function verdictNext(cwd, stem) {
   const v = verdictOf(cwd, stem);
   if (!v) return { round: 1 };
   const same = v.hash === planHash(cwd, stem);
   if (v.verdict === 'approve') return same ? { approved: v.round } : { round: v.round + 1 };
   const prev = verdictOf(cwd, stem, v.round - 1);
-  if (prev && prev.verdict === 'changes') return { refuse: true, code: 3, why: "owner: two consecutive Fable verdicts are changes; post an ask_owner card with the plan and the findings; only the owner's answer (verdict: approve (owner <card id>)) opens the gate" };
+  if (prev && prev.verdict === 'changes') return !same ? { round: v.round + 1 } : { refuse: true, code: 3, why: "owner: two consecutive Fable verdicts are changes; post an ask_owner card with the plan and the findings; only the owner's answer (verdict: approve (owner <card id>)) opens the gate" };
   return same ? { refuse: true, code: 2, why: `fix the plan first: verdict r${v.round} is changes and the plan and slices are unchanged` } : { round: v.round + 1 };
 }
 

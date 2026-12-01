@@ -1312,7 +1312,9 @@ if grep -q 'is not size M or L' "$CS" && grep -q 'no project profile' "$CS" \
     && grep -q 'right away, BEFORE ORCH edits the plan' "$CS" \
     && grep -q 'the plan is not edited first' "$CS" && grep -q 'unchanged plan' "$CS" \
     && grep -q 'verdict: approve (owner <card id>)' "$CS" \
-    && grep -q 'never offer `skipped:` for a harm plan' "$CS"; then
+    && grep -q 'never offer `skipped:` for a harm plan' "$CS" \
+    && grep -q 'only exit 3 -> go to the owner' "$CS" && grep -q 'posted only on `FC verdict-next` exit 3' "$CS" \
+    && ! grep -Eq 'fix the plan first.*(ask_owner|owner card)|(ask_owner|owner card).*fix the plan first' "$CS"; then
   pass "16k4 critic skill: step 0 no-profile stop, triaged harm -> --verdict, opus only non-harm, owner card on exit 3, owner line form, no skipped for harm"
 else fail "16k4 critic skill" "harm-plan rules missing in $CS"; fi
 

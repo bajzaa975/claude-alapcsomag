@@ -33,7 +33,7 @@ Plan = `runtime/plans/<stem>.md` or `docs/superpowers/plans/<stem>.md`; slices =
 6. Non-harm plan: `FC critic-ready "<stem>"` must exit 0; print the accepted ids, stop. A harm plan cannot be `skipped:`
    (the gate refuses it); go to step 7.
 7. Fable verdict (harm plan only; it needs the finished triage and step 5). `FC verdict-next "<stem>"` -> `<n>`, or:
-   `approved: ...` -> print it, stop; exit 2 "fix the plan first" -> print it, stop; exit 3 -> go to the owner (below).
+   `approved: ...` -> print it, stop; exit 2 "fix the plan first" -> print it, stop; only exit 3 -> go to the owner (below).
    `<hash>` = `FC plan-hash "<stem>"`. Dispatch per dispatch.md with `subagent_type: bajzi:plan-critic`, `model: fable`
    (`claude-fable-5-2`), `effort: high`, description `critic-verdict <stem> r<n>`, brief `runtime/briefs/<stem>-verdict.txt`:
    "verdict mode", the plan path, the slice paths, the critic file path and `runtime/critic/<stem>.md` triage. Save the final
@@ -43,8 +43,8 @@ Plan = `runtime/plans/<stem>.md` or `docs/superpowers/plans/<stem>.md`; slices =
    - `changes` -> call `FC verdict-next "<stem>"` right away, BEFORE ORCH edits the plan. Exit 3 (two `changes` in a row) ->
      post ONE `ask_owner` card with the plan and the Fable findings now (the plan is not edited first); only the owner's
      answer opens the gate: set the `verdict:` line of the highest round file to `verdict: approve (owner <card id>)` on the
-     unchanged plan (the hash must still match). If the owner's answer asks for plan edits, those edits need a new Fable round
-     as usual. Otherwise (r1 `changes`) ORCH fixes the plan (and slices), then `FC verdict-next` gives the next round (an approve
+     unchanged plan (the hash must still match). If the owner's answer asks for plan edits, or the plan or a slice is edited after the second `changes`,
+     `FC verdict-next` gives the next Fable round n+1 (no cap), never exit 3 again; the owner card is posted only on `FC verdict-next` exit 3. Otherwise (r1 `changes`) ORCH fixes the plan (and slices), then `FC verdict-next` gives the next round (an approve
      whose plan changed afterwards goes back to Fable, no round cap).
    - The Fable session or usage limit on a harm plan: STOP, post a non-blocking card ("Fable plan review waits for the limit
      reset"), park the plan. No opus fallback, no other model stands in; the gate stays closed.
