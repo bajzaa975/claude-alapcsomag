@@ -118,6 +118,9 @@ test('ps1 pins: hidden input, name and key rules, ASCII write, ACL before rename
   const aclSet = at("Fail 'set temp file ACL'"), aclVerify = at("Fail 'verify temp file ACL'"), write = at("Fail 'write temp file'"), rename = at("Fail 'rename'");
   assert.ok(aclSet > 0 && aclSet < aclVerify && aclVerify < write && write < rename, 'ACL set and verified before write and rename');
   assert.match(PS1, /\[IO\.File\]::Replace\(\$script:tmp, \$dest/); assert.ok(!/Move-Item/.test(PS1), 'no non-atomic Move-Item');
+  assert.ok(PS1.includes('[IO.File]::Replace($script:tmp, $dest, [NullString]::Value)') && !/Replace\([^)]*(\$null|'')/.test(PS1), 'Replace backup arg is [NullString]::Value');
+  const relock = at('Lock $dest (New-Object Security.AccessControl.FileSecurity)'), relockFail = at("Fail 'set key file ACL'"), verifyDest = at("Fail 'verify key file ACL'");
+  assert.ok(rename > 0 && rename < relock && relock < relockFail && relockFail < verifyDest, 'dest lock-down re-applied after rename, before the verify');
   assert.ok(PS1.includes("-ceq 'shared'"));
   assert.match(PS1, /Remove-Item -LiteralPath \$script:tmp/);
   assert.match(PS1, /function Fail[\s\S]*exit 1/);

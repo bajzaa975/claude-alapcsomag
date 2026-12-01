@@ -54,7 +54,9 @@ try { if (-not (Locked $script:tmp)) { Fail 'verify temp file ACL' } } catch { F
 try { [IO.File]::WriteAllText($script:tmp, $key, (New-Object Text.ASCIIEncoding)) } catch { Fail 'write temp file' }
 $key = $null
 # Windows PowerShell 5.1 has no overwriting move: Replace swaps an existing key file in one step
-try { if (Test-Path -LiteralPath $dest) { [IO.File]::Replace($script:tmp, $dest, $null) } else { [IO.File]::Move($script:tmp, $dest) } } catch { Fail 'rename' }
+try { if (Test-Path -LiteralPath $dest) { [IO.File]::Replace($script:tmp, $dest, [NullString]::Value) } else { [IO.File]::Move($script:tmp, $dest) } } catch { Fail 'rename' }
+# Replace keeps the old file's ACL, so lock the destination down again before verifying
+try { Lock $dest (New-Object Security.AccessControl.FileSecurity) } catch { Fail 'set key file ACL' }
 try { if (-not (Locked $dest)) { Fail 'verify key file ACL' } } catch { Fail 'verify key file ACL' }
 [Console]::Out.WriteLine("stored key for $Name")
 [Console]::Out.WriteLine("next: in that project folder, run 'worker --status'; it shows 'found (key: $Name)'.")
