@@ -1018,9 +1018,9 @@ function zctx(keys = {}) {   // a fake HOME with key files; returns the env that
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-zhome-')), kd = path.join(home, '.claude', 'zai-keys');
   fs.mkdirSync(kd, { recursive: true });
   for (const [n, v] of Object.entries(keys)) fs.writeFileSync(path.join(kd, n + '.key'), v);
-  return { home, kd, env: { HOME: home, USERPROFILE: home } };
+  return { home, kd, env: { HOME: home, USERPROFILE: home, GIT_CEILING_DIRECTORIES: os.tmpdir() } };
 }
-function zrepo(name) {   // <tmp>/<name> with one commit; GIT_CEILING keeps a repo above tmp from mattering
+function zrepo(name) {   // <tmp>/<name> with one commit; zctx().env sets GIT_CEILING_DIRECTORIES to tmp so a repo above tmp does not matter
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-zrepo-')), d = path.join(root, name);
   fs.mkdirSync(d); gitIn(d, 'init', '-q'); gitIn(d, 'commit', '--allow-empty', '-q', '-m', 'x');
   return d;
@@ -1077,6 +1077,20 @@ test('zai-keys: fallbacks to the shared chain (no key file, cwd outside git, inv
   const r = zrun('glm', ['-p', 'x'], z.env, { cwd }); assert.strictEqual(token(r), 'test-key'); assert.match(logOf(r), /zai-key=shared/); assert.doesNotMatch(logOf(r), /zai-name/);
   // git not runnable
   const g = zrun('glm', ['-p', 'x'], Object.assign({ PATH: path.dirname(process.execPath) }, z.env), { cwd: zrepo('proj') }); assert.strictEqual(g.code, 0, g.stderr); assert.strictEqual(token(g), 'test-key');
+});
+test('zai-keys: the name "shared" is reserved: its key file is never used and the label differs from a real key', () => {
+  const z = zctx({ shared: KEY('shared') }), repo = zrepo('shared');
+  const r = zrun('glm', ['-p', 'x'], z.env, { cwd: repo });
+  assert.strictEqual(token(r), 'test-key'); assert.match(logOf(r), /zai-key=shared/); noLeak(r, KEY('shared'));
+  const n = zrun('glm', ['-p', 'x'], Object.assign({ BAJZI_ZAI_KEY_NAME: 'shared' }, z.env), { cwd: zrepo('other') });
+  assert.strictEqual(token(n), 'test-key'); assert.match(logOf(n), /zai-key=shared zai-name=missing/);
+  assert.match(run('worker', ['--status'], Object.assign({ BAJZI_ZAI_KEY_NAME: 'shared' }, z.env), { cwd: repo }).stdout, /^ZAI_API_KEY\s+found \(key: shared\)$/m);
+});
+test('zai-keys: no key anywhere exits 78 with a message naming the per-project key folder, never the requested name', () => {
+  const z = zctx(), name = 'nosuchname';
+  const r = zrun('glm', ['-p', 'x'], Object.assign({ BAJZI_ZAI_KEY_NAME: name, ZAI_API_KEY: '' }, z.env), { cwd: zrepo('proj') });
+  assert.strictEqual(r.code, 78);
+  assert.ok(r.stderr.includes(path.join(z.home, '.claude', 'zai-keys')), r.stderr); assert.match(r.stderr, /BAJZI_ZAI_KEY_NAME is set/); assert.ok(!r.stderr.includes(name));
 });
 test('zai-keys: a bad key file never leaks bytes and the child exit code is returned; a trailing newline is trimmed', () => {
   const z = zctx({ proj: 'abcdefghij\0SECRETSECRETSECRET' });

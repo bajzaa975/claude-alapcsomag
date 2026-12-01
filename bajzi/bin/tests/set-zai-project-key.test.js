@@ -40,7 +40,7 @@ test('trailing whitespace and CRLF are trimmed', () => {
 
 test('invalid names exit 2 before any prompt, write nothing, never echo the argument', () => {
   const keyShaped = 'abcdefghij0123456789ab.abcdefghij12';
-  for (const n of ['.hidden', '../x', 'a/b', 'a b', 'x'.repeat(41), '', keyShaped]) {
+  for (const n of ['.hidden', '../x', 'a/b', 'a b', 'x'.repeat(41), '', keyShaped, 'shared']) {
     const t = run([n], KEY + '\n');
     try {
       assert.strictEqual(t.r.status, 2, JSON.stringify(n));
@@ -62,6 +62,10 @@ test('bad keys exit 2 and write nothing: short, long, space, non-ASCII, empty', 
       if (k.length > 3) assert.ok(!(t.r.stdout + t.r.stderr).includes(k));
     } finally { t.cleanup(); }
   }
+});
+
+test('the bash key check has no regex repetition bound above 255 (BSD regex cap)', () => {
+  assert.ok(!/\{\d+,\d+\}/.test(fs.readFileSync(SH, 'utf8').split('\n').filter((l) => /\$key =~/.test(l)).join('\n')));
 });
 
 test('boundary lengths 20 and 256 are accepted', () => {
@@ -113,6 +117,8 @@ test('ps1 pins: hidden input, name and key rules, ASCII write, ACL before rename
   const at = (s) => PS1.indexOf(s);
   const aclSet = at("Fail 'set temp file ACL'"), aclVerify = at("Fail 'verify temp file ACL'"), write = at("Fail 'write temp file'"), rename = at("Fail 'rename'");
   assert.ok(aclSet > 0 && aclSet < aclVerify && aclVerify < write && write < rename, 'ACL set and verified before write and rename');
+  assert.match(PS1, /\[IO\.File\]::Replace\(\$script:tmp, \$dest/); assert.ok(!/Move-Item/.test(PS1), 'no non-atomic Move-Item');
+  assert.ok(PS1.includes("-ceq 'shared'"));
   assert.match(PS1, /Remove-Item -LiteralPath \$script:tmp/);
   assert.match(PS1, /function Fail[\s\S]*exit 1/);
   assert.ok(PS1.includes('stored key for $Name') && PS1.includes('delete ~\\.claude\\zai-keys\\$Name.key'));

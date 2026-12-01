@@ -6,9 +6,9 @@
 LC_ALL=C; export LC_ALL
 umask 077
 name=${1-}
-# name: [A-Za-z0-9._-]{1,40}, not starting with '.', not key-shaped (same rule as cc-router zaiName)
-if [ $# -ne 1 ] || ! [[ $name =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]{0,39}$ ]] || [[ $name =~ [A-Za-z0-9]{20,}\.[A-Za-z0-9]{10,} ]]; then
-  echo "set-zai-project-key: usage: set-zai-project-key.sh <name>  (name: letters, digits, . _ -, 1-40 characters, not starting with a dot, not key-shaped)" >&2
+# name: [A-Za-z0-9._-]{1,40}, not starting with '.', not key-shaped, not the reserved word shared (same rule as cc-router zaiName)
+if [ $# -ne 1 ] || ! [[ $name =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]{0,39}$ ]] || [[ $name =~ [A-Za-z0-9]{20,}\.[A-Za-z0-9]{10,} ]] || [ "$name" = shared ]; then
+  echo "set-zai-project-key: usage: set-zai-project-key.sh <name>  (name: letters, digits, . _ -, 1-40 characters, not starting with a dot, not key-shaped, not a reserved word)" >&2
   exit 2
 fi
 if [ -t 0 ]; then printf 'Z.ai key for %s (input hidden): ' "$name" >&2; fi
@@ -16,7 +16,8 @@ IFS= read -rs key
 [ -t 0 ] && echo >&2
 key=${key#"${key%%[![:space:]]*}"}
 key=${key%"${key##*[![:space:]]}"}
-if ! [[ $key =~ ^[\!-\~]{20,256}$ ]]; then
+# no {20,256} bound: BSD regex (macOS, Git Bash) caps repetition at 255 and would reject every key
+if [ "${#key}" -lt 20 ] || [ "${#key}" -gt 256 ] || ! [[ $key =~ ^[\!-\~]+$ ]]; then
   key=
   echo "set-zai-project-key: key must be printable ASCII without spaces, 20-256 characters; nothing written" >&2
   exit 2

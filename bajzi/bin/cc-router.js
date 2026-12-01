@@ -125,7 +125,8 @@ function secret(name) {   // 1. process env  2. Windows: User env in the registr
 }
 // ZAI_API_KEY (plan D1-D8): 1. BAJZI_ZAI_KEY_NAME  2. the project name (main repo of cwd)  3. secret() chain. Returns {key, source, missing}; never throws, never echoes a name or key.
 const ZAI_KEYS_DIR = path.join(DIR, 'zai-keys');
-function zaiName(n) { return typeof n === 'string' && /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,39}$/.test(n) && !/[A-Za-z0-9]{20,}\.[A-Za-z0-9]{10,}/.test(n) ? n : ''; }
+function zaiName(n) { return typeof n === 'string' && n !== 'shared' &&   // 'shared' labels the fallback chain, so it is reserved
+    /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,39}$/.test(n) && !/[A-Za-z0-9]{20,}\.[A-Za-z0-9]{10,}/.test(n) ? n : ''; }
 function zaiFile(n) {   // latin1 + ASCII-only trim: a BOM, UTF-16 or NUL byte stays in the text and fails the printable check (D7)
   if (!zaiName(n)) return '';
   try { const k = fs.readFileSync(path.join(ZAI_KEYS_DIR, n + '.key'), 'latin1').replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, ''); return /^[\x21-\x7E]{20,256}$/.test(k) ? k : ''; } catch (_) { return ''; }
@@ -489,7 +490,7 @@ const asked = modelArg(args);
 let zaiTok = [];   // launch-log tokens naming the GLM key source (never the key or the requested name)
 
 if (provider === 'glm') {
-  const zk = zaiKey(), key = zk.key; if (!key) die('ZAI_API_KEY not found (environment variable, or a line in ' + ENV_FILE + ').', 78);
+  const zk = zaiKey(), key = zk.key; if (!key) die('ZAI_API_KEY not found (a key file in ' + ZAI_KEYS_DIR + ' named by the project folder or BAJZI_ZAI_KEY_NAME' + (process.env.BAJZI_ZAI_KEY_NAME ? '; BAJZI_ZAI_KEY_NAME is set but no usable key file matched' : '') + ', an environment variable, or a line in ' + ENV_FILE + ').', 78);
   zaiTok = ['zai-key=' + zk.source].concat(zk.missing ? ['zai-name=missing'] : []);
   const m = models();
   Object.assign(env, { ANTHROPIC_BASE_URL: 'https://api.z.ai/api/anthropic', ANTHROPIC_AUTH_TOKEN: key,

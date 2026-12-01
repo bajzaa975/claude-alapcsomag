@@ -3,8 +3,8 @@
 # It is never echoed, logged or passed as an argument. Exit 2 = bad name or key (nothing written), 1 = failure.
 param([string]$Name)
 $ErrorActionPreference = 'Stop'
-if (-not $Name -or $Name -cnotmatch '^[A-Za-z0-9_-][A-Za-z0-9._-]{0,39}\z' -or $Name -cmatch '[A-Za-z0-9]{20,}\.[A-Za-z0-9]{10,}') {
-    [Console]::Error.WriteLine('set-zai-project-key: usage: set-zai-project-key.ps1 NAME  (name: letters, digits, . _ -, 1-40 characters, not starting with a dot, not key-shaped)')
+if (-not $Name -or $Name -cnotmatch '^[A-Za-z0-9_-][A-Za-z0-9._-]{0,39}\z' -or $Name -cmatch '[A-Za-z0-9]{20,}\.[A-Za-z0-9]{10,}' -or $Name -ceq 'shared') {
+    [Console]::Error.WriteLine('set-zai-project-key: usage: set-zai-project-key.ps1 NAME  (name: letters, digits, . _ -, 1-40 characters, not starting with a dot, not key-shaped, not a reserved word)')
     exit 2
 }
 $bstr = [IntPtr]::Zero
@@ -53,7 +53,8 @@ try { Lock $script:tmp (New-Object Security.AccessControl.FileSecurity) } catch 
 try { if (-not (Locked $script:tmp)) { Fail 'verify temp file ACL' } } catch { Fail 'verify temp file ACL' }
 try { [IO.File]::WriteAllText($script:tmp, $key, (New-Object Text.ASCIIEncoding)) } catch { Fail 'write temp file' }
 $key = $null
-try { Move-Item -LiteralPath $script:tmp -Destination $dest -Force } catch { Fail 'rename' }
+# Windows PowerShell 5.1 has no overwriting move: Replace swaps an existing key file in one step
+try { if (Test-Path -LiteralPath $dest) { [IO.File]::Replace($script:tmp, $dest, $null) } else { [IO.File]::Move($script:tmp, $dest) } } catch { Fail 'rename' }
 try { if (-not (Locked $dest)) { Fail 'verify key file ACL' } } catch { Fail 'verify key file ACL' }
 [Console]::Out.WriteLine("stored key for $Name")
 [Console]::Out.WriteLine("next: in that project folder, run 'worker --status'; it shows 'found (key: $Name)'.")
