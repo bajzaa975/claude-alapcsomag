@@ -166,7 +166,7 @@ const okModel = s => /^[A-Za-z0-9._:\[\]-]{2,64}$/.test(s || '');
 
 // --- usage report: approximates how many tokens went to GLM/Z.ai instead of Anthropic,
 // by scanning Claude Code's own local transcripts. Zero LLM calls. ---
-const USAGE_HELP = 'usage: worker --usage [since] [--until <t>] [--target <pct>] [--json]   since: 24h | 30m | 8h | 2d | today | 2026-09-21 | 2026-09-21T18:00 (default 24h)   --until <t>: exclusive upper bound; relative forms (2h) mean that long ago   --target <pct>: minimum GLM share, integer 1-100 (default 60); below it the last line ends with an ALARM suffix';
+const USAGE_HELP = 'usage: worker --usage [since] [--until <t>] [--target <pct>] [--by-project] [--json]   since: 24h | 30m | 8h | 2d | today | 2026-09-21 | 2026-09-21T18:00 (default 24h)   --until <t>: exclusive upper bound; relative forms (2h) mean that long ago   --target <pct>: minimum GLM share, integer 1-100 (default 60); below it the last line ends with an ALARM suffix   --by-project: after the summary, one row per transcript project folder with weighted GLM and Claude tokens (worktree folders are separate rows); --json adds a projects array';
 function parseSince(raw) {
   const now = new Date();
   if (!raw) raw = '24h';
@@ -232,6 +232,7 @@ function collectUsage(root, since, until) {
         cache_create: Number(u.cache_creation_input_tokens) || 0,
         cache_read: Number(u.cache_read_input_tokens) || 0,
         output: Number(u.output_tokens) || 0,
+        project: path.relative(root, f).split(path.sep)[0],
       });
     }
   }
@@ -273,10 +274,11 @@ function cmdUsage(rest) {
     target = +tv;
     rest = rest.slice(0, ti).concat(rest.slice(ti + 2));
   }
-  const bad = rest.find(x => x.startsWith('--') && x !== '--json');
+  const bad = rest.find(x => x.startsWith('--') && x !== '--json' && x !== '--by-project');
   if (bad) die('unknown option ' + bad + '\n' + USAGE_HELP, 64);
   const jsonMode = rest.includes('--json');
-  const sinceRaw = rest.find(x => x !== '--json');
+  const byProject = rest.includes('--by-project');
+  const sinceRaw = rest.find(x => x !== '--json' && x !== '--by-project');
   const since = parseSince(sinceRaw);
   if (!since) die(USAGE_HELP, 64);
   const root = process.env.CC_PROJECTS_DIR || path.join(DIR, 'projects');
@@ -285,6 +287,16 @@ function cmdUsage(rest) {
   const bk = usageBuckets(models);
   const requests = entries.length;
   const belowTarget = (bk.anthropic.weighted + bk.glm.weighted + bk.other.weighted) > 0 && bk.glm.share < target;
+  let projects = null;
+  if (byProject) {
+    const pm = Object.create(null);
+    for (const e of entries) {
+      const b = usageBucket(e.model); if (b === 'other') continue;
+      const p = pm[e.project] || (pm[e.project] = { project: e.project, glm: 0, claude: 0 });
+      p[b === 'glm' ? 'glm' : 'claude'] += usageWeighted(e);
+    }
+    projects = Object.values(pm).map(p => ({ project: p.project, glm: Math.round(p.glm), claude: Math.round(p.claude) })).sort((a, b) => b.glm - a.glm);
+  }
   if (jsonMode) {
     const out = { since: fmtLocal(since), since_iso: since.toISOString(), until: until ? fmtLocal(until) : null, until_iso: until ? until.toISOString() : null, files, requests, models: Object.create(null),
       buckets: { anthropic: { weighted: Math.round(bk.anthropic.weighted), share: bk.anthropic.share },
@@ -295,6 +307,7 @@ function cmdUsage(rest) {
       const m = models[k];
       out.models[k] = { reqs: m.reqs, input: m.input, cache_create: m.cache_create, cache_read: m.cache_read, output: m.output, weighted: Math.round(m.weighted) };
     }
+    if (projects) out.projects = projects;
     console.log(JSON.stringify(out, null, 2));
     return true;
   }
@@ -309,6 +322,10 @@ function cmdUsage(rest) {
   console.log(hidden > 0 ? '... and ' + hidden + ' more model' + (hidden === 1 ? '' : 's') : '----');   // keeps the report at <= 12 lines below the header
   console.log('anthropic  weighted=' + fmtInt(bk.anthropic.weighted) + ' (' + bk.anthropic.share + '%)   glm  weighted=' + fmtInt(bk.glm.weighted) + ' (' + bk.glm.share + '%)   other ' + fmtInt(bk.other.weighted));
   console.log('approx. Max quota avoided by GLM: ' + bk.glm.share + '%  (weighted = in*1 + cache_create*1.25 + cache_read*0.1 + out*5)' + (belowTarget ? '  ALARM: GLM share ' + bk.glm.share + '% is under the ' + target + '% target' : ''));
+  if (projects) {
+    console.log('by project (weighted)');
+    for (const p of projects) console.log(padR(p.project.length > 40 ? '…' + p.project.slice(-39) : p.project, 40) + padL('glm=' + fmtInt(p.glm), 16) + padL('claude=' + fmtInt(p.claude), 18));   // keep the tail: the distinguishing part of a folder name is at the end
+  }
   return true;
 }
 

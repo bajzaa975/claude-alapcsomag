@@ -486,6 +486,7 @@ GLM**) is actually being hit — a plain switch with no measurement is not saver
 Claude Code's own local transcripts (zero LLM calls), buckets by model prefix (`claude*` →
 anthropic, `glm*`/`deepseek*` → glm), and weights `input*1 + cache_create*1.25 + cache_read*0.1 +
 output*5` (`cc-router.js`, `usageWeighted`) before reporting a share percentage.
+`--by-project` (since defaults to 24h) appends, after the summary, one row per transcript project folder (the `~/.claude/projects/<encoded cwd>` directory name; long names keep their tail) with weighted GLM and Claude tokens, sorted by GLM descending; `--json` adds a `projects` array of `{project, glm, claude}`. A worktree's transcript folder is its own row, separate from its main project. Without the flag the output is unchanged.
 Minimum-share alarm: the target is 60 (override `--target <pct>`, integer 1-100, else exit 64). When the GLM share of
 weighted tokens is below it, the last line (`approx. Max quota avoided by GLM: Y% ...`) ends with
 `  ALARM: GLM share Y% is under the <T>% target`, on that same line so consumers pasting the last two lines carry it;

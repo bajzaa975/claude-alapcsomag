@@ -1104,3 +1104,31 @@ test('zai-keys: worker --status prints found (key: <name>) / found (key: shared)
   assert.strictEqual(token(k), 'kk'); assert.doesNotMatch(logOf(k), /zai-/);
   const w = zrun('worker', ['-p', 'x'], z.env); assert.doesNotMatch(logOf(w), /zai-/);
 });
+
+// --- zai-keys-t3: --by-project ---
+function byProjectSandbox() {
+  const sb = run('worker', ['--status']);
+  const rec = (model, out, id) => JSON.stringify({ type: 'assistant', requestId: id, timestamp: new Date().toISOString(), message: { model, usage: { output_tokens: out } } });
+  const pre = '-home-dummy-' + 'x'.repeat(20);   // shared prefix longer than the label width
+  for (const [d, g, c] of [[pre + '-alpha', 10, 20], [pre + '-beta-wt', 30, 0]]) {
+    fs.mkdirSync(path.join(sb.dir, 'projects', d), { recursive: true });
+    fs.writeFileSync(path.join(sb.dir, 'projects', d, 'x.jsonl'), [g && rec('glm-5.3', g, d + 'g'), c && rec('claude-opus-5-5', c, d + 'c')].filter(Boolean).join('\n'));
+  }
+  return { env: { CC_PROJECTS_DIR: path.join(sb.dir, 'projects') }, pre };
+}
+test('--by-project --json adds projects sorted by GLM; no flag leaves it out', () => {
+  const { env, pre } = byProjectSandbox();
+  const j = JSON.parse(run('worker', ['--usage', '1h', '--by-project', '--json'], env).stdout);
+  assert.deepStrictEqual(j.projects, [{ project: pre + '-beta-wt', glm: 150, claude: 0 }, { project: pre + '-alpha', glm: 50, claude: 100 }]);
+  assert.strictEqual(JSON.parse(run('worker', ['--usage', '1h', '--json'], env).stdout).projects, undefined);
+});
+test('--by-project text rows keep distinguishable tails; no since defaults to 24h', () => {
+  const { env } = byProjectSandbox();
+  const r = run('worker', ['--usage', '--by-project'], env);
+  assert.strictEqual(r.code, 0, r.stderr);
+  const rows = r.stdout.split('by project (weighted)\n')[1].trim().split('\n');
+  assert.match(rows[0], /beta-wt\s+glm=150\s+claude=0$/);
+  assert.match(rows[1], /alpha\s+glm=50\s+claude=100$/);
+  assert.strictEqual(run('worker', ['--usage', '--by-project', '--json'], env).code, 0);
+  assert.doesNotMatch(run('worker', ['--usage', '1h'], env).stdout, /by project/);
+});
