@@ -10,7 +10,7 @@ orchestrates, GLM writes: `CC_WORKER_MODE=glm`, `BAJZI_SPLIT=1`), on Linux with 
 socat inside Claude Code's OS sandbox (a `--settings` file under `~/.claude/bajzi/sandbox/`,
 `BAJZI_SANDBOX=1`). In GLM mode the Claude aliases are remapped so callers never change their
 arguments. Five keys in `cc-router.json`: `glm_orchestrator_model` (default `glm-5.4[1m]`), `glm_orchestrator_effort` (default `medium`, passed as `--effort` on a top-level launch unless the arguments already carry one),
-`glm_effort` (default `medium`, env `GLM_EFFORT`, `worker --set-effort`; passed as `--effort` on a nested launch unless the arguments already carry one), `glm_model` (default `glm-5.4[1m]`) and `glm_fast_model` (default `glm-5.3-flash`); an explicit value in the file wins.
+`glm_effort` (default `medium`, env `GLM_EFFORT`, `worker --set-effort`; passed as `--effort` on a nested launch served by `glm_model` only, never for the `haiku` alias, `glm_fast_model` or another explicit id, and never when the arguments already carry one), `glm_model` (default `glm-5.4[1m]`) and `glm_fast_model` (default `glm-5.3-flash`); an explicit value in the file wins.
 - Top-level launch (not from inside Claude Code): main session and `--model sonnet|opus` -> `glm_orchestrator_model`; sub-agents -> `glm_model`; `haiku` -> `glm_fast_model`.
 - Nested launch (`CLAUDECODE` set, e.g. a `glm -p` worker): main session, `sonnet|opus` and sub-agents -> `glm_model`; `haiku` -> `glm_fast_model`.
 

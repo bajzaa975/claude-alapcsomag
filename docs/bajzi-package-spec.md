@@ -635,7 +635,7 @@ Scratch files go through the sandboxed shell: the SessionStart saver block says 
 
 **Model mapping** (`glmMain()`; `effective()`, so the launch log names the model
 actually served): five keys in `~/.claude/cc-router.json`, defaults `glm_orchestrator_model` =
-`glm-5.4[1m]`, `glm_orchestrator_effort` = `medium` (env `GLM_ORCHESTRATOR_EFFORT`; `worker --set-orchestrator-effort low|medium|high|xhigh|max`; appended as `--effort <v>` on a top-level launch only, never when the args already hold `--effort`), `glm_effort` = `medium` (env `GLM_EFFORT`; `worker --set-effort low|medium|high|xhigh|max`; appended as `--effort <v>` on a nested launch only, never when the args already hold `--effort`), `glm_model` = `glm-5.4[1m]`, `glm_fast_model` = `glm-5.3-flash` (`DEFAULTS`); an explicit file value wins over every default, and env `GLM_ORCHESTRATOR_MODEL` /
+`glm-5.4[1m]`, `glm_orchestrator_effort` = `medium` (env `GLM_ORCHESTRATOR_EFFORT`; `worker --set-orchestrator-effort low|medium|high|xhigh|max`; appended as `--effort <v>` on a top-level launch only, never when the args already hold `--effort`), `glm_effort` = `medium` (env `GLM_EFFORT`; `worker --set-effort low|medium|high|xhigh|max`; appended as `--effort <v>` on a nested launch served by `glm_model` only (the `haiku` alias, `glm_fast_model` and other explicit ids get none), never when the args already hold `--effort`), `glm_model` = `glm-5.4[1m]`, `glm_fast_model` = `glm-5.3-flash` (`DEFAULTS`); an explicit file value wins over every default, and env `GLM_ORCHESTRATOR_MODEL` /
 `GLM_EFFORT` / `GLM_MODEL` / `GLM_FAST_MODEL` win over the file (`models()`). Set them with `worker
 --set-orchestrator-model` / `--set-model` / `--set-fast-model <id>`; `worker --status` prints
 `orchestrator`, `orch. effort` (forced by `GLM_ORCHESTRATOR_EFFORT`), `glm effort`, `glm model` and `glm fast model` lines (with `(forced by <ENV>)` when forced).
@@ -2648,8 +2648,8 @@ Current versions (the `release.test.js` row reads the first line below):
 
 | Release unit | Current version | Where the version lives |
 |---|---|---|
-| bajzi plugin release | 1.54.0 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
-| `bajzi-cowork` variant | 1.54.0 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
+| bajzi plugin release | 1.55.0 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
+| `bajzi-cowork` variant | 1.55.0 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
 | `cache-timer`, `nightrun-pane` mods | 0.1.0 | each mod's own `.claude-plugin/plugin.json` and its marketplace entry |
 
 Steps for a bajzi release (details and the reinstall are in §8.3):

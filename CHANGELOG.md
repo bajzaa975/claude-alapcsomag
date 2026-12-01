@@ -4,6 +4,13 @@ Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](doc
 
 ## Unreleased
 
+## 1.55.0
+- Changed: L2 is now the "Optimized" level, shown as `L2 (Opt.)` in the status line (the `bajzi_level` field stays `L2`). Its Tier 2/3 code, fix and document writer (`glm_model`) moves from `glm-5.3-flash` to `glm-5.4[1m]`, and a new `glm_effort` key (default `medium`, env `GLM_EFFORT`, `worker --set-effort`) is passed to nested launches served by `glm_model` only; helper work on `glm_fast_model` stays `glm-5.3-flash` with no added effort. L3 sub-agents also run on `glm-5.4[1m]`. In the Z.ai peak window the writer still falls back to Sonnet. A `cc-router.json` that pins `glm_model` keeps its value.
+- Changed: the GLM orchestrator (a top-level GLM session, the L3 main thread) runs on `glm-5.4[1m]` at effort `medium` by default (`glm_orchestrator_effort`, `worker --set-orchestrator-effort`).
+- Added: a find-root guard. In Windows sessions a PreToolUse check denies a `find` that starts at a whole disk (`/`, `/c`, `/mnt/c`, `C:\`), including inside command substitutions and every heredoc body, because Git Bash's find never finishes there and leaks kernel handles. Windows `FIND` under PowerShell or `cmd /c` is allowed. Known limits (over-blocks): a heredoc that only writes text containing `find /` to a file (`cat > x.sh <<'EOF'`) is denied, and so are `cd / && find ./Users/x` and `(cd /); find .`.
+- Changed: the Amy round-3 authorisation works for slices in a sibling repo that the workspace bus confirms as a registered project (subject `bajzi-authorize round3 <slice> <project-id>`), stays fail-closed elsewhere and cannot be replayed across repos; owner-only cards are limited to the four limits.
+- Added: `/bajzi:handoff` checks whether the session wrote a Brain note since its previous handoff; if not and there are pending decisions, the session writes 1-3 Brain notes before finishing the handoff.
+
 ## 1.54.0
 - Added: an Amy-authorised round 3. `findings-cli.js copy fixer <slice>-r2.md --amy <bus message id>` starts a third fix round when the `amy-gate` hook has verified the authorisation with the orchestrator app. Each id works once per slice and is logged to `runtime/findings/amy-round3.log`, and `validate` accepts the resulting `<slice>-r3.md`. Without an authorisation, round 2 is still the last skill round.
 - Added: a task-file commit guard. The pre-commit gate refuses a commit that touches files outside the task's exclusive file list (`<git-dir>/bajzi-task-files.json`). It fails open when there is no task file or the file does not match the branch.
