@@ -44,7 +44,7 @@ Plan = `runtime/plans/<stem>.md` or `docs/superpowers/plans/<stem>.md`; slices =
      post ONE `ask_owner` card with the plan and the Fable findings now (the plan is not edited first); only the owner's
      answer opens the gate: set the `verdict:` line of the highest round file to `verdict: approve (owner <card id>)` on the
      unchanged plan (the hash must still match). If the owner's answer asks for plan edits, or the plan or a slice is edited after the second `changes`,
-     `FC verdict-next` gives the next Fable round n+1 (no cap), never exit 3 again; the owner card is posted only on `FC verdict-next` exit 3. Otherwise (r1 `changes`) ORCH fixes the plan (and slices), then `FC verdict-next` gives the next round (an approve
+     `FC verdict-next` gives the next Fable round n+1 (no cap), exit 3 only after two more consecutive `changes`; the owner card is posted only on `FC verdict-next` exit 3. Otherwise (r1 `changes`) ORCH fixes the plan (and slices), then `FC verdict-next` gives the next round (an approve
      whose plan changed afterwards goes back to Fable, no round cap).
    - The Fable session or usage limit on a harm plan: STOP, post a non-blocking card ("Fable plan review waits for the limit
      reset"), park the plan. No opus fallback, no other model stands in; the gate stays closed.
