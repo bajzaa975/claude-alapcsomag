@@ -11,6 +11,7 @@ const RULE = [
   '- If the owner answers in the chat instead and the orch-bus tool `owner_answered` (`mcp__orch-bus__owner_answered`, loaded like ask_owner) is available, call it with the returned id and the answer, so the panel card closes.',
   '- If undoable, set default_taken, carry on with it and do not wait. Only for risky or irreversible ones set blocking=true and end your turn; the answer arrives as your next message.',
   '- No person at the keyboard (claude -p, autopilot, night run): never set blocking=true. Post blocking=false (no default if risky), park it, go on; under autopilot a hook refuses blocking=true and AskUserQuestion.',
+  '- Never claim a step or decision is waiting on the owner from a handoff alone: confirm it against current state (git, open PRs, panel cards, knowledge-store context) first.',
   '- Plain words: no internal labels, IDs, finding numbers or file:line pins.',
   '- Never put a password, token, key or other secret in any field or ask the owner to send one; a step needing a secret says where the owner enters it.',
   'If the tool is absent or errors, ask the way your other instructions say.',

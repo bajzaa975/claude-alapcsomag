@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.59.0
+- Added: `handoff-load.sh` flags a handover older than 3 days (`HANDOFF_STALE_DAYS`; age from its `Updated:` line, else file mtime): a `STALE HANDOFF` banner opens the model context (outside the size cap) and the terminal message says STALE. The owner-questions rule gains a line: never claim a step waits on the owner from a handoff alone.
+
 ## 1.58.0
 - Added: `worker --usage ... --by-project` appends one row per transcript project folder with weighted GLM and Claude tokens, sorted by GLM; `--json` adds a `projects` array. Worktree folders are separate rows. Default output unchanged.
 - Added: owner scripts `bajzi/bin/set-zai-project-key.sh` and `.ps1` store a per-project Z.ai key in `~/.claude/zai-keys/<name>.key` from hidden input (atomic write; bash dir 0700 / file 0600, PowerShell current-user-only ACL, verified). A bad or key-shaped name or a key outside printable ASCII 20-256 exits 2 with nothing written; the key and the argument are never printed. Re-run replaces the key in bash; the PowerShell script refuses to overwrite (exit 2 before the prompt), so on Windows changing a stored key = delete the file, then run it again; deleting the file resumes the shared key. The night-run `set-zai-key.sh` is unchanged.

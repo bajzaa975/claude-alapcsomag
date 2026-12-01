@@ -317,7 +317,8 @@ single-instance per night dir (`watch.pid`, `supervise.pid`, the shared live-and
 **Interactive session** — the wiring in `bajzi/hooks/hooks.json`:
 ```
 SessionStart (matcher startup|clear|compact|resume)
-  handoff-load.sh          -> loads runtime/handoff/<branch-slug>.md (legacy runtime/HANDOFF.md)
+  handoff-load.sh          -> loads runtime/handoff/<branch-slug>.md (legacy runtime/HANDOFF.md); older than
+                              HANDOFF_STALE_DAYS (3) -> STALE banner first in additionalContext
   methodology-guard.sh     -> nags if no .claude/METHODOLOGY (startup|clear|resume only)
   day-run-mode.sh          -> saver level + day-run routing table, gated by lib-saver-level.sh
                                (silent {} unless day-run is on, CC_WORKER_MODE is set, or the
@@ -331,7 +332,8 @@ SessionStart (matcher startup|clear|compact|resume)
                                older than 7 days (every source; §6.5 status records)
   install-statusline.js refresh -> silently re-copies an already installed ~/.claude/bajzi status
                                line from the running plugin; no output (startup only; §5.1)
-  ask-owner.js             -> with ORCH_BUS_PANE set: the owner-questions rule as additionalContext;
+  ask-owner.js             -> with ORCH_BUS_PANE set: the owner-questions rule as additionalContext
+                               (incl. never claim a step waits on the owner from a handoff alone);
                                silent otherwise (startup|clear|compact|resume; §6.11)
 
 UserPromptSubmit           -> session-signal.js  (state working, first 120 chars of the prompt;
@@ -926,6 +928,14 @@ blocks). Tests: `mode.sh` case 12t (the causes: 12t2 off-list, 12t4/12t4b no-all
 
 **Config knobs**: `BAJZI_SAVER_LAUNCHER` (default `glm`) — the command L1/L2 check is on `PATH`
 before offering the saver block at all; `CC_PEAK_LOG` (default `~/.claude/glm-peak-refusals.log`).
+
+**handoff-load.sh staleness**: the age comes from the leading `YYYY-MM-DD[ HH:MM]` of the handover's
+`Updated:` line (any ` · Task: ...` tail ignored; GNU `date -d`, else BSD `date -j -f`); a missing,
+unparsable or future date falls back to the file mtime (`HANDOFF_NOW` epoch overrides "now", tests
+only). Older than `HANDOFF_STALE_DAYS` (default 3) days -> `additionalContext` starts with a
+`STALE HANDOFF: last updated <n> days ago (<date>) ...` banner (before "The contents of ...", never
+cut by the size cap below) and the `systemMessage` age text ends with `STALE`. Any date failure: no
+banner, valid JSON, exit 0. The age text and the banner share one age calculation.
 
 **handoff-load.sh size cap**: the handover injected as `additionalContext` (after the PROMPT
 section is stripped) is capped at `HANDOFF_CAP_BYTES` (8000, top of the script). A longer one is cut
@@ -1660,7 +1670,7 @@ specified here.
   injects the owner-questions rule (route every owner question/decision and manual owner step
   through the tool, one chat line, reversible = default taken and no wait, `blocking=true` only for
   risky/irreversible and never in a session without a person at the keyboard, no secrets in any
-  field, `owner_answered` called when the owner answers in chat so the card closes; tool absent = unchanged behaviour). Without that variable nothing is injected.
+  field, never claim a step waits on the owner from a handoff alone (confirm against current state first), `owner_answered` called when the owner answers in chat so the card closes; tool absent = unchanged behaviour). Without that variable nothing is injected.
 - **Mod layout.** The `nightrun-pane` mod reads an external orchestrator's `runtime/nightrun`
   layout, not the `NIGHT_DIR` of `/bajzi:night-run` (§2 row "Mods").
 
@@ -2710,8 +2720,8 @@ Current versions (the `release.test.js` row reads the first line below):
 
 | Release unit | Current version | Where the version lives |
 |---|---|---|
-| bajzi plugin release | 1.58.0 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
-| `bajzi-cowork` variant | 1.58.0 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
+| bajzi plugin release | 1.59.0 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
+| `bajzi-cowork` variant | 1.59.0 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
 | `cache-timer`, `nightrun-pane` mods | 0.1.0 | each mod's own `.claude-plugin/plugin.json` and its marketplace entry |
 
 Steps for a bajzi release (details and the reinstall are in §8.3):
