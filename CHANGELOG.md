@@ -2,7 +2,7 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
-## Unreleased
+## 1.59.0
 - Added: `handoff-load.sh` flags a handover older than 3 days (`HANDOFF_STALE_DAYS`; age from its `Updated:` line, else file mtime): a `STALE HANDOFF` banner opens the model context (outside the size cap) and the terminal message says STALE. The owner-questions rule gains a line: never claim a step waits on the owner from a handoff alone.
 
 ## 1.58.0
