@@ -31,7 +31,7 @@
 //   critic-check <stem>            validates runtime/critic/<stem>.md (limits, slice ids, confidence); exit 2 lists errors
 //   critic-ready <stem>            exit 0 when the critic file is valid and fully triaged (or `skipped: <reason>`), else 5;
 //                                  a harm plan (tier 1 slice / harm: tag) also needs a matching Fable approve verdict, in any repo size
-//   task-draft <slice-id>          runtime/slices/<id>.md -> runtime/task-drafts/<id>.md (joint-task issue body; exit 2 on file overlap or a secret; sends nothing)
+//   task-draft <slice-id>          runtime/slices/<id>.md -> runtime/task-drafts/<id>.md (joint-task issue body; exit 2 on file overlap, a secret or a slice without a files: line; sends nothing)
 //   plan-check <stem>              plan-v1 plan: exit 2 naming each missing field; no marker = legacy, exit 0
 //   harm <stem>                    `harm: <why>` when the plan is a harm plan (tier 1 slice, harm: tag), else `harm: none`
 //   plan-hash <stem>               sha256 of the plan file + its slice files (the verdict's plan-sha256)

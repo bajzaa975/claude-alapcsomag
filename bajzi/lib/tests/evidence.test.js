@@ -61,6 +61,17 @@ test('pack render: tip, CI none, gate counts and mtime, findings verdict, accept
   assert.match(t, /^diff: within/m);
 });
 
+test('gate counts accept the spec reporter prefix and a mixed log', { skip: win }, () => {
+  const d = repo();
+  commit(d, 'impl', { 'a.js': '1\n' });
+  w(d, 'gate.log', 'ℹ tests 10\nℹ pass 9\nℹ fail 1\n');
+  assert.strictEqual(ev(d, env(d, NONE), '--gate', 'gate.log').status, 0);
+  assert.match(pack(d), /^gate: pass 9 · fail 1$/m);
+  w(d, 'gate.log', '# pass 3\n# fail 0\nℹ pass 4\nℹ fail 0\n');
+  ev(d, env(d, NONE), '--gate', 'gate.log');
+  assert.match(pack(d), /^gate: pass 7 · fail 0$/m);
+});
+
 test('no gate: gate not run, result unknown', { skip: win }, () => {
   const d = repo(); commit(d, 'impl', { 'a.js': '1\n' });
   assert.strictEqual(ev(d, env(d, NONE)).status, 0);

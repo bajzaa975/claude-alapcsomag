@@ -34,7 +34,7 @@ const needsCrossReview = (cwd, stem) => isJoint(cwd) && harmNeedsSecond(cwd, ste
 
 function gateCounts(text) {
   let pass = 0; let fail = 0; let seen = false;
-  for (const m of text.matchAll(/^# (pass|fail) (\d+)\s*$/gm)) { seen = true; if (m[1] === 'pass') pass += +m[2]; else fail += +m[2]; }
+  for (const m of text.matchAll(/^(?:#|ℹ) (pass|fail) (\d+)\s*$/gm)) { seen = true; if (m[1] === 'pass') pass += +m[2]; else fail += +m[2]; }
   return seen ? { pass, fail } : null;
 }
 
