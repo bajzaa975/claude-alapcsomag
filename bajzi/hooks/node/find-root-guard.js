@@ -29,14 +29,27 @@ function rootArg(args, cwd) {
   return any ? null : cwd || null;
 }
 
-// A shell that takes its script from stdin: no -c, no script file.
-const readsScript = c => !!c && BASH_LIKE.test(c.name) && !scan.nestedInner(c) && c.args.every(a => a.startsWith('-'));
+// A shell that takes its script from stdin: no -c, no script file. Redirects (`>log`, `2>&1`) are
+// not arguments; -o/-O take a value; the first other non-option word is a script file; -s reads stdin.
+function readsScript(c) {
+  if (!c || !BASH_LIKE.test(c.name) || scan.nestedInner(c)) return false;
+  const a = c.args;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === '>' || a[i] === '<' || a[i] === '<<') { i++; continue; }
+    if (/^\d+$/.test(a[i]) && /^(?:>|<)$/.test(a[i + 1] || '')) continue;
+    if (/^[-+][oO]$/.test(a[i])) { i++; continue; }
+    if (/^-[a-z]*s/i.test(a[i]) && a[i][1] !== '-') return true;
+    if (a[i] === '--') return !a[i + 1];
+    if (!/^[-+]/.test(a[i])) return false;
+  }
+  return true;
+}
 
 // Heredoc bodies fed to a shell as its script (`bash <<'EOF'`, `cat <<'EOF' | bash`): commands, not data.
 function scriptBodies(cmd) {
   const out = [];
   for (const m of cmd.matchAll(scan.HEREDOC)) {
-    const before = cmd.slice(cmd.lastIndexOf('\n', m.index) + 1, m.index).split(/[;&|()`\n]|\$\(/).pop();
+    const before = cmd.slice(cmd.lastIndexOf('\n', m.index) + 1, m.index);
     const tail = m[1].replace(/^<<-?[ \t]*(['"]?)\w+\1/, '');
     const piped = tail.includes('|') ? tail.slice(tail.indexOf('|') + 1) : '';
     const heads = s => rules.segments(s).map(scan.head);

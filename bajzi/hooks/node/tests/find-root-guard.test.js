@@ -17,6 +17,9 @@ const DENY = [
   // F4: a heredoc a shell reads as its script, an unquoted heredoc's substitutions
   "bash <<'EOF'\nfind / -name x\nEOF", 'sh <<EOF\nfind /c -name x\nEOF', 'cat <<EOF\n$(find / -name x)\nEOF',
   'cat x | bash <<EOF\nls\nfind / -name x\nEOF', "cat <<'EOF' | bash\nfind / -name x\nEOF",
+  // F10/F11: a shell with redirects or option values still reads its script from stdin
+  "bash >log <<'EOF'\nfind / -name x\nEOF", "bash -o pipefail <<'EOF'\nfind / -name x\nEOF", "bash -s arg <<'EOF'\nfind / -name x\nEOF",
+  "bash 2>&1 <<'EOF'\nfind / -name x\nEOF",
   // cd to a disk root, then a relative or missing start
   'cd / && find . -name x', 'cd /c; find -name x', 'cd C:\\ && find ./x -name y', 'pushd /mnt/c && find . -name x',
   'cd / && bash -c "find . -name x"',
