@@ -36,6 +36,15 @@ test('full render', () => {
   assert.ok(!r.stdout.includes('TODO (owner):'));
 });
 
+test('a slice without tier, acceptance, test and files: each TODO (owner), listed, no "undefined"', () => {
+  const d = repo({ 'p-t1': 'branch: feat/x' });
+  const r = run(d, 'p-t1');
+  assert.strictEqual(r.status, 0, r.stderr);
+  const t = fs.readFileSync(draft(d, 'p-t1'), 'utf8');
+  assert.ok(!t.includes('undefined'));
+  for (const k of ['tier', 'acceptance', 'test', 'files']) assert.ok(r.stdout.includes(`TODO (owner): ${k}`), k);
+});
+
 test('missing fields become TODO (owner) and are listed', () => {
   const d = repo({ 'p-t1': slice('a.js') });
   const r = run(d, 'p-t1');

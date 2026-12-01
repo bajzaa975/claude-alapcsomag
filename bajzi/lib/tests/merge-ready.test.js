@@ -29,15 +29,17 @@ function repo({ plan = '', pack = {}, remote = true, other = false } = {}) {
   w(d, 'runtime/evidence/p.md', `# Evidence · p\ntip: ${o.tip}\nbase: main\nCI: ${o.ci}\nfindings: ${o.findings}\n\n| slice | acceptance | test | result |\n| --- | --- | --- | --- |\n| p-t1 | it works | t | ${o.result} |\n\ndiff: within the slices' files:\n`);
   return d;
 }
-// gh stub: logs every call to calls.txt; any write subcommand would show up there.
-function env() {
+// gh stub: logs every call to calls.txt; only the read-only `pr checks` / `pr view` answer, anything else exits 9. Default: no PR.
+function env({ out = '', err = 'no pull requests found for branch "feat"', code = 1, head } = {}) {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'bajzi-gh-'));
-  w(bin, 'gh', `#!/bin/sh\necho "$@" >> "${bin}/calls.txt"\nexit 9\n`); fs.chmodSync(path.join(bin, 'gh'), 0o755);
-  return { env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` }, calls: () => (fs.existsSync(path.join(bin, 'calls.txt')) ? fs.readFileSync(path.join(bin, 'calls.txt'), 'utf8') : '') };
+  w(bin, 'out.txt', out); w(bin, 'err.txt', err);
+  w(bin, 'gh', `#!/bin/sh\necho "$@" >> "${bin}/calls.txt"\nif [ "$1 $2" = "pr view" ]; then ${head ? `echo ${head}` : 'git rev-parse HEAD'}; exit 0; fi\nif [ "$1 $2" = "pr checks" ]; then cat "${bin}/out.txt"; cat "${bin}/err.txt" >&2; exit ${code}; fi\nexit 9\n`); fs.chmodSync(path.join(bin, 'gh'), 0o755);
+  const all = () => (fs.existsSync(path.join(bin, 'calls.txt')) ? fs.readFileSync(path.join(bin, 'calls.txt'), 'utf8') : '');
+  return { env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` }, calls: () => all().split('\n').filter((l) => l && !/^pr (checks|view)\b/.test(l)).join('\n') };
 }
 const mr = (d, e) => spawnSync('node', [CLI, 'merge-ready', 'p'], { cwd: d, encoding: 'utf8', env: e.env });
 
-test('all green: yes, exit 0, interfaces none, no gh call', { skip: win }, () => {
+test('all green: yes, exit 0, interfaces none, no gh write call', { skip: win }, () => {
   const d = repo(); const e = env(); const r = mr(d, e);
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /^merge-ready: yes\ninterfaces: none\n$/);
@@ -82,4 +84,33 @@ test('interface point: passes on both sides -> yes; other side failing, absent, 
   sh(b, 'checkout', '-q', 'other'); w(b, 'o.txt', '1\n'); sh(b, 'add', '-A'); sh(b, 'commit', '-qm', 'o'); sh(b, 'push', '-q', 'origin', 'other'); sh(b, 'reset', '-q', '--hard', 'HEAD~1'); sh(b, 'checkout', '-q', 'feat');
   r = mr(b, e); assert.strictEqual(r.status, 2); assert.match(r.stdout, /unverified \(local other is behind origin\)/);
   assert.strictEqual(e.calls(), '');
+});
+
+test('four limits: `money: yes`, `money=yes` and `money-yes` are yes too', { skip: win }, () => {
+  const e = env();
+  for (const sep of [': ', '=', '-']) {
+    const d = repo(); w(d, 'runtime/plans/p.md', fs.readFileSync(path.join(d, 'runtime/plans/p.md'), 'utf8').replace('money no', `money${sep}yes`));
+    assert.match(mr(d, e).stdout, /four-limits item marked yes: money/, sep);
+  }
+});
+
+test('plan files are read together: a yes in docs/superpowers/plans counts although runtime/plans exists', { skip: win }, () => {
+  const d = repo(); w(d, 'docs/superpowers/plans/p.md', '# Plan\nFour limits: money no · keys no · deletion yes · outside party no\n');
+  const r = mr(d, env());
+  assert.strictEqual(r.status, 2); assert.match(r.stdout, /four-limits item marked yes: deletion/);
+});
+
+test('CI none in the pack but a failing, pending or unknown PR check now -> no; a PR head that is not HEAD -> no', { skip: win }, () => {
+  const cases = [[{ out: 'build\tfail\t1m\turl\n', err: '' }, /not green: failing/], [{ out: 'build\tpending\t0\turl\n', err: '', code: 8 }, /not green: pending/],
+    [{ err: 'HTTP 401: bad credentials' }, /not green: unknown/], [{ out: 'build\tpass\t1m\turl\n', err: '', code: 0, head: 'deadbeef' }, /not green: unknown/]];
+  for (const [o, re] of cases) { const r = mr(repo(), env(o)); assert.strictEqual(r.status, 2); assert.match(r.stdout, re); }
+  const ok = mr(repo(), env({ out: 'build\tpass\t1m\turl\n', err: '', code: 0 })); assert.strictEqual(ok.status, 0, ok.stdout);
+});
+
+test('a gate log older than the HEAD commit: the pack is stale-gate and merge-ready says no', { skip: win }, () => {
+  const d = repo(); const e = env();
+  w(d, 'g.log', '# pass 3\n# fail 0\n'); const old = new Date(Date.now() - 86400000 * 365); fs.utimesSync(path.join(d, 'g.log'), old, old);
+  w(d, 'runtime/findings/p-r1.md', '# Findings · p · round 1\nrange: a..b\nreviewer: opus\nverdict: CLEAN\nfiles_reviewed: 1\n');
+  assert.strictEqual(spawnSync('node', [CLI, 'evidence', 'p', '--gate', 'g.log'], { cwd: d, encoding: 'utf8', env: e.env }).status, 0);
+  const r = mr(d, e); assert.strictEqual(r.status, 2); assert.match(r.stdout, /stale gate/);
 });

@@ -1,6 +1,6 @@
 'use strict';
 // `FC evidence <stem> [--gate <gate-log>]`: the PR-body evidence pack, runtime/evidence/<stem>.md.
-// Read-only gh (`gh pr checks`) only. Exit: 0 ok, 2 invalid input / cross-review MISSING / CI unknown, 3 STOP (files outside the slices).
+// Read-only gh (`gh pr checks`, `gh pr view`) only. Exit: 0 ok (CI unknown stays in the pack as not ready), 2 invalid input / cross-review MISSING / diff failed, 3 STOP (files outside the slices).
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -42,25 +42,32 @@ function ci(cwd) {
   const r = spawnSync('gh', ['pr', 'checks'], { cwd, encoding: 'utf8', timeout: 30000 });
   if (r.error || r.status === null) return 'unknown';
   const out = `${r.stdout}\n${r.stderr}`;
-  if (r.status !== 0 && /no pull requests found|no checks reported/i.test(out)) return 'none';
+  if (r.status !== 0 && /no pull requests found|no checks reported|no git remotes found|none of the git remotes/i.test(out)) return 'none';
   const states = r.stdout.split(/\r?\n/).filter(Boolean).map((l) => (l.split('\t')[1] || '').toLowerCase());
   if (states.some((s) => /fail|error|cancel/.test(s))) return 'failing';
   if (states.some((s) => /pend|queue|progress|waiting/.test(s))) return 'pending';
-  return r.status === 0 && states.length ? 'passing' : 'unknown';
+  if (!(r.status === 0 && states.length)) return 'unknown';
+  // The checks belong to the PR's head commit: passing only when that is the local HEAD.
+  const pr = spawnSync('gh', ['pr', 'view', '--json', 'headRefOid', '-q', '.headRefOid'], { cwd, encoding: 'utf8', timeout: 30000 });
+  const head = (gitOut(cwd, ['rev-parse', 'HEAD']) || '').trim();
+  return pr.status === 0 && head && pr.stdout.trim() === head ? 'passing' : 'unknown';
 }
 
 const entries = (s) => (s || '').split(',').map((x) => x.trim().replace(/\\/g, '/').replace(/^\.\//, '')).filter(Boolean);
 function matcher(e) {
   if (!/[*?]/.test(e)) { const d = e.replace(/\/+$/, ''); return (f) => f === d || f.startsWith(`${d}/`); }
-  const re = new RegExp(`^${e.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/?/g, '\u0000').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]').replace(/\u0000/g, '(?:.*/)?')}$`);
+  const re = new RegExp(`^${e.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\//g, '\u0000').replace(/\*\*/g, '\u0001').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]').replace(/\u0000/g, '(?:.*/)?').replace(/\u0001/g, '.*')}$`);
   return (f) => re.test(f);
 }
-// Release-commit exemption: names of this repo; elsewhere they do not match and the check fails closed.
-const RELEASE = (f) => f === 'README.md' || f === 'CHANGELOG.md' || f === 'docs/bajzi-package-spec.md' || /(^|\/)(plugin|marketplace)\.json$/.test(f);
+// Release-commit exemption: names of this repo (it has docs/bajzi-package-spec.md); elsewhere they do not match and the check fails closed.
+const RELEASE_NAME = (f) => f === 'README.md' || f === 'CHANGELOG.md' || f === 'docs/bajzi-package-spec.md' || /(^|\/)(plugin|marketplace)\.json$/.test(f);
 
 function outsideFiles(cwd, base, union) {
+  const RELEASE = fs.existsSync(path.join(cwd, 'docs', 'bajzi-package-spec.md')) ? RELEASE_NAME : () => false;
   const tests = [...union].map(matcher);
-  const diff = (gitOut(cwd, ['diff', '--name-only', `${base}...HEAD`]) || '').split(/\r?\n/).filter(Boolean);
+  const d = git(cwd, ['diff', '--name-only', `${base}...HEAD`]);
+  if (d.status !== 0) throw new Error(`diff failed: git diff --name-only ${base}...HEAD: ${(d.stderr || '').trim().split(/\r?\n/)[0]}`);
+  const diff = d.stdout.split(/\r?\n/).filter(Boolean);
   const cand = diff.filter((f) => !tests.some((t) => t(f)));
   if (!cand.length) return [];
   // per commit of base..HEAD (a merge: --cc = only what the merge itself edits); a release-only commit never makes a file outside
@@ -106,16 +113,22 @@ function run(cwd, args) {
   const state = ci(cwd);
   L.push(state === 'unknown' ? 'CI: unknown (not ready)' : `CI: ${state}`);
   let counts = null;
+  let stale = false;
   if (gate && fs.existsSync(gate)) {
     counts = gateCounts(readText(gate));
-    L.push(`gate: ${counts ? `pass ${counts.pass} · fail ${counts.fail}` : 'no counts found'}`,
-      `gate-log: ${fwd(gate)} (modified ${fs.statSync(gate).mtime.toISOString()})`);
+    const mtime = fs.statSync(gate).mtime;
+    stale = Math.floor(mtime.getTime() / 1000) < +(gitOut(cwd, ['log', '-1', '--format=%ct', 'HEAD']) || 0);
+    L.push(`gate: ${stale ? 'stale (log older than the HEAD commit) · ' : ''}${counts ? `pass ${counts.pass} · fail ${counts.fail}` : 'no counts found'}`,
+      `gate-log: ${fwd(gate)} (modified ${mtime.toISOString()})`);
   } else L.push('gate: not run');
 
   let latest = null;
-  for (let n = 3; n >= 1 && !latest; n--) if (fs.existsSync(path.join(cwd, 'runtime', 'findings', `${stem}-r${n}.md`))) latest = `runtime/findings/${stem}-r${n}.md`;
+  const rx = new RegExp(`^${stem}-r(\\d+)\\.md$`);
+  let top = 0;
+  try { for (const f of fs.readdirSync(path.join(cwd, 'runtime', 'findings'))) { const n = +((f.match(rx) || [])[1] || 0); if (n > top) top = n; } } catch { /* none */ }
+  if (top) latest = `runtime/findings/${stem}-r${top}.md`;
   if (latest) {
-    const text = readText(path.join(cwd, latest)).replace(/^(\s*# Findings · \S+ · round )3\b/, '$12');
+    const text = readText(path.join(cwd, latest)).replace(/^(\s*# Findings · \S+ · round )(\d+)\b/, (m, a, n) => (+n > 2 ? `${a}2` : m));
     const v = F.validate(text);
     L.push(`findings: ${latest} · ${v.ok ? v.doc.header.verdict : 'invalid'}`);
   } else L.push('findings: none');
@@ -126,9 +139,8 @@ function run(cwd, args) {
     if (fs.existsSync(path.join(cwd, cross))) L.push(`cross-review: ${cross}`);
     else { L.push('cross-review: MISSING'); code = 2; }
   } else L.push('cross-review: not required');
-  if (state === 'unknown') code = 2;
 
-  const verdict = counts ? (counts.fail === 0 ? 'pass' : 'fail') : 'unknown';
+  const verdict = counts && !stale ? (counts.fail ? 'fail' : counts.pass ? 'pass' : 'unknown') : 'unknown';
   L.push('', '| slice | acceptance | test | result |', '| --- | --- | --- | --- |',
     ...slices.map((s) => `| ${s.id} | ${s.acceptance.replace(/\|/g, '\\|')} | ${s.test.replace(/\|/g, '\\|')} | ${verdict} |`));
 
@@ -141,4 +153,4 @@ function run(cwd, args) {
   return { out: `evidence: runtime/evidence/${stem}.md\n${L.filter((l) => /^(CI|gate|cross-review|diff):/.test(l)).join('\n')}\n`, code };
 }
 
-module.exports = { run, load, outsideFiles, isJoint, needsCrossReview };
+module.exports = { run, load, outsideFiles, isJoint, needsCrossReview, ci };

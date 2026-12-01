@@ -39,8 +39,8 @@ function render(template, id, s) {
   const todo = [];
   const pick = (k, x) => { if (!x) todo.push(k); return v(x); };
   const vals = {
-    id, tier: s.tier, files: split(s.files).map((f) => `- ${f}`).join('\n'),
-    acceptance: s.acceptance, test: s.test,
+    id, tier: pick('tier', s.tier), files: pick('files', split(s.files).map((f) => `- ${f}`).join('\n')),
+    acceptance: pick('acceptance', s.acceptance), test: pick('test', s.test),
     branch: pick('branch', s.branch), merge_after: pick('merge_after', s.merge_after),
     review: pick('review', s.review), due: pick('due', s.due),
     interfaces: s.interfaces.length ? s.interfaces.map((x) => `- ${x}`).join('\n') : (todo.push('interfaces'), TODO),

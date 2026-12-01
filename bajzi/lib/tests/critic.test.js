@@ -344,10 +344,19 @@ test('the template carries the marker and every label; filled in, it passes plan
   assert.match(t, /^standard: plan-v1$/m);
   const d = repo({ size: 'S' });
   wr(d, 'runtime/plans/h.md', t);
-  assert.deepStrictEqual(C.planCheck(d, 'h').missing, ['Four limits (money, keys, deletion, outside party yes/no)']);
-  wr(d, 'runtime/plans/h.md', t.replace(/<yes\/no>/g, 'no'));
-  assert.deepStrictEqual(C.planCheck(d, 'h').missing, []);
+  assert.ok(C.planCheck(d, 'h').missing.includes('Goal')); // placeholders are not answers
   assert.strictEqual(C.harmOf(d, 'h').harm, true); // the unfilled harm: line fails closed
+  // only harm and the four limits filled: every other field is still named
+  const part = t.replace(/^harm:.*$/m, 'harm: none').replace(/<yes\/no>/g, 'no');
+  wr(d, 'runtime/plans/h.md', part);
+  const r = runIn(d, 'plan-check', 'h');
+  assert.strictEqual(r.status, 2);
+  for (const f of ['Goal', 'Scope', 'Acceptance', 'Tier', 'Done', 'Review', 'Estimate']) assert.ok(r.stderr.includes(`missing field: ${f}`), f);
+  assert.doesNotMatch(r.stderr, /missing field: (harm|Four limits|## Slices)/);
+  // all of them filled
+  const full = part.replace(/^(Goal|Scope|Acceptance[^:\n]*|Tier|Done|Review|Estimate):.*$/gm, '$1: x');
+  wr(d, 'runtime/plans/h.md', full);
+  assert.deepStrictEqual(C.planCheck(d, 'h').missing, []);
 });
 
 test('FC slice refuses a harm: none plan-v1 plan with a missing field (S, XS, no profile), exit 2 naming it', () => {

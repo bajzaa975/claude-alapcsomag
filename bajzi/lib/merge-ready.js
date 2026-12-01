@@ -1,6 +1,6 @@
 'use strict';
 // `FC merge-ready <stem>`: read-only readiness report from the evidence pack. Exit 0 = `merge-ready: yes`, 2 = `merge-ready: no` + reasons.
-// Never calls gh, never sets labels, never merges. Interface points run the plan's test command on this tree and in a temporary
+// Its only gh calls are the read-only `gh pr checks` / `gh pr view` (live CI); it never sets labels, never merges. Interface points run the plan's test command on this tree and in a temporary
 // worktree of the other branch (local branch only, fetched read-only first; anything unverifiable fails closed).
 const fs = require('fs');
 const os = require('os');
@@ -12,9 +12,9 @@ const readText = (p) => { try { return fs.readFileSync(p, 'utf8').replace(/^﻿/
 const git = (cwd, args) => spawnSync('git', args, { cwd, encoding: 'utf8', timeout: 60000 });
 const BRANCH = /^[A-Za-z0-9][\w./-]*$/;
 
-function plan(cwd, stem) {
-  for (const d of ['runtime/plans', 'docs/superpowers/plans']) { const t = readText(path.join(cwd, d, `${stem}.md`)); if (t) return t; }
-  return '';
+// Every plan file of the stem (runtime/plans first), like plan-check, harmOf and needsCrossReview.
+function plans(cwd, stem) {
+  return ['runtime/plans', 'docs/superpowers/plans'].map((d) => readText(path.join(cwd, d, `${stem}.md`))).filter(Boolean);
 }
 
 function checkPoint(cwd, pt) {
@@ -54,6 +54,9 @@ function run(cwd, args) {
   const why = [];
   const ci = (pack.match(/^CI:[ \t]*(.*?)\s*$/m) || [])[1];
   if (ci !== 'passing' && ci !== 'none') why.push(`CI is not green: ${ci || 'missing'}`);
+  const live = E.ci(cwd); // the pack may predate the PR or its checks: look again, same tip
+  if (live !== 'passing' && live !== 'none') why.push(`CI (gh pr checks now) is not green: ${live}`);
+  if (/^gate: stale/m.test(pack)) why.push('gate log is stale (older than the HEAD commit): re-run the gate and FC evidence (stale gate)');
   if (!/^findings: \S+ · CLEAN$/m.test(pack)) why.push(`latest sprint review is not CLEAN: ${(pack.match(/^findings:[ \t]*(.*)$/m) || [0, 'missing'])[1]}`);
   const rows = pack.split('\n').filter((l) => /^\| \S+-t\d+ \|/.test(l));
   const bad = rows.filter((l) => !/\| pass \|$/.test(l.trim()));
@@ -63,13 +66,13 @@ function run(cwd, args) {
     const out = E.outsideFiles(cwd, base, union);
     if (out.length) why.push(`diff outside the slices' files: ${out.join(', ')}`);
   } catch (e) { why.push(`diff check failed: ${e.message}`); }
-  const text = plan(cwd, stem);
-  const limits = [...((text.match(/^Four limits:[ \t]*(.*)$/m) || [0, ''])[1]).matchAll(/(money|keys|deletion|outside party)[ \t]+yes\b/gi)].map((m) => m[1].toLowerCase());
+  const texts = plans(cwd, stem);
+  const limits = [...new Set(texts.flatMap((t) => [...((t.match(/^Four limits:[ \t]*(.*)$/m) || [0, ''])[1]).matchAll(/(money|keys|deletion|outside party)[ \t:=-]*yes\b/gi)].map((m) => m[1].toLowerCase())))];
   if (limits.length) why.push(`four-limits item marked yes: ${limits.join(', ')} (the owner decides)`);
   if (E.needsCrossReview(cwd, stem) && !fs.existsSync(path.join(cwd, 'runtime', 'findings', `${stem}-cross.md`))) why.push(`cross-review missing: runtime/findings/${stem}-cross.md`);
-  const pts = [...text.matchAll(/^Interfaces:[ \t]*(.*?)\s*$/gm)].map((m) => {
-    const x = m[1].match(/^([^:@]+?):[ \t]*(.+?)[ \t]+@[ \t]*(\S+)$/);
-    return x ? { ok: true, name: x[1].trim(), cmd: x[2], branch: x[3], raw: m[1] } : { ok: false, name: 'interface', raw: m[1] };
+  const pts = [...new Set(texts.flatMap((t) => [...t.matchAll(/^Interfaces:[ \t]*(.*?)\s*$/gm)].map((m) => m[1])))].map((raw) => {
+    const x = raw.match(/^([^:@]+?):[ \t]*(.+?)[ \t]+@[ \t]*(\S+)$/);
+    return x ? { ok: true, name: x[1].trim(), cmd: x[2], branch: x[3], raw } : { ok: false, name: 'interface', raw };
   });
   const lines = pts.length ? [] : ['interfaces: none'];
   for (const pt of pts) { const r = checkPoint(cwd, pt); if (r) why.push(`interface ${r}`); else lines.push(`interface ${pt.name}: passed on both sides`); }
