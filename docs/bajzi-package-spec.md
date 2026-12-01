@@ -332,7 +332,8 @@ SessionStart (matcher startup|clear|compact|resume)
                                older than 7 days (every source; §6.5 status records)
   install-statusline.js refresh -> silently re-copies an already installed ~/.claude/bajzi status
                                line from the running plugin; no output (startup only; §5.1)
-  ask-owner.js             -> with ORCH_BUS_PANE set: the owner-questions rule as additionalContext;
+  ask-owner.js             -> with ORCH_BUS_PANE set: the owner-questions rule as additionalContext
+                               (incl. never claim a step waits on the owner from a handoff alone);
                                silent otherwise (startup|clear|compact|resume; §6.11)
 
 UserPromptSubmit           -> session-signal.js  (state working, first 120 chars of the prompt;
@@ -1669,7 +1670,7 @@ specified here.
   injects the owner-questions rule (route every owner question/decision and manual owner step
   through the tool, one chat line, reversible = default taken and no wait, `blocking=true` only for
   risky/irreversible and never in a session without a person at the keyboard, no secrets in any
-  field, `owner_answered` called when the owner answers in chat so the card closes; tool absent = unchanged behaviour). Without that variable nothing is injected.
+  field, never claim a step waits on the owner from a handoff alone (confirm against current state first), `owner_answered` called when the owner answers in chat so the card closes; tool absent = unchanged behaviour). Without that variable nothing is injected.
 - **Mod layout.** The `nightrun-pane` mod reads an external orchestrator's `runtime/nightrun`
   layout, not the `NIGHT_DIR` of `/bajzi:night-run` (§2 row "Mods").
 

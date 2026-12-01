@@ -18,6 +18,7 @@ function run(body, { ageDays } = {}) {
   if (ageDays) { const t = new Date(Date.now() - ageDays * 86400000); fs.utimesSync(f, t, t); }
   const r = spawnSync('bash', [HOOK], { input: JSON.stringify({ cwd: d }), encoding: 'utf8' });
   assert.equal(r.status, 0);
+  fs.rmSync(d, { recursive: true, force: true });
   const o = JSON.parse(r.stdout);
   return { sys: o.systemMessage, ctx: o.hookSpecificOutput.additionalContext };
 }
