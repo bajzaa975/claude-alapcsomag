@@ -80,6 +80,16 @@ The `## Where we are` … `## Affected files` part must be at most ~40 lines. `#
 instead (e.g. "the Z.ai key in the env file"). The handover is re-injected every session and
 `runtime/` is never secret-scanned.
 
+## Brain note check (before writing the file)
+
+Before the file is overwritten, run `node <skill dir>/brain-note-check.js runtime/handoff/<slug>.md`
+(`<skill dir>` = the folder of this SKILL.md). If it printed `BRAIN-NOTE: none since last handoff`
+AND the handoff you are about to write has an entry under `## Pending decisions`, first run
+`brain note "<decision>"` for 1-3 of those decisions not yet in the Brain (English, one line, no
+secrets). If the script or `brain` is unavailable or the call is refused (e.g. the context guard's
+50% block), skip this step silently; it must never stop the handoff. Same in `--quiet` mode, with no
+extra chat output.
+
 ## The SUGGESTED OPENING PROMPT section — mandatory rules
 
 The `## SUGGESTED OPENING PROMPT` section must contain **exactly one triple-backtick code block**,
