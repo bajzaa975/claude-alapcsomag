@@ -62,6 +62,17 @@ identical destination is left untouched; a different one is kept as `<name>.bak`
 launchers are tracked byte-for-byte (`.gitattributes`: `-text`), so edit them here, not in
 `~/.local/bin`. `tests/install.test.js` exercises the installer against a decoy `HOME`.
 
+## set-zai-project-key
+
+`bash bajzi/bin/set-zai-project-key.sh <name>` (Windows: `powershell -File bajzi\bin\set-zai-project-key.ps1 <name>`)
+stores a per-project Z.ai key in `~/.claude/zai-keys/<name>.key`. Run it in your own terminal and type
+the key at the hidden prompt: it is never echoed, logged or passed as an argument. A name outside
+`[A-Za-z0-9._-]{1,40}` (not starting with `.`, not key-shaped) or a key that is not printable ASCII
+without spaces, 20-256 characters exits 2 with nothing written. The write is atomic (bash: dir 0700,
+file 0600; PowerShell: current user only, verified). Re-running replaces the key. Then `worker --status`
+in that project folder shows `found (key: <name>)`; to undo, delete the key file and the shared key
+resumes. Tests: `tests/set-zai-project-key.test.js`.
+
 ## Environment variables
 
 - `CC_WORKER_MODE` — force the worker mode for THIS shell, overriding the session level file
