@@ -88,3 +88,36 @@ test('critic-gate: a harm plan is denied in an S repo (docs/superpowers path too
   assert.strictEqual(G.check(inp(d, SDD, args)), null);
   assert.strictEqual(G.check(inp(d, SDD, 'go')), null);
 });
+
+test('critic-gate: S/no-profile repo, path-less start: deny only while a harm plan has no current approve', () => {
+  const C = require('../../../lib/critic');
+  for (const size of ['S', undefined]) {
+    const d = repo(size);
+    fs.mkdirSync(path.join(d, 'docs', 'superpowers', 'plans'), { recursive: true });
+    fs.writeFileSync(path.join(d, 'docs', 'superpowers', 'plans', 'pl.md'), '# plan\nharm: deploy\n');
+    const r = G.check(inp(d, 'superpowers:executing-plans', 'go'));
+    assert.strictEqual(r.kind, 'deny');
+    assert.match(r.reason, /plan pl\b/);
+    assert.match(r.reason, /plan path/);
+    assert.strictEqual(G.check(inp(d, SDD, undefined)).kind, 'deny');
+    fs.mkdirSync(path.join(d, 'runtime', 'critic'), { recursive: true });
+    fs.writeFileSync(path.join(d, 'runtime', 'critic', 'pl.md'), '# Critic · pl\n\n## Triage\nauto: true\n');
+    fs.writeFileSync(path.join(d, 'runtime', 'critic', 'pl.verdict-r1.md'), `# Verdict · pl\nmodel: fable\nround: 1\nplan-sha256: ${C.planHash(d, 'pl')}\nverdict: approve\n`);
+    assert.strictEqual(G.check(inp(d, SDD, 'go')), null);
+    fs.writeFileSync(path.join(d, 'docs', 'superpowers', 'plans', 'pl.md'), '# plan\nharm: none\n');
+    assert.strictEqual(G.check(inp(d, SDD, 'go')), null);
+  }
+});
+test('critic-gate: harm plan refusal names the harm reason with no critic file, and only --verdict once triaged', () => {
+  const d = repo('S');
+  fs.mkdirSync(path.join(d, 'runtime', 'plans'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'runtime', 'plans', 'pl.md'), '# plan\nharm: deploy\n');
+  const r = G.check(inp(d, SDD, 'runtime/plans/pl.md'));
+  assert.match(r.reason, /harm plan \(harm: deploy\): no runtime\/critic\/pl\.md/);
+  assert.match(r.reason, /\/bajzi:critic pl first/);
+  fs.mkdirSync(path.join(d, 'runtime', 'critic'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'runtime', 'critic', 'pl.md'), '# Critic · pl\n\n## Triage\nauto: true\n');
+  const t = G.check(inp(d, SDD, 'runtime/plans/pl.md'));
+  assert.match(t.reason, /\/bajzi:critic pl --verdict/);
+  assert.doesNotMatch(t.reason, /\/bajzi:critic pl first/);
+});

@@ -164,7 +164,7 @@ function criticGate(m) {
   const size = C.projectSize(process.cwd());
   if (size !== 'M' && size !== 'L' && !C.harmOf(process.cwd(), m[1]).harm) return;
   const r = C.criticReady(process.cwd(), m[1]);
-  if (!r.ok) die(5, `critic not ready for ${m[1]}: ${r.why} (run /bajzi:critic ${m[1]})`);
+  if (!r.ok) die(5, `critic not ready for ${m[1]}: ${r.why}${r.verdict ? '' : ` (run /bajzi:critic ${m[1]})`}`);
 }
 
 const cmds = {
@@ -250,14 +250,14 @@ acceptance: ${s.acceptance}`);
   'critic-ready'(stem) {
     checkId(stem, 'plan stem');
     const r = require('./critic').criticReady(process.cwd(), stem);
-    if (!r.ok) die(5, `critic not ready for ${stem}: ${r.why} (run /bajzi:critic ${stem})`);
+    if (!r.ok) die(5, `critic not ready for ${stem}: ${r.why}${r.verdict ? '' : ` (run /bajzi:critic ${stem})`}`);
     console.log(`critic-ready: ${r.why}`);
   },
 
   harm(stem) {
     checkId(stem, 'plan stem');
     const h = require('./critic').harmOf(process.cwd(), stem);
-    console.log(h.harm ? `harm: ${h.why}` : 'harm: none');
+    console.log(h.harm ? h.why.replace(/^(?!harm: )/, 'harm: ') : 'harm: none');
   },
 
   'plan-hash'(stem) {

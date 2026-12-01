@@ -142,6 +142,44 @@ test('harmOf and planHash read docs/superpowers/plans/<stem>.md too', () => {
   assert.notStrictEqual(C.planHash(d, 'h'), a);
 });
 
+test('harmOf and planHash read both plan files when both exist', () => {
+  const d = harmRepo({ size: 'S' }, '# p\nharm: none\n');
+  assert.strictEqual(C.harmOf(d, 'h').harm, false);
+  wr(d, 'docs/superpowers/plans/h.md', '# p\nharm: deploy\n');
+  assert.strictEqual(C.harmOf(d, 'h').harm, true);
+  const a = C.planHash(d, 'h');
+  wr(d, 'docs/superpowers/plans/h.md', '# p\nharm: deploy\nedit\n');
+  assert.notStrictEqual(C.planHash(d, 'h'), a);
+});
+
+test('criticReady: every early refusal of a harm plan names the harm reason; non-harm text unchanged', () => {
+  const d = harmRepo({ size: 'S' }, '# p\nharm: live\n');
+  fs.rmSync(path.join(d, 'runtime', 'critic', 'h.md'));
+  assert.match(C.criticReady(d, 'h').why, /^harm plan \(harm: live\): no runtime\/critic\/h\.md/);
+  wr(d, 'runtime/critic/h.md', HEAD + '## Triage\n');
+  assert.match(C.criticReady(d, 'h').why, /harm: live/);
+  wr(d, 'runtime/critic/h.md', HEAD + sc(1, 'h-t1'));
+  assert.match(C.criticReady(d, 'h').why, /harm plan \(harm: live\): no ## Triage/);
+  const n = harmRepo({ size: 'M' }, '# p\nharm: none\n');
+  fs.rmSync(path.join(n, 'runtime', 'critic', 'h.md'));
+  assert.strictEqual(C.criticReady(n, 'h').why, 'no runtime/critic/h.md');
+});
+
+test('verdictOf: "changes (owner x)" is refused, naming the expected form', () => {
+  const d = harmRepo({ size: 'S' }, '# p\nharm: data\n');
+  verdict(d, 1, { verdict: 'changes (owner card-7)' });
+  const r = C.criticReady(d, 'h');
+  assert.strictEqual(r.ok, false);
+  assert.match(r.why, /verdict: approve \(owner <card id>\)/);
+});
+
+test('pendingHarm: first harm plan without a current approve, else null', () => {
+  const d = harmRepo({ size: 'S' }, '# p\nharm: money\n');
+  assert.strictEqual(C.pendingHarm(d).stem, 'h');
+  verdict(d, 1);
+  assert.strictEqual(C.pendingHarm(d), null);
+});
+
 test('criticReady: non-harm unchanged (skipped ok); harm plan refuses skipped, no verdict, changes, not fable, stale hash', () => {
   const ok = harmRepo({ size: 'M' }, '# p\nharm: none\n');
   wr(ok, 'runtime/critic/h.md', HEAD + '## Triage\nskipped: hotfix\n');
@@ -203,13 +241,15 @@ test('verdictNext: 1; n+1 after an approve with a changed plan (no cap); fix fir
 test('FC plan-hash / verdict-next / critic-ready / slice in an S repo with a harm plan', () => {
   const d = harmRepo({ size: 'S' }, '# p\nharm: guards\n');
   const run = (...a) => spawnSync('node', [CLI, ...a], { cwd: d, encoding: 'utf8' });
-  assert.strictEqual(run('harm', 'h').stdout.trim(), 'harm: harm: guards');
+  assert.strictEqual(run('harm', 'h').stdout.trim(), 'harm: guards');
   assert.strictEqual(run('plan-hash', 'h').stdout.trim(), C.planHash(d, 'h'));
   assert.strictEqual(run('verdict-next', 'h').stdout.trim(), '1');
   const s = run('slice', 'h-t1');
   assert.strictEqual(s.status, 5);
   assert.match(s.stderr, /harm: guards/);
   assert.strictEqual(run('critic-ready', 'h').status, 5);
+  assert.match(run('critic-ready', 'h').stderr, /\(run \/bajzi:critic h --verdict\)\s*$/); // triaged harm plan: names only --verdict
+  assert.doesNotMatch(run('critic-ready', 'h').stderr, /\(run \/bajzi:critic h\)/);
   verdict(d, 1);
   assert.strictEqual(run('critic-ready', 'h').status, 0);
   assert.match(run('verdict-next', 'h').stdout, /^approved/);

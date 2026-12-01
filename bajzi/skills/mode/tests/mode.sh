@@ -1304,6 +1304,17 @@ out="$(spcli sprint zz 2>&1)"; rc=$?
 out="$(spcli sprint nope 2>&1)"; rc=$?
 [ $rc -eq 2 ] && printf '%s' "$out" | grep -q 'no slices runtime/slices/nope-t' && pass "16k3 sprint with no slice files -> exit 2" || fail "16k3 sprint" "rc=$rc $out"
 
+# 16k4: the critic skill's harm-plan rules (Fable plan gate)
+CS="$BAJZI_DIR/skills/critic/SKILL.md"
+if grep -q 'is not size M or L' "$CS" && grep -q 'no project profile' "$CS" \
+    && grep -q -- '--verdict` (critic file already' "$CS" \
+    && grep -q 'a harm plan -> STOP, post a non-blocking card' "$CS" && grep -q 'A non-harm plan -> re-dispatch once with `model: opus`' "$CS" \
+    && grep -q 'Only `FC verdict-next` exit 3' "$CS" \
+    && grep -q 'verdict: approve (owner <card id>)' "$CS" \
+    && grep -q 'never offer `skipped:` for a harm plan' "$CS"; then
+  pass "16k4 critic skill: step 0 no-profile stop, triaged harm -> --verdict, opus only non-harm, owner card on exit 3, owner line form, no skipped for harm"
+else fail "16k4 critic skill" "harm-plan rules missing in $CS"; fi
+
 # 16j4: the sprint procedure is pinned in the skills and the slice format.
 if grep -q 'FC gaps' "$BAJZI_DIR/skills/review/SKILL.md" \
     && grep -q 'FC sprint' "$BAJZI_DIR/skills/implement/SKILL.md" \

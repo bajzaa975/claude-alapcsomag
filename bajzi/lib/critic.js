@@ -82,8 +82,9 @@ function sliceIds(cwd, stem) {
   try { return fs.readdirSync(path.join(cwd, 'runtime', 'slices')).map((f) => (f.match(re) || [])[1]).filter(Boolean); } catch { return []; }
 }
 
-function planFile(cwd, stem) {
-  return ['runtime/plans', 'docs/superpowers/plans'].map((d) => path.join(cwd, d, `${stem}.md`)).find((p) => fs.existsSync(p)) || null;
+// Every existing plan file of the stem (runtime/plans first): the plan that runs may be either one.
+function planFiles(cwd, stem) {
+  return ['runtime/plans', 'docs/superpowers/plans'].map((d) => path.join(cwd, d, `${stem}.md`)).filter((p) => fs.existsSync(p));
 }
 const readText = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } };
 
@@ -91,8 +92,7 @@ const readText = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { ret
 function harmOf(cwd, stem) {
   const t1 = sliceIds(cwd, stem).sort().filter((id) => /^tier:[ \t]*1[ \t]*\r?$/m.test(readText(path.join(cwd, 'runtime', 'slices', `${id}.md`))));
   if (t1.length) return { harm: true, why: `tier 1 slice ${t1.join(', ')}` };
-  const pf = planFile(cwd, stem);
-  const text = pf ? readText(pf) : '';
+  const text = planFiles(cwd, stem).map(readText).join('\n');
   const vals = [...text.matchAll(/^harm:[ \t]*(.*?)\s*$/gm)].map((m) => m[1]);
   if (!vals.length) return /^standard:[ \t]*plan-v1[ \t]*\r?$/m.test(text) ? { harm: true, why: 'no harm: line (plan-v1)' } : { harm: false, why: 'no tier 1 slice' };
   const tags = vals.join(' ').toLowerCase().split(/[\s,;]+/).filter(Boolean);
@@ -105,8 +105,8 @@ function harmOf(cwd, stem) {
 // sha256 over the plan file and every slice file of the plan, sorted by slice id, exact bytes.
 function planHash(cwd, stem) {
   const h = crypto.createHash('sha256');
-  const pf = planFile(cwd, stem);
-  h.update('plan\0'); if (pf) h.update(fs.readFileSync(pf)); h.update('\0');
+  h.update('plan\0');
+  for (const pf of planFiles(cwd, stem)) { h.update(fs.readFileSync(pf)); h.update('\0'); }
   for (const id of sliceIds(cwd, stem).sort()) {
     h.update(`slice ${id}\0`); h.update(fs.readFileSync(path.join(cwd, 'runtime', 'slices', `${id}.md`))); h.update('\0');
   }
@@ -128,36 +128,54 @@ function verdictOf(cwd, stem, at) {
     const kv = line.match(/^([A-Za-z][\w-]*):[ \t]*(.*?)\s*$/);
     if (kv && !(kv[1] in hdr)) hdr[kv[1]] = kv[2];
   }
-  const v = String(hdr.verdict || '').match(/^(approve|changes)(?: \(owner (\S[^)]*)\))?$/);
-  return { round, file, model: hdr.model || '', hash: hdr['plan-sha256'] || '', verdict: v ? v[1] : 'changes', owner: v && v[1] === 'approve' && v[2] ? v[2].trim() : null };
+  const raw = String(hdr.verdict || '');
+  const v = raw.match(/^(approve|changes)(?: \(owner (\S[^)]*)\))?$/);
+  return { round, file, raw, model: hdr.model || '', hash: hdr['plan-sha256'] || '', verdict: v ? v[1] : 'changes', owner: v && v[1] === 'approve' && v[2] ? v[2].trim() : null };
 }
 
 function verdictReady(cwd, stem, h) {
   const v = verdictOf(cwd, stem);
   const hint = `/bajzi:critic ${stem} --verdict`;
-  if (!v) return { ok: false, why: `harm plan (${h.why}) needs a Fable approve: no runtime/critic/${stem}.verdict-r<n>.md (run ${hint})` };
-  if (v.verdict !== 'approve') return { ok: false, why: `harm plan (${h.why}): Fable verdict r${v.round} is changes (fix the plan, then ${hint})` };
-  if (v.hash !== planHash(cwd, stem)) return { ok: false, why: `harm plan (${h.why}): plan or slices changed since verdict r${v.round} (plan-sha256 mismatch; re-run ${hint})` };
+  if (!v) return { ok: false, verdict: true, why: `harm plan (${h.why}) needs a Fable approve: no runtime/critic/${stem}.verdict-r<n>.md (run ${hint})` };
+  if (v.verdict !== 'approve') {
+    const form = /^changes\b.*\(owner\b/.test(v.raw) ? `; the owner's answer must read "verdict: approve (owner <card id>)", not "${v.raw}"` : '';
+    return { ok: false, verdict: true, why: `harm plan (${h.why}): Fable verdict r${v.round} is changes (fix the plan, then ${hint})${form}` };
+  }
+  if (v.hash !== planHash(cwd, stem)) return { ok: false, verdict: true, why: `harm plan (${h.why}): plan or slices changed since verdict r${v.round} (plan-sha256 mismatch; re-run ${hint})` };
   if (v.owner) return { ok: true, why: `owner approved verdict r${v.round} (${v.owner})` };
-  if (v.model !== 'fable') return { ok: false, why: `harm plan (${h.why}): verdict r${v.round} is by "${v.model}", not fable (run ${hint})` };
+  if (v.model !== 'fable') return { ok: false, verdict: true, why: `harm plan (${h.why}): verdict r${v.round} is by "${v.model}", not fable (run ${hint})` };
   return { ok: true, why: `fable approved verdict r${v.round}` };
 }
 
 function criticReady(cwd, stem) {
   const h = harmOf(cwd, stem);
+  const pre = h.harm ? `harm plan (${h.why}): ` : '';
   let text;
-  try { text = fs.readFileSync(path.join(cwd, 'runtime', 'critic', `${stem}.md`), 'utf8'); } catch { return { ok: false, why: `no runtime/critic/${stem}.md` }; }
+  try { text = fs.readFileSync(path.join(cwd, 'runtime', 'critic', `${stem}.md`), 'utf8'); } catch { return { ok: false, why: `${pre}no runtime/critic/${stem}.md` }; }
   const errors = criticCheck(text, sliceIds(cwd, stem));
-  if (errors.length) return { ok: false, why: errors.join('; ') };
+  if (errors.length) return { ok: false, why: pre + errors.join('; ') };
   const p = parseCritic(text);
-  if (!p.hasTriage) return { ok: false, why: 'no ## Triage section' };
+  if (!p.hasTriage) return { ok: false, why: `${pre}no ## Triage section` };
   if (p.triage.skipped !== null) {
     if (h.harm) return { ok: false, why: `skipped: is refused for a harm plan (${h.why})` };
     return p.triage.skipped ? { ok: true, why: `skipped: ${p.triage.skipped}` } : { ok: false, why: 'skipped: has no reason' };
   }
   const open = p.scenarios.filter((s) => !p.triage.verdicts[s.id]).map((s) => s.id);
-  if (open.length) return { ok: false, why: `triage missing for ${open.join(', ')}` };
+  if (open.length) return { ok: false, why: `${pre}triage missing for ${open.join(', ')}` };
   return h.harm ? verdictReady(cwd, stem, h) : { ok: true, why: 'triaged' };
+}
+
+// First harm plan (runtime/plans or docs/superpowers/plans) without a current Fable approve: {stem, why} or null.
+function pendingHarm(cwd) {
+  const stems = new Set();
+  for (const d of ['runtime/plans', 'docs/superpowers/plans']) {
+    try { for (const f of fs.readdirSync(path.join(cwd, d))) { const m = f.match(/^([a-z0-9][a-z0-9-]{0,63})\.md$/); if (m) stems.add(m[1]); } } catch { /* none */ }
+  }
+  for (const stem of [...stems].sort()) {
+    const h = harmOf(cwd, stem);
+    if (h.harm && !criticReady(cwd, stem).ok) return { stem, why: h.why };
+  }
+  return null;
 }
 
 // The round `/bajzi:critic <stem> --verdict` runs next: {round} or {approved} or {refuse, code, why}.
@@ -172,4 +190,4 @@ function verdictNext(cwd, stem) {
   return same ? { refuse: true, code: 2, why: `fix the plan first: verdict r${v.round} is changes and the plan and slices are unchanged` } : { round: v.round + 1 };
 }
 
-module.exports = { MODELS, HARM_TAGS, projectSize, criticModel, parseCritic, criticCheck, criticReady, sliceIds, harmOf, planHash, verdictOf, verdictNext };
+module.exports = { MODELS, HARM_TAGS, projectSize, criticModel, parseCritic, criticCheck, criticReady, sliceIds, harmOf, pendingHarm, planHash, verdictOf, verdictNext };

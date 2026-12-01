@@ -1,8 +1,9 @@
 'use strict';
-// PreToolUse critic gate for the Skill tool: in an M/L repo (any size for a harm plan, which also needs a Fable verdict) (.claude/project-profile.json size) the two superpowers
+// PreToolUse critic gate for the Skill tool: in an M/L repo (.claude/project-profile.json size) the two superpowers
 // execution skills need the plan path in their args and a ready critic file (runtime/critic/<stem>.md, triaged or
-// `skipped: <reason>`). Plan path: docs/superpowers/plans/<stem>.md or runtime/plans/<stem>.md. S/XS/no profile,
-// other skills and other tools pass. Fs only; a throw is logged and allowed by pre-tool's runChecks.
+// `skipped: <reason>`). Plan path: docs/superpowers/plans/<stem>.md or runtime/plans/<stem>.md. A harm plan is gated in
+// every repo size and also needs a Fable verdict; in S/XS/no profile a start without a plan path is denied only while a
+// harm plan has no current approve. Other skills and other tools pass. Fs only; a throw is logged and allowed by pre-tool's runChecks.
 const SKILLS = /^superpowers:(?:subagent-driven-development|executing-plans)$/;
 const PLAN = /(?:docs\/superpowers\/plans|runtime\/plans)\/([a-z0-9][a-z0-9-]{0,63})\.md/;
 const RULE = 'critic-gate';
@@ -17,11 +18,15 @@ function check(input) {
   const size = C.projectSize(cwd);
   const ml = size === 'M' || size === 'L';
   const m = String(ti.args || '').replace(/\\/g, '/').match(PLAN);
-  if (!ml && !(m && C.harmOf(cwd, m[1]).harm)) return null; // a harm plan is gated in every repo size
+  if (!ml && !(m && C.harmOf(cwd, m[1]).harm)) { // a harm plan is gated in every repo size
+    if (m) return null;
+    const p = C.pendingHarm(cwd);
+    return p ? { kind: 'deny', rule: RULE, reason: `${ti.skill}: harm plan ${p.stem} (${p.why}) has no current Fable approve; pass its plan path (docs/superpowers/plans/${p.stem}.md or runtime/plans/${p.stem}.md) in the args, then run /bajzi:critic ${p.stem}.` } : null;
+  }
   if (!m) return { kind: 'deny', rule: RULE, reason: `${ti.skill} in an ${size} repo needs the plan path (docs/superpowers/plans/<stem>.md or runtime/plans/<stem>.md) in its args, so the plan critic can be checked.` };
   const r = C.criticReady(cwd, m[1]);
   if (r.ok) return null;
-  return { kind: 'deny', rule: RULE, reason: `critic not ready for ${m[1]}: ${r.why}. Run /bajzi:critic ${m[1]} first.` };
+  return { kind: 'deny', rule: RULE, reason: `critic not ready for ${m[1]}: ${r.why}.${r.verdict ? '' : ` Run /bajzi:critic ${m[1]} first.`}` };
 }
 
 module.exports = { check };

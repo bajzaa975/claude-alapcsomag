@@ -1265,12 +1265,15 @@ test('FC slice/sprint: a harm plan (tier 1 slice) in an S repo -> exit 5 with th
       const r = t.run(...args);
       assert.strictEqual(r.status, 5, r.stderr);
       assert.match(r.stderr, /no runtime\/critic\/hp\.md/);
+      assert.match(r.stderr, /tier 1 slice hp-t1/);
     }
     t.w('runtime/critic/hp.md', '# Critic · hp\n\n## Triage\nauto: true\n');
     const r = t.run('slice', 'hp-t1');
     assert.strictEqual(r.status, 5);
     assert.match(r.stderr, /tier 1 slice hp-t1/);
     assert.match(r.stderr, /no runtime\/critic\/hp\.verdict/);
+    assert.match(r.stderr, /\(run \/bajzi:critic hp --verdict\)\s*$/);
+    assert.doesNotMatch(r.stderr, /\(run \/bajzi:critic hp\)/);
     const hash = t.run('plan-hash', 'hp').stdout.trim();
     t.w('runtime/critic/hp.verdict-r1.md', `# Verdict · hp\nmodel: fable\nround: 1\nplan-sha256: ${hash}\nverdict: approve\n`);
     assert.strictEqual(t.run('slice', 'hp-t1').status, 0);
