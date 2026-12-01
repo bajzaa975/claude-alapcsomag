@@ -22,7 +22,7 @@ function run(entry, args, extraEnv = {}, opts = {}) {   // opts.cwd: the router'
   });
   // The test process may run inside Claude Code: its session id must never reach the router unless a test sets it.
   for (const k of ['CC_WORKER_MODE', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'BAJZI_HOME', 'BAJZI_SESSION_LEVEL', 'BAJZI_LOCK_OWNER',
-    'GLM_MODEL', 'GLM_FAST_MODEL', 'GLM_ORCHESTRATOR_MODEL', 'KIMI_API_KEY', 'KIMI_MODEL', 'KIMI_BASE_URL']) delete env[k];
+    'GLM_MODEL', 'GLM_FAST_MODEL', 'GLM_ORCHESTRATOR_MODEL', 'GLM_ORCHESTRATOR_EFFORT', 'GLM_EFFORT', 'KIMI_API_KEY', 'KIMI_MODEL', 'KIMI_BASE_URL']) delete env[k];
   for (const [k, v] of Object.entries(extraEnv)) {
     for (const o of Object.keys(env)) if (o !== k && o.toUpperCase() === k.toUpperCase()) delete env[o];   // win32 copies PATH as Path
     if (v === '' || v === undefined) delete env[k]; else env[k] = v;
@@ -31,7 +31,8 @@ function run(entry, args, extraEnv = {}, opts = {}) {   // opts.cwd: the router'
   const line = (r.stdout || '').split('\n').find(l => l.startsWith('FAKE_CLAUDE '));
   const parsed = line ? JSON.parse(line.slice(12)) : null;
   return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '', dir,
-    childEnv: parsed ? parsed.env : null, childArgv: parsed ? parsed.argv : null };
+    childEnv: parsed ? parsed.env : null, rawArgv: parsed ? parsed.argv : null,
+    childArgv: parsed ? parsed.argv.filter((x, i, a) => !(x === '--effort' && a[i + 1] === 'medium') && !(a[i - 1] === '--effort' && x === 'medium' && i === a.length - 1)) : null };   // router-added "--effort medium" (top-level and nested) hidden; the effort tests read rawArgv
 }
 module.exports = { run };
 
@@ -360,41 +361,48 @@ fs.writeFileSync(FULL_FAKE, 'const out = {}; for (const k of Object.keys(process
   'process.stdout.write("FAKE_CLAUDE " + JSON.stringify({ env: out, argv: process.argv.slice(2) }) + "\\n");\n');
 const runFull = (args, extra = {}) => run('glm', args, Object.assign({ CC_CLAUDE_PREFIX_ARGS: JSON.stringify([FULL_FAKE]) }, extra));
 const lastLog = r => fs.readFileSync(path.join(r.dir, 'cc-router.log'), 'utf8').trimEnd().split('\n').pop();
-test('top-level GLM launch, no --model: main = orchestrator glm-5.3, sub-agents and haiku = glm-5.3-flash', () => {
+test('top-level GLM launch, no --model: main = orchestrator glm-5.4[1m], sub-agents = glm-5.4[1m], haiku = glm-5.3-flash', () => {
   const r = runFull(['-p', 'x'], { CLAUDECODE: '' });
   assert.strictEqual(r.code, 0, r.stderr);
-  assert.strictEqual(r.childEnv.ANTHROPIC_MODEL, 'glm-5.3');
-  assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_OPUS_MODEL, 'glm-5.3');
-  assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_SONNET_MODEL, 'glm-5.3');
-  assert.strictEqual(r.childEnv.CLAUDE_CODE_SUBAGENT_MODEL, 'glm-5.3-flash');
+  assert.strictEqual(r.childEnv.ANTHROPIC_MODEL, 'glm-5.4[1m]');
+  assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_OPUS_MODEL, 'glm-5.4[1m]');
+  assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_SONNET_MODEL, 'glm-5.4[1m]');
+  assert.strictEqual(r.childEnv.CLAUDE_CODE_SUBAGENT_MODEL, 'glm-5.4[1m]');
   assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'glm-5.3-flash');
-  assert.match(lastLog(r), / asked=- model=glm-5\.3 /);   // the log names the model actually served
+  assert.match(lastLog(r), / asked=- model=glm-5\.4\[1m\] /);   // the log names the model actually served
 });
-test('top-level GLM launch --model OPUS[1m]: DEFAULT_OPUS = glm-5.3, no ANTHROPIC_MODEL override, log says glm-5.3', () => {
+test('top-level GLM launch --model OPUS[1m]: DEFAULT_OPUS = glm-5.4[1m], no ANTHROPIC_MODEL override, log says glm-5.4[1m]', () => {
   const r = runFull(['-p', 'x', '--model', 'OPUS[1m]'], { CLAUDECODE: '' });
   assert.strictEqual(r.code, 0, r.stderr);
-  assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_OPUS_MODEL, 'glm-5.3');
+  assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_OPUS_MODEL, 'glm-5.4[1m]');
   assert.strictEqual(r.childEnv.ANTHROPIC_MODEL, undefined);
-  assert.strictEqual(r.childEnv.CLAUDE_CODE_SUBAGENT_MODEL, 'glm-5.3-flash');
-  assert.match(lastLog(r), / asked=OPUS\[1m\] model=glm-5\.3 /);
+  assert.strictEqual(r.childEnv.CLAUDE_CODE_SUBAGENT_MODEL, 'glm-5.4[1m]');
+  assert.match(lastLog(r), / asked=OPUS\[1m\] model=glm-5\.4\[1m\] /);
   const o = runFull(['-p', 'x', '--model', 'opus'], { CLAUDECODE: '' });
-  assert.strictEqual(o.childEnv.ANTHROPIC_DEFAULT_OPUS_MODEL, 'glm-5.3');
+  assert.strictEqual(o.childEnv.ANTHROPIC_DEFAULT_OPUS_MODEL, 'glm-5.4[1m]');
   assert.strictEqual(o.childEnv.ANTHROPIC_MODEL, undefined);
   const id = runFull(['-p', 'x', '--model', 'glm-9'], { CLAUDECODE: '' });   // an explicit non-alias id passes through
   assert.match(lastLog(id), / asked=glm-9 model=glm-9 /);
 });
-test('nested GLM launch (CLAUDECODE=1) -p --model opus: every alias and the sub-agents land on glm-5.3-flash', () => {
+test('nested GLM launch (CLAUDECODE=1) -p --model opus: every alias and the sub-agents land on glm-5.4[1m] (haiku stays flash)', () => {
   const r = runFull(['-p', 'x', '--model', 'opus'], { CLAUDECODE: '1' });
   assert.strictEqual(r.code, 0, r.stderr);
-  assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_OPUS_MODEL, 'glm-5.3-flash');
-  assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_SONNET_MODEL, 'glm-5.3-flash');
-  assert.strictEqual(r.childEnv.CLAUDE_CODE_SUBAGENT_MODEL, 'glm-5.3-flash');
+  assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_OPUS_MODEL, 'glm-5.4[1m]');
+  assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_SONNET_MODEL, 'glm-5.4[1m]');
+  assert.strictEqual(r.childEnv.CLAUDE_CODE_SUBAGENT_MODEL, 'glm-5.4[1m]');
   assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'glm-5.3-flash');
   assert.strictEqual(r.childEnv.ANTHROPIC_MODEL, undefined);
-  assert.match(lastLog(r), / asked=opus model=glm-5\.3-flash /);
+  assert.match(lastLog(r), / asked=opus model=glm-5\.4\[1m\] /);
   const n = runFull(['-p', 'x'], { CLAUDECODE: '1' });
-  assert.strictEqual(n.childEnv.ANTHROPIC_MODEL, 'glm-5.3-flash');
-  assert.match(lastLog(n), / asked=- model=glm-5\.3-flash /);
+  assert.strictEqual(n.childEnv.ANTHROPIC_MODEL, 'glm-5.4[1m]');
+  assert.match(lastLog(n), / asked=- model=glm-5\.4\[1m\] /);
+});
+test('nested GLM launch: glm_effort only when glm_model serves it (haiku / other ids get no router-added --effort)', () => {
+  const x = { CLAUDECODE: '1', GLM_EFFORT: 'max' };
+  assert.deepStrictEqual(runFull(['-p', 'x'], x).rawArgv.slice(-2), ['--effort', 'max']);
+  assert.ok(!runFull(['-p', 'x', '--model', 'haiku'], x).rawArgv.includes('--effort'));
+  assert.ok(!runFull(['-p', 'x', '--model', 'glm-9'], x).rawArgv.includes('--effort'));
+  assert.deepStrictEqual(runFull(['-p', 'x', '--model', 'opus'], x).rawArgv.slice(-2), ['--effort', 'max']);
 });
 test('worker --set-orchestrator-model writes the key and --status shows it; a bad id is refused', () => {
   const r = run('worker', ['--set-orchestrator-model', 'glm-6']);
@@ -402,7 +410,7 @@ test('worker --set-orchestrator-model writes the key and --status shows it; a ba
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(r.dir, 'cc-router.json'), 'utf8')).glm_orchestrator_model, 'glm-6');
   const s = run('worker', ['--status'], { CC_ROUTER_CONFIG: path.join(r.dir, 'cc-router.json') });
   assert.match(s.stdout, /^orchestrator    glm-6$/m);
-  assert.match(s.stdout, /^glm model       glm-5\.3-flash$/m);
+  assert.match(s.stdout, /^glm model       glm-5\.4\[1m\]$/m);
   assert.match(s.stdout, /^glm fast model  glm-5\.3-flash$/m);
   const top = runFull(['-p', 'x'], { CC_ROUTER_CONFIG: path.join(r.dir, 'cc-router.json') });
   assert.strictEqual(top.childEnv.ANTHROPIC_MODEL, 'glm-6');
@@ -417,7 +425,7 @@ test('a single worker --set-model writes only glm_model; the other two keys stay
   const conf = path.join(a.dir, 'cc-router.json');
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(conf, 'utf8')), { glm_model: 'glm-a' });
   const s = run('worker', ['--status'], { CC_ROUTER_CONFIG: conf });
-  assert.match(s.stdout, /^orchestrator    glm-5\.3$/m);
+  assert.match(s.stdout, /^orchestrator    glm-5\.4\[1m\]$/m);
   assert.match(s.stdout, /^glm fast model  glm-5\.3-flash$/m);
 });
 test('worker --set-model / --set-fast-model write their own key and leave the orchestrator default', () => {
@@ -433,21 +441,64 @@ test('worker --set-model / --set-fast-model write their own key and leave the or
 test('GLM_ORCHESTRATOR_MODEL forces the orchestrator model (status says so, launch uses it)', () => {
   const s = run('worker', ['--status'], { GLM_ORCHESTRATOR_MODEL: 'glm-7' });
   assert.match(s.stdout, /^orchestrator    glm-7   \(forced by GLM_ORCHESTRATOR_MODEL\)$/m);
-  assert.match(run('worker', ['--status']).stdout, /^orchestrator    glm-5\.3$/m);
+  assert.match(run('worker', ['--status']).stdout, /^orchestrator    glm-5\.4\[1m\]$/m);
   const r = runFull(['-p', 'x'], { GLM_ORCHESTRATOR_MODEL: 'glm-7' });
   assert.strictEqual(r.childEnv.ANTHROPIC_MODEL, 'glm-7');
   assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_SONNET_MODEL, 'glm-7');
 });
-test('a cc-router.json with glm_model=glm-5.3-flash and no orchestrator key still yields orchestrator glm-5.3; explicit values win', () => {
+test('a cc-router.json with glm_model=glm-5.3-flash and no orchestrator key still yields the default orchestrator glm-5.4[1m]; explicit values win', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-conf-'));
   const conf = path.join(dir, 'cc-router.json');
   fs.writeFileSync(conf, JSON.stringify({ glm_model: 'glm-5.3-flash', glm_fast_model: 'glm-x-fast' }));
   const s = run('worker', ['--status'], { CC_ROUTER_CONFIG: conf });
-  assert.match(s.stdout, /^orchestrator    glm-5\.3$/m);
+  assert.match(s.stdout, /^orchestrator    glm-5\.4\[1m\]$/m);
   assert.match(s.stdout, /^glm fast model  glm-x-fast$/m);
   const r = runFull(['-p', 'x', '--model', 'haiku'], { CC_ROUTER_CONFIG: conf });
-  assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_OPUS_MODEL, 'glm-5.3');
+  assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_OPUS_MODEL, 'glm-5.4[1m]');
   assert.strictEqual(r.childEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'glm-x-fast');
+});
+test('top-level GLM launch appends --effort medium; an existing --effort is kept; nested adds none; env wins', () => {
+  const eff = a => a.filter(x => /^--effort/.test(x)).join(' ');
+  assert.deepStrictEqual(runFull(['-p', 'x'], { CLAUDECODE: '' }).rawArgv.slice(-2), ['--effort', 'medium']);
+  assert.strictEqual(eff(runFull(['-p', 'x', '--effort', 'high'], { CLAUDECODE: '' }).rawArgv), '--effort');
+  assert.strictEqual(eff(runFull(['-p', 'x', '--effort=high'], { CLAUDECODE: '' }).rawArgv), '--effort=high');
+  assert.deepStrictEqual(runFull(['-p', 'x'], { CLAUDECODE: '', GLM_ORCHESTRATOR_EFFORT: 'max' }).rawArgv.slice(-2), ['--effort', 'max']);
+});
+test('nested GLM launch appends --effort <glm_effort> (medium); caller --effort / --effort= not duplicated; GLM_EFFORT wins; top-level uses orchestrator effort only', () => {
+  const eff = a => a.filter(x => /^--effort/.test(x)).join(' ');
+  assert.deepStrictEqual(runFull(['-p', 'x'], { CLAUDECODE: '1' }).rawArgv.slice(-2), ['--effort', 'medium']);
+  assert.strictEqual(eff(runFull(['-p', 'x', '--effort', 'high'], { CLAUDECODE: '1' }).rawArgv), '--effort');
+  assert.strictEqual(eff(runFull(['-p', 'x', '--effort=high'], { CLAUDECODE: '1' }).rawArgv), '--effort=high');
+  assert.deepStrictEqual(runFull(['-p', 'x'], { CLAUDECODE: '1', GLM_EFFORT: 'high' }).rawArgv.slice(-2), ['--effort', 'high']);
+  const top = runFull(['-p', 'x'], { CLAUDECODE: '', GLM_EFFORT: 'low' }).rawArgv;   // glm_effort never reaches a top-level launch
+  assert.deepStrictEqual(top.slice(-2), ['--effort', 'medium']);
+  assert.strictEqual(top.filter(x => x === '--effort').length, 1);
+});
+test('worker --set-effort: valid value is stored and shown as glm effort; invalid exits 2; default is medium', () => {
+  assert.match(run('worker', ['--status']).stdout, /^glm effort\s+medium$/m);
+  const r = run('worker', ['--set-effort', 'high']);
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(r.dir, 'cc-router.json'), 'utf8')).glm_effort, 'high');
+  const bad = run('worker', ['--set-effort', 'turbo']);
+  assert.strictEqual(bad.code, 2);
+  assert.match(bad.stderr, /usage: worker --set-effort/);
+  assert.match(run('worker', ['--status'], { GLM_EFFORT: 'max' }).stdout, /^glm effort\s+max\s+\(forced by GLM_EFFORT\)$/m);
+});
+test('default glm_model is glm-5.4[1m]; a configured glm_model still wins; GLM_MODEL env wins over both', () => {
+  assert.match(run('worker', ['--status']).stdout, /^glm model\s+glm-5\.4\[1m\]$/m);
+  const conf = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-gm-')), 'cc-router.json');
+  fs.writeFileSync(conf, JSON.stringify({ glm_model: 'glm-x' }));
+  assert.match(run('worker', ['--status'], { CC_ROUTER_CONFIG: conf }).stdout, /^glm model\s+glm-x$/m);
+  assert.match(run('worker', ['--status'], { CC_ROUTER_CONFIG: conf, GLM_MODEL: 'glm-y' }).stdout, /^glm model\s+glm-y\s+\(forced/m);
+});
+test('worker --set-orchestrator-effort: valid value is stored and shown; invalid exits 2', () => {
+  const r = run('worker', ['--set-orchestrator-effort', 'xhigh']);
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(r.dir, 'cc-router.json'), 'utf8')).glm_orchestrator_effort, 'xhigh');
+  assert.match(run('worker', ['--status']).stdout, /^orch\. effort\s+medium$/m);
+  const bad = run('worker', ['--set-orchestrator-effort', 'turbo']);
+  assert.strictEqual(bad.code, 2);
+  assert.match(bad.stderr, /usage: worker --set-orchestrator-effort/);
 });
 test('worker --usage counts glm-5.3-flash and glm-5.3 both in the GLM share', () => {
   const sb0 = run('worker', ['--status']);

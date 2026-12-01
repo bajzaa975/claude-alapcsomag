@@ -267,6 +267,8 @@ done
 for lbl in $(grep -ho '[A-Z]\{3,\}-ONLY' "$MODE_DIR"/SAVER-*.md | sort -u); do
     grep -qF -- "$lbl" "$RULES_MD" && pass "7 SAVER label $lbl exists in DAY-RUN-RULES.md" || fail "7 SAVER label $lbl missing from DAY-RUN-RULES.md" "cited but absent"
 done
+# level 2's display name is "optimized", never "balanced"
+if grep -qi 'balanced' "$MODE_DIR"/SAVER-*.md; then fail "7 SAVER-*.md call a level balanced" "$(grep -li balanced "$MODE_DIR"/SAVER-*.md | tr '\n' ' ')"; else pass "7 SAVER-*.md never call level 2 balanced"; fi
 # the hook's head cap must not silently truncate the rules file again
 last_rule="$(tail -n 1 "$RULES_MD" | tr -d '\r')"
 last_rule="${last_rule##*\" }"  # JSON escapes quotes; match the text after the last one

@@ -155,6 +155,7 @@ The orchestrating session never writes slice code, fixes or reviews itself. Ever
   - context-guard: denies everything except the handoff at 50% context;
   - secret-guard: `.env*` and secret patterns;
   - kill-guard: no kills by process name;
+  - find-root-guard: no whole-disk `find` on Windows;
   - writer-guard: no edits to installed bajzi copies;
   - saver-guard;
   - critic-gate: in an M/L repo the superpowers execution skills need the plan path and a ready critic file;

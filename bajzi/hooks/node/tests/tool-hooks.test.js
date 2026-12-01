@@ -323,3 +323,40 @@ test('pre-tool: kill-guard covers only Bash and PowerShell and fails open on a t
     assert.match(out(run(kg, pre('Bash', { command: 'cat .env' }))).permissionDecisionReason, /^\[bajzi:env-file\] /);
   }
 });
+
+// Runs a script as if on Windows: a preload sets process.platform.
+function runWin(script, input) {
+  const pl = path.join(tmpDir('bajzi-plat-'), 'win32.js');
+  fs.writeFileSync(pl, "Object.defineProperty(process, 'platform', { value: 'win32' });\n");
+  return runScript(script, JSON.stringify(input), { TMPDIR: tmpDir('bajzi-th-'), NODE_OPTIONS: `--require=${pl}` });
+}
+
+test('pre-tool: find-root-guard denies a whole-disk find on win32 and passes elsewhere', () => {
+  const r = runWin(PRE, pre('Bash', { command: 'find / -name x' }));
+  assert.strictEqual(r.code, 0);
+  assert.strictEqual(out(r).permissionDecision, 'deny');
+  assert.match(out(r).permissionDecisionReason, /^\[bajzi:find-root-guard\] find-root-guard: /);
+  assert.strictEqual(runWin(PRE, pre('PowerShell', { command: 'tasklist | find /i "node"' })).stdout, '');
+  assert.strictEqual(runWin(PRE, pre('Read', { file_path: 'find /' })).stdout, '');
+  assert.strictEqual(run(PRE, pre('Bash', { command: 'find / -name x' })).stdout, '');
+});
+
+test('pre-tool: find-root-guard joins its deny after another check\'s deny', () => {
+  const o = out(runWin(PRE, pre('Bash', { command: 'cat .env; find / -name x' })));
+  assert.match(o.permissionDecisionReason, /^\[bajzi:env-file\] [^\n]*\n\[bajzi:find-root-guard\] find-root-guard: [^\n]*$/);
+});
+
+test('pre-tool: a broken find-root-guard fails open (load and run) and kill-guard still denies', () => {
+  for (const atLoad of [true, false]) {
+    const fr = path.join(brokenCopy('find-root-guard', atLoad, ''), 'pre-tool.js');
+    assert.strictEqual(log(runWin(fr, pre('Read', { file_path: 'x' }))), '');
+    for (const tool of ['Bash', 'PowerShell']) {
+      const r = runWin(fr, pre(tool, { command: 'find / -name x' }));
+      assert.strictEqual(r.code, 0);
+      assert.strictEqual(r.stderr, '');
+      assert.strictEqual(r.stdout, '');
+      assert.match(log(r), / find-root-guard broken find-root-guard\n$/);
+    }
+    assert.match(out(runWin(fr, pre('Bash', { command: 'pkill node' }))).permissionDecisionReason, /^\[bajzi:kill-guard\] /);
+  }
+});

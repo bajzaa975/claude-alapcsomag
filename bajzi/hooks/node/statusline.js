@@ -68,7 +68,7 @@ function render(input, opts = {}) {
   const effort = (strOr(obj(inp.effort).level) || '').trim();
   if (model) out.push(effort ? `${model} (${effort})` : model);
   const { level } = resolveLevel({ env, home, sessionId: inp.session_id, cwd: strOr(obj(inp.workspace).project_dir) || cwd });   // the repo default sits at the project root; this session's level, spec §6.1
-  out.push('L' + level);
+  out.push(level === 2 ? 'L2 (Opt.)' : 'L' + level);
   const git = parts.gitInfo(cwd, nowMs);
   if (git) out.push(git.branch + (git.dirty ? '*' : ''));
   const task = parts.handoffTask(cwd);
