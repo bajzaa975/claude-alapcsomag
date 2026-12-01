@@ -360,7 +360,7 @@ const realStatus = (key) => {
   env.PATH = path.dirname(process.execPath);
   const r = spawnSync(process.execPath, [ROUTER, '--status'], { env, encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stdout, key ? /^ZAI_API_KEY\s+found$/m : /^ZAI_API_KEY\s+MISSING$/m);
+  assert.match(r.stdout, key ? /^ZAI_API_KEY\s+found(?: \(key: [^)]+\))?$/m : /^ZAI_API_KEY\s+MISSING$/m);
   return r.stdout;
 };
 

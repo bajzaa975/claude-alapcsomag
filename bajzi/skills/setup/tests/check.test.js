@@ -487,7 +487,7 @@ test('worker deny-list: valid, deny-only, blocks push and the env files; every b
 test('reviewer deny-list and external reviewer path: deny-only file, resolution order and fallback texts', () => {
   const BAJZI = path.join(__dirname, '..', '..', '..');
   const rd = JSON.parse(fs.readFileSync(path.join(BAJZI, 'lib', 'reviewer-deny.settings.json'), 'utf8'));
-  assert.deepStrictEqual(rd, { permissions: { deny: ['Edit', 'Write', 'NotebookEdit', 'Bash', 'WebFetch', 'WebSearch', 'Task', 'Agent', 'Read(~/.claude/cc-router.env)'] } });
+  assert.deepStrictEqual(rd, { permissions: { deny: ['Edit', 'Write', 'NotebookEdit', 'Bash', 'WebFetch', 'WebSearch', 'Task', 'Agent', 'Read(~/.claude/cc-router.env)', 'Read(~/.claude/zai-keys/**)'] } });
   const dispatch = fs.readFileSync(path.join(BAJZI, 'skills/lib/dispatch.md'), 'utf8');
   assert.match(dispatch, /^## External reviewer$/m);
   assert.match(dispatch, /<provider> -p --permission-mode bypassPermissions --settings "\$\{CLAUDE_PLUGIN_ROOT\}\/lib\/reviewer-deny\.settings\.json" --strict-mcp-config </);

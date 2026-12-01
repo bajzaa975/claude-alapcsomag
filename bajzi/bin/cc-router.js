@@ -13,6 +13,7 @@
 //   both: sub-agents (CLAUDE_CODE_SUBAGENT_MODEL) -> glm_model      --model haiku -> glm_fast_model
 // State (all under ~/.claude):  worker-mode (claude|light|glm|tight)   cc-router.json (models)   cc-router.log
 //   bajzi/sessions/<session_id>.level  the level of ONE session (--level/--set from inside it)
+//   zai-keys/<name>.key  per-project Z.ai key (BAJZI_ZAI_KEY_NAME, else the project name), else the shared ZAI_API_KEY
 'use strict';
 const VERSION = '1.2.0';
 const { spawn, spawnSync, execFileSync } = require('child_process');
@@ -122,6 +123,28 @@ function secret(name) {   // 1. process env  2. Windows: User env in the registr
   } catch (_) {}
   return '';
 }
+// ZAI_API_KEY (plan D1-D8): 1. BAJZI_ZAI_KEY_NAME  2. the project name (main repo of cwd)  3. secret() chain. Returns {key, source, missing}; never throws, never echoes a name or key.
+const ZAI_KEYS_DIR = path.join(DIR, 'zai-keys');
+function zaiName(n) { return typeof n === 'string' && n !== 'shared' &&   // 'shared' labels the fallback chain, so it is reserved
+    /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,39}$/.test(n) && !/[A-Za-z0-9]{20,}\.[A-Za-z0-9]{10,}/.test(n) ? n : ''; }
+function zaiFile(n) {   // latin1 + ASCII-only trim: a BOM, UTF-16 or NUL byte stays in the text and fails the printable check (D7)
+  if (!zaiName(n)) return '';
+  try { const k = fs.readFileSync(path.join(ZAI_KEYS_DIR, n + '.key'), 'latin1').replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, ''); return /^[\x21-\x7E]{20,256}$/.test(k) ? k : ''; } catch (_) { return ''; }
+}
+function projectName() {
+  try {
+    const out = execFileSync('git', ['rev-parse', '--git-common-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], cwd: process.cwd() }).trim();
+    return out ? path.basename(path.dirname(path.resolve(process.cwd(), out))) : '';
+  } catch (_) { return ''; }
+}
+function zaiKey() {
+  const named = process.env.BAJZI_ZAI_KEY_NAME || '';
+  let k = named ? zaiFile(named) : '';
+  if (k) return { key: k, source: named, missing: false };
+  const p = projectName(); k = p ? zaiFile(p) : '';
+  if (k) return { key: k, source: p, missing: !!named };
+  return { key: secret('ZAI_API_KEY'), source: 'shared', missing: !!named };
+}
 function modelArg(a) { const i = a.indexOf('--model'); if (i >= 0 && a[i + 1]) return a[i + 1]; const j = a.find(x => x.startsWith('--model=')); return j ? j.slice(8) : ''; }
 function effective(provider, req) {
   if (provider === 'claude') return req || '(session default)';
@@ -144,7 +167,7 @@ const okModel = s => /^[A-Za-z0-9._:\[\]-]{2,64}$/.test(s || '');
 
 // --- usage report: approximates how many tokens went to GLM/Z.ai instead of Anthropic,
 // by scanning Claude Code's own local transcripts. Zero LLM calls. ---
-const USAGE_HELP = 'usage: worker --usage [since] [--until <t>] [--target <pct>] [--json]   since: 24h | 30m | 8h | 2d | today | 2026-09-21 | 2026-09-21T18:00 (default 24h)   --until <t>: exclusive upper bound; relative forms (2h) mean that long ago   --target <pct>: minimum GLM share, integer 1-100 (default 60); below it the last line ends with an ALARM suffix';
+const USAGE_HELP = 'usage: worker --usage [since] [--until <t>] [--target <pct>] [--by-project] [--json]   since: 24h | 30m | 8h | 2d | today | 2026-09-21 | 2026-09-21T18:00 (default 24h)   --until <t>: exclusive upper bound; relative forms (2h) mean that long ago   --target <pct>: minimum GLM share, integer 1-100 (default 60); below it the last line ends with an ALARM suffix   --by-project: after the summary, one row per transcript project folder with weighted GLM and Claude tokens (worktree folders are separate rows); --json adds a projects array';
 function parseSince(raw) {
   const now = new Date();
   if (!raw) raw = '24h';
@@ -210,6 +233,7 @@ function collectUsage(root, since, until) {
         cache_create: Number(u.cache_creation_input_tokens) || 0,
         cache_read: Number(u.cache_read_input_tokens) || 0,
         output: Number(u.output_tokens) || 0,
+        project: path.relative(root, f).split(path.sep)[0],
       });
     }
   }
@@ -251,10 +275,11 @@ function cmdUsage(rest) {
     target = +tv;
     rest = rest.slice(0, ti).concat(rest.slice(ti + 2));
   }
-  const bad = rest.find(x => x.startsWith('--') && x !== '--json');
+  const bad = rest.find(x => x.startsWith('--') && x !== '--json' && x !== '--by-project');
   if (bad) die('unknown option ' + bad + '\n' + USAGE_HELP, 64);
   const jsonMode = rest.includes('--json');
-  const sinceRaw = rest.find(x => x !== '--json');
+  const byProject = rest.includes('--by-project');
+  const sinceRaw = rest.find(x => x !== '--json' && x !== '--by-project');
   const since = parseSince(sinceRaw);
   if (!since) die(USAGE_HELP, 64);
   const root = process.env.CC_PROJECTS_DIR || path.join(DIR, 'projects');
@@ -263,6 +288,16 @@ function cmdUsage(rest) {
   const bk = usageBuckets(models);
   const requests = entries.length;
   const belowTarget = (bk.anthropic.weighted + bk.glm.weighted + bk.other.weighted) > 0 && bk.glm.share < target;
+  let projects = null;
+  if (byProject) {
+    const pm = Object.create(null);
+    for (const e of entries) {
+      const b = usageBucket(e.model); if (b === 'other') continue;
+      const p = pm[e.project] || (pm[e.project] = { project: e.project, glm: 0, claude: 0 });
+      p[b === 'glm' ? 'glm' : 'claude'] += usageWeighted(e);
+    }
+    projects = Object.values(pm).map(p => ({ project: p.project, glm: Math.round(p.glm), claude: Math.round(p.claude) })).sort((a, b) => b.glm - a.glm);
+  }
   if (jsonMode) {
     const out = { since: fmtLocal(since), since_iso: since.toISOString(), until: until ? fmtLocal(until) : null, until_iso: until ? until.toISOString() : null, files, requests, models: Object.create(null),
       buckets: { anthropic: { weighted: Math.round(bk.anthropic.weighted), share: bk.anthropic.share },
@@ -273,6 +308,7 @@ function cmdUsage(rest) {
       const m = models[k];
       out.models[k] = { reqs: m.reqs, input: m.input, cache_create: m.cache_create, cache_read: m.cache_read, output: m.output, weighted: Math.round(m.weighted) };
     }
+    if (projects) out.projects = projects;
     console.log(JSON.stringify(out, null, 2));
     return true;
   }
@@ -287,6 +323,10 @@ function cmdUsage(rest) {
   console.log(hidden > 0 ? '... and ' + hidden + ' more model' + (hidden === 1 ? '' : 's') : '----');   // keeps the report at <= 12 lines below the header
   console.log('anthropic  weighted=' + fmtInt(bk.anthropic.weighted) + ' (' + bk.anthropic.share + '%)   glm  weighted=' + fmtInt(bk.glm.weighted) + ' (' + bk.glm.share + '%)   other ' + fmtInt(bk.other.weighted));
   console.log('approx. Max quota avoided by GLM: ' + bk.glm.share + '%  (weighted = in*1 + cache_create*1.25 + cache_read*0.1 + out*5)' + (belowTarget ? '  ALARM: GLM share ' + bk.glm.share + '% is under the ' + target + '% target' : ''));
+  if (projects) {
+    console.log('by project (weighted)');
+    for (const p of projects) console.log(padR(p.project.length > 40 ? '…' + p.project.slice(-39) : p.project, 40) + padL('glm=' + fmtInt(p.glm), 16) + padL('claude=' + fmtInt(p.claude), 18));   // keep the tail: the distinguishing part of a folder name is at the end
+  }
   return true;
 }
 
@@ -391,7 +431,8 @@ function workerAdmin() {
     console.log('glm effort      ' + m.geffort + (process.env.GLM_EFFORT ? '   (forced by GLM_EFFORT)' : ''));
     console.log('glm model       ' + m.big + (process.env.GLM_MODEL ? '   (forced by GLM_MODEL)' : ''));
     console.log('glm fast model  ' + m.fast + (process.env.GLM_FAST_MODEL ? '   (forced by GLM_FAST_MODEL)' : ''));
-    console.log('ZAI_API_KEY     ' + (secret('ZAI_API_KEY') ? 'found' : 'MISSING'));
+    const zk = zaiKey();
+    console.log('ZAI_API_KEY     ' + (zk.key ? 'found (key: ' + zk.source + ')' : 'MISSING'));
     const rv = resolveReviewer();
     console.log('reviewer        ' + rv.value + ' (' + rv.src + ')');
     console.log('kimi model      ' + kimiModel() + (process.env.KIMI_MODEL ? '   (forced by KIMI_MODEL)' : ''));
@@ -446,9 +487,11 @@ for (const k of Object.keys(env)) if (/^(ANTHROPIC_|CLAUDE_CODE_SUBAGENT_MODEL$|
 // file-lock (spec §6.21): a headless child shares its parent session's file locks.
 if (process.env.BAJZI_LOCK_OWNER || process.env.CLAUDE_CODE_SESSION_ID) env.BAJZI_LOCK_OWNER = process.env.BAJZI_LOCK_OWNER || process.env.CLAUDE_CODE_SESSION_ID;
 const asked = modelArg(args);
+let zaiTok = [];   // launch-log tokens naming the GLM key source (never the key or the requested name)
 
 if (provider === 'glm') {
-  const key = secret('ZAI_API_KEY'); if (!key) die('ZAI_API_KEY not found (environment variable, or a line in ' + ENV_FILE + ').', 78);
+  const zk = zaiKey(), key = zk.key; if (!key) die('ZAI_API_KEY not found (a key file in ' + ZAI_KEYS_DIR + ' named by the project folder or BAJZI_ZAI_KEY_NAME' + (process.env.BAJZI_ZAI_KEY_NAME ? '; BAJZI_ZAI_KEY_NAME is set but no usable key file matched' : '') + ', an environment variable, or a line in ' + ENV_FILE + ').', 78);
+  zaiTok = ['zai-key=' + zk.source].concat(zk.missing ? ['zai-name=missing'] : []);
   const m = models();
   Object.assign(env, { ANTHROPIC_BASE_URL: 'https://api.z.ai/api/anthropic', ANTHROPIC_AUTH_TOKEN: key,
     ANTHROPIC_DEFAULT_OPUS_MODEL: glmMain(m), ANTHROPIC_DEFAULT_SONNET_MODEL: glmMain(m), ANTHROPIC_DEFAULT_HAIKU_MODEL: m.fast,
@@ -640,7 +683,7 @@ function guardPermissions() {
 }
 if (provider !== 'claude') marker = guardPermissions();
 
-logLaunch(provider, asked, marker);
+logLaunch(provider, asked, [marker].concat(zaiTok).filter(Boolean));
 const exe = claudeExe();
 const child = spawn(exe, PREFIX.concat(args), { stdio: 'inherit', env });
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { try { child.kill(s); } catch (_) {} });
