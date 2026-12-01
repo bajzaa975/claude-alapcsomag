@@ -1806,7 +1806,7 @@ A plan that can cause harm cannot reach build until a Fable model has approved t
 - Trigger `harmOf(cwd, stem)`: harm = any slice of the plan has `tier: 1`, or the plan file (`runtime/plans/<stem>.md` or
   `docs/superpowers/plans/<stem>.md`; `harmOf`, `planHash` and the gate read both) has a `harm:` line with a tag from `live,
   deploy, data, money, secrets, delete, migration, auth, guards`; `harm: none` = not harm; an unrecognised `harm:` value is harm.
-  A missing `harm:` line is harm only when the plan carries the marker line `standard: plan-v1`; a legacy plan is harm only via a
+  Harm is judged per plan file (never merged texts): the plan is harm if any existing plan file of the stem is harm by itself. A missing `harm:` line is harm only when that file carries the marker line `standard: plan-v1`; a legacy plan is harm only via a
   `tier: 1` slice. The reason (slice, tags, "no harm: line") is in every refusal.
 - Verdict files `runtime/critic/<stem>.verdict-r<n>.md` (every round kept; the gate reads the highest). Header lines (before the first
   `## `): `model: fable`, `round: <n>`, `plan-sha256: <hex>`, `verdict: approve|changes`, or `verdict: approve (owner <card id>)`
@@ -1815,10 +1815,10 @@ A plan that can cause harm cannot reach build until a Fable model has approved t
 - Gate: `criticReady` for a harm plan, in every repo size (S/XS and no profile included), needs the triaged critic file AND a highest-round
   verdict that is an approve, `model: fable` (or the owner override) and a matching hash; `skipped:` is refused. So `FC slice|sprint`
   exit 5, `FC critic-ready` exit 5 and a `critic-gate` deny for `superpowers:subagent-driven-development` / `executing-plans`
-  each say why (every refusal, also a missing critic file, names the harm reason; a refusal about the verdict points only to `/bajzi:critic <stem> --verdict`). In an S/XS/no-profile repo a start with no plan path in the args is denied only while some harm plan (`runtime/plans` or `docs/superpowers/plans`) has no current Fable approve; the deny names that plan and asks for its path, and no such plan allows it as today. Non-harm plans: today's behaviour, byte for byte.
+  each say why (every refusal, also a missing critic file, names the harm reason; a refusal about the verdict points only to `/bajzi:critic <stem> --verdict`). In an S/XS/no-profile repo a start with no plan path in the args is denied only while some harm plan (`runtime/plans` or `docs/superpowers/plans`) has no current Fable approve; the deny first asks for the path of the plan being executed, then names the pending harm plan with its next step (`/bajzi:critic <stem>`, or `--verdict` once triaged) or to set it aside (move or archive, never delete); no such plan allows it as today. Non-harm plans: today's behaviour, byte for byte.
 - `FC verdict-next <stem>`: no verdict -> `1`; highest = approve with a matching hash -> `approved: ...`; approve with a changed plan or
   slice -> the next round (no cap, goes back to Fable, never the owner); `changes` with an unchanged plan -> exit 2 "fix the plan first";
-  `changes` with a changed plan -> next round; two `changes` in a row -> exit 3 owner (ask_owner card; the owner's answer is written into the
+  `changes` with a changed plan -> next round; two `changes` in a row -> exit 3 owner (the skill calls `verdict-next` right after saving a `changes` verdict, before the plan is edited, and posts the card at once; ask_owner card; the owner's answer is set on the unchanged plan so the hash matches; the owner's answer is written into the
   highest verdict line, which must read `verdict: approve (owner <card id>)`; `changes (owner ...)` stays changes and the refusal names the form). `/bajzi:critic <stem> --verdict` runs only the verdict step; outside an M/L repo (S, XS, no profile) the skill's step 0 stops every plan
   except a harm plan, and a harm plan whose critic file is already triaged is pointed to `--verdict`, never re-dispatched. Dispatch description `critic-verdict <stem> r<n>` carries no review/re-review class word, so dispatch-guard R1 does not
   refuse it (`mode.sh` 13e8).

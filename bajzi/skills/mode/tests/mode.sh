@@ -1309,7 +1309,8 @@ CS="$BAJZI_DIR/skills/critic/SKILL.md"
 if grep -q 'is not size M or L' "$CS" && grep -q 'no project profile' "$CS" \
     && grep -q -- '--verdict` (critic file already' "$CS" \
     && grep -q 'a harm plan -> STOP, post a non-blocking card' "$CS" && grep -q 'A non-harm plan -> re-dispatch once with `model: opus`' "$CS" \
-    && grep -q 'Only `FC verdict-next` exit 3' "$CS" \
+    && grep -q 'right away, BEFORE ORCH edits the plan' "$CS" \
+    && grep -q 'the plan is not edited first' "$CS" && grep -q 'unchanged plan' "$CS" \
     && grep -q 'verdict: approve (owner <card id>)' "$CS" \
     && grep -q 'never offer `skipped:` for a harm plan' "$CS"; then
   pass "16k4 critic skill: step 0 no-profile stop, triaged harm -> --verdict, opus only non-harm, owner card on exit 3, owner line form, no skipped for harm"

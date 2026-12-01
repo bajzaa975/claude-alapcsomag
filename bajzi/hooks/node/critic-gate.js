@@ -21,7 +21,9 @@ function check(input) {
   if (!ml && !(m && C.harmOf(cwd, m[1]).harm)) { // a harm plan is gated in every repo size
     if (m) return null;
     const p = C.pendingHarm(cwd);
-    return p ? { kind: 'deny', rule: RULE, reason: `${ti.skill}: harm plan ${p.stem} (${p.why}) has no current Fable approve; pass its plan path (docs/superpowers/plans/${p.stem}.md or runtime/plans/${p.stem}.md) in the args, then run /bajzi:critic ${p.stem}.` } : null;
+    if (!p) return null;
+    const next = C.criticReady(cwd, p.stem).verdict ? `/bajzi:critic ${p.stem} --verdict` : `/bajzi:critic ${p.stem}`;
+    return { kind: 'deny', rule: RULE, reason: `${ti.skill}: pass the plan path of the plan being executed (docs/superpowers/plans/<stem>.md or runtime/plans/<stem>.md) in the args. Harm plan ${p.stem} (${p.why}) has no current Fable approve: run ${next} for it, or set that plan aside (move or archive it, never delete it).` };
   }
   if (!m) return { kind: 'deny', rule: RULE, reason: `${ti.skill} in an ${size} repo needs the plan path (docs/superpowers/plans/<stem>.md or runtime/plans/<stem>.md) in its args, so the plan critic can be checked.` };
   const r = C.criticReady(cwd, m[1]);

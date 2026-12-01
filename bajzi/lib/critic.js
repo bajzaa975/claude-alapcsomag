@@ -92,13 +92,21 @@ const readText = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { ret
 function harmOf(cwd, stem) {
   const t1 = sliceIds(cwd, stem).sort().filter((id) => /^tier:[ \t]*1[ \t]*\r?$/m.test(readText(path.join(cwd, 'runtime', 'slices', `${id}.md`))));
   if (t1.length) return { harm: true, why: `tier 1 slice ${t1.join(', ')}` };
-  const text = planFiles(cwd, stem).map(readText).join('\n');
+  // Per file, never merged: one harmful plan file makes the plan harmful.
+  for (const f of planFiles(cwd, stem)) {
+    const r = harmOfText(readText(f));
+    if (r.harm) return r;
+  }
+  return { harm: false, why: 'no tier 1 slice' };
+}
+
+function harmOfText(text) {
   const vals = [...text.matchAll(/^harm:[ \t]*(.*?)\s*$/gm)].map((m) => m[1]);
-  if (!vals.length) return /^standard:[ \t]*plan-v1[ \t]*\r?$/m.test(text) ? { harm: true, why: 'no harm: line (plan-v1)' } : { harm: false, why: 'no tier 1 slice' };
+  if (!vals.length) return /^standard:[ \t]*plan-v1[ \t]*\r?$/m.test(text) ? { harm: true, why: 'no harm: line (plan-v1)' } : { harm: false };
   const tags = vals.join(' ').toLowerCase().split(/[\s,;]+/).filter(Boolean);
   const hit = tags.filter((x) => HARM_TAGS.includes(x));
   if (hit.length) return { harm: true, why: `harm: ${[...new Set(hit)].join(', ')}` };
-  if (tags.length && tags.every((x) => x === 'none')) return { harm: false, why: 'harm: none' };
+  if (tags.length && tags.every((x) => x === 'none')) return { harm: false };
   return { harm: true, why: `unrecognised harm: value ${JSON.stringify(vals.join(' '))}` };
 }
 

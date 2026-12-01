@@ -108,6 +108,21 @@ test('critic-gate: S/no-profile repo, path-less start: deny only while a harm pl
     assert.strictEqual(G.check(inp(d, SDD, 'go')), null);
   }
 });
+test('critic-gate: S repo, pending harm plan old + non-harm plan new, args "go" -> deny asks for the path of the plan being executed', () => {
+  const d = repo('S');
+  fs.mkdirSync(path.join(d, 'runtime', 'plans'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'runtime', 'plans', 'old.md'), '# plan\nharm: deploy\n');
+  fs.writeFileSync(path.join(d, 'runtime', 'plans', 'new.md'), '# plan\nharm: none\n');
+  let r = G.check(inp(d, SDD, 'go'));
+  assert.strictEqual(r.kind, 'deny');
+  assert.match(r.reason, /^[^.]*pass the plan path of the plan being executed/);
+  assert.match(r.reason, /\/bajzi:critic old(?! --verdict)/);
+  assert.match(r.reason, /never delete it/);
+  fs.mkdirSync(path.join(d, 'runtime', 'critic'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'runtime', 'critic', 'old.md'), '# Critic · old\n\n## Triage\nauto: true\n');
+  r = G.check(inp(d, SDD, 'go'));
+  assert.match(r.reason, /\/bajzi:critic old --verdict/);
+});
 test('critic-gate: harm plan refusal names the harm reason with no critic file, and only --verdict once triaged', () => {
   const d = repo('S');
   fs.mkdirSync(path.join(d, 'runtime', 'plans'), { recursive: true });

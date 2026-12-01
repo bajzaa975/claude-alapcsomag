@@ -238,6 +238,31 @@ test('verdictNext: 1; n+1 after an approve with a changed plan (no cap); fix fir
   assert.match(C.verdictNext(e, 'h').why, /owner/);
 });
 
+test('owner approve on the unchanged plan after r1+r2 changes opens the gate; a later plan edit closes it again (Fable round 3)', () => {
+  const d = harmRepo({ size: 'S' }, '# p\nharm: auth\n');
+  verdict(d, 1, { verdict: 'changes' });
+  wr(d, 'runtime/plans/h.md', '# p\nharm: auth\nfixed\n');
+  verdict(d, 2, { verdict: 'changes' });
+  assert.strictEqual(C.verdictNext(d, 'h').code, 3); // exit 3 before any plan edit
+  verdict(d, 2, { verdict: 'approve (owner c1)' });
+  assert.strictEqual(C.criticReady(d, 'h').ok, true);
+  wr(d, 'runtime/plans/h.md', '# p\nharm: auth\nedited after the owner\n');
+  assert.strictEqual(C.criticReady(d, 'h').ok, false);
+  assert.deepStrictEqual(C.verdictNext(d, 'h'), { round: 3 });
+});
+
+test('harmOf is per plan file: runtime plan-v1 without harm line + docs harm: none -> harm (and the swapped pair)', () => {
+  const d = harmRepo({ size: 'S' }, '# p\nstandard: plan-v1\n');
+  fs.rmSync(path.join(d, 'runtime', 'slices', 'h-t1.md'));
+  wr(d, 'docs/superpowers/plans/h.md', '# p\nharm: none\n');
+  assert.strictEqual(C.harmOf(d, 'h').harm, true);
+  wr(d, 'runtime/plans/h.md', '# p\nharm: none\n');
+  wr(d, 'docs/superpowers/plans/h.md', '# p\nstandard: plan-v1\n');
+  assert.strictEqual(C.harmOf(d, 'h').harm, true);
+  wr(d, 'docs/superpowers/plans/h.md', '# p\nharm: none\n');
+  assert.strictEqual(C.harmOf(d, 'h').harm, false);
+});
+
 test('FC plan-hash / verdict-next / critic-ready / slice in an S repo with a harm plan', () => {
   const d = harmRepo({ size: 'S' }, '# p\nharm: guards\n');
   const run = (...a) => spawnSync('node', [CLI, ...a], { cwd: d, encoding: 'utf8' });
