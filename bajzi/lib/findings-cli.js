@@ -28,6 +28,7 @@
 //   critic-check <stem>            validates runtime/critic/<stem>.md (limits, slice ids, confidence); exit 2 lists errors
 //   critic-ready <stem>            exit 0 when the critic file is valid and fully triaged (or `skipped: <reason>`), else 5;
 //                                  a harm plan (tier 1 slice / harm: tag) also needs a matching Fable approve verdict, in any repo size
+//   plan-check <stem>              plan-v1 plan: exit 2 naming each missing field; no marker = legacy, exit 0
 //   harm <stem>                    `harm: <why>` when the plan is a harm plan (tier 1 slice, harm: tag), else `harm: none`
 //   plan-hash <stem>               sha256 of the plan file + its slice files (the verdict's plan-sha256)
 //   verdict-next <stem>            the Fable verdict round to run (n+1 after an approve whose plan changed, no cap); exit 2 "fix the plan first", exit 3 owner (two `changes` in a row, plan unchanged since the second);
@@ -162,6 +163,8 @@ function criticGate(m) {
   if (!m) return;
   const C = require('./critic');
   const size = C.projectSize(process.cwd());
+  // A non-harm plan-v1 plan skips the critic, so its field check runs here (critic S7), in every repo size.
+  if (!C.harmOf(process.cwd(), m[1]).harm) { const pc = C.planCheck(process.cwd(), m[1]); if (pc.missing.length) die(2, `plan ${m[1]} is incomplete:\n${pc.missing.map((x) => `plan-check: missing field: ${x}`).join('\n')}`); }
   if (size !== 'M' && size !== 'L' && !C.harmOf(process.cwd(), m[1]).harm) return;
   const r = C.criticReady(process.cwd(), m[1]);
   if (!r.ok) die(5, `critic not ready for ${m[1]}: ${r.why}${r.verdict ? '' : ` (run /bajzi:critic ${m[1]})`}`);
@@ -252,6 +255,15 @@ acceptance: ${s.acceptance}`);
     const r = require('./critic').criticReady(process.cwd(), stem);
     if (!r.ok) die(5, `critic not ready for ${stem}: ${r.why}${r.verdict ? '' : ` (run /bajzi:critic ${stem})`}`);
     console.log(`critic-ready: ${r.why}`);
+  },
+
+  'plan-check'(stem) {
+    checkId(stem, 'plan stem');
+    const r = require('./critic').planCheck(process.cwd(), stem);
+    if (!r.found) die(2, `plan-check: no runtime/plans/${stem}.md or docs/superpowers/plans/${stem}.md`);
+    if (r.legacy) return console.log('plan-check: legacy plan (no standard marker)');
+    if (r.missing.length) die(2, r.missing.map((x) => `plan-check: missing field: ${x}`).join('\n'));
+    console.log('plan-check: ok');
   },
 
   harm(stem) {

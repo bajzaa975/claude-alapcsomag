@@ -3,6 +3,7 @@
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
 ## Unreleased
+- Added: a one-page plan template (`bajzi/templates/plan.md`, marker `standard: plan-v1`) and `FC plan-check <stem>`: exit 2 names each missing field (goal, scope, acceptance, harm, tier, four-limits yes/no, slices, done, review, estimate); a plan without the marker is legacy and passes. `/bajzi:critic` step 0 runs it first, and `FC slice`/`FC sprint` refuse a non-harm plan-v1 plan with a missing field in every repo size.
 
 ## 1.56.0
 - Added: the Fable plan gate. A plan that can cause harm (a `tier: 1` slice, a `harm:` line with `live`, `deploy`, `data`, `money`, `secrets`, `delete`, `migration`, `auth` or `guards`, or a `standard: plan-v1` plan without a `harm:` line; judged per plan file) needs a Fable approve before build, in every repo size. `/bajzi:critic` adds a verdict step (`plan-critic` in verdict mode on Fable, `runtime/critic/<stem>.verdict-r<n>.md` with `plan-sha256` over the plan and its slices); `FC slice`/`FC sprint` (exit 5) and the critic-gate hook refuse a harm plan without a current approve and say why. Any edit to an approved plan or slice reopens the gate and goes back to a Fable round; only two consecutive `changes` on an unchanged plan go to the owner (`verdict: approve (owner <card id>)`). On the Fable limit a harm plan parks; opus never stands in. New `FC harm`, `FC plan-hash`, `FC verdict-next`. Non-harm plans behave as before.

@@ -8,7 +8,8 @@ description: Run the read-only plan critic on a final execution plan and triage 
 `FC` = `node "${CLAUDE_PLUGIN_ROOT}/lib/findings-cli.js"` (run from the repo root); dispatch steps: `${CLAUDE_PLUGIN_ROOT}/skills/lib/dispatch.md`.
 Plan = `runtime/plans/<stem>.md` or `docs/superpowers/plans/<stem>.md`; slices = `runtime/slices/<stem>-t<N>.md`.
 
-0. `FC harm "<stem>"` -> `harm: <why>` marks a harm plan (a `tier: 1` slice or a `harm:` tag); the Fable verdict gate below applies to it in every repo size.
+0. `FC plan-check "<stem>"` first: exit 2 -> print the missing fields, stop (a plan without `standard: plan-v1` prints
+   "legacy plan" and passes; the template is `${CLAUDE_PLUGIN_ROOT}/templates/plan.md`). Then `FC harm "<stem>"` -> `harm: <why>` marks a harm plan (a `tier: 1` slice or a `harm:` tag); the Fable verdict gate below applies to it in every repo size.
    `--verdict` runs only step 7 (it skips this step's "already triaged" stop and needs a triaged critic file). Otherwise:
    `FC critic-ready "<stem>"` exit 0 -> print "already triaged", stop. Harm plan whose refusal names `--verdict` (critic file already
    triaged, verdict missing, stale or changes) -> print it, point to `/bajzi:critic <stem> --verdict`, stop (never re-dispatch the critic).

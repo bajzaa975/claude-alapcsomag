@@ -110,6 +110,34 @@ function harmOfText(text) {
   return { harm: true, why: `unrecognised harm: value ${JSON.stringify(vals.join(' '))}` };
 }
 
+// plan-v1 fields: one line per field starting with its label (the template uses exactly these labels; `Acceptance` is a prefix match for `Acceptance (owner's words):`).
+const PLAN_FIELDS = [
+  ['Goal', /^Goal:[ \t]*\S/m], ['Scope', /^Scope:[ \t]*\S/m], ['Acceptance', /^Acceptance\b[^:\n]*:[ \t]*\S/m], ['harm', /^harm:[ \t]*\S/m],
+  ['Tier', /^Tier:[ \t]*\S/m], ['Four limits', /^Four limits:[ \t]*\S/m], ['## Slices', /^## Slices\b/m],
+  ['Done', /^Done:[ \t]*\S/m], ['Review', /^Review:[ \t]*\S/m], ['Estimate', /^Estimate:[ \t]*\S/m],
+];
+const FOUR_LIMITS = ['money', 'keys', 'deletion', 'outside party'];
+
+// Missing plan-v1 fields of one plan text; [] when complete, null when it has no `standard: plan-v1` marker (legacy).
+function planFieldsMissing(text) {
+  if (!/^standard:[ \t]*plan-v1[ \t]*\r?$/m.test(text)) return null;
+  const missing = PLAN_FIELDS.filter(([, re]) => !re.test(text)).map(([n]) => n);
+  const line = (text.match(/^Four limits:[ \t]*(.*)$/m) || [])[1];
+  if (line !== undefined && line.trim()) {
+    const lack = FOUR_LIMITS.filter((l) => !new RegExp(`\\b${l}[ \\t:=-]*(yes|no)\\b`, 'i').test(line));
+    if (lack.length) missing.push(`Four limits (${lack.join(', ')} yes/no)`);
+  }
+  return missing;
+}
+
+// {found, legacy, missing}: every plan file of the stem is checked on its own; a plan without the marker is legacy and passes.
+function planCheck(cwd, stem) {
+  const files = planFiles(cwd, stem);
+  const res = files.map((f) => planFieldsMissing(readText(f)));
+  const missing = [...new Set(res.filter(Boolean).flat())];
+  return { found: files.length > 0, legacy: res.every((r) => r === null), missing };
+}
+
 // sha256 over the plan file and every slice file of the plan, sorted by slice id, exact bytes.
 function planHash(cwd, stem) {
   const h = crypto.createHash('sha256');
@@ -198,4 +226,4 @@ function verdictNext(cwd, stem) {
   return same ? { refuse: true, code: 2, why: `fix the plan first: verdict r${v.round} is changes and the plan and slices are unchanged` } : { round: v.round + 1 };
 }
 
-module.exports = { MODELS, HARM_TAGS, projectSize, criticModel, parseCritic, criticCheck, criticReady, sliceIds, harmOf, pendingHarm, planHash, verdictOf, verdictNext };
+module.exports = { MODELS, HARM_TAGS, projectSize, criticModel, parseCritic, criticCheck, criticReady, sliceIds, harmOf, planCheck, PLAN_FIELDS, pendingHarm, planHash, verdictOf, verdictNext };
