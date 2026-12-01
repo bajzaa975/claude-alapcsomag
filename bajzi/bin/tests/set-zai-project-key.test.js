@@ -54,7 +54,7 @@ test('invalid names exit 2 before any prompt, write nothing, never echo the argu
 });
 
 test('bad keys exit 2 and write nothing: short, long, space, non-ASCII, empty', () => {
-  for (const k of ['a'.repeat(19), 'a'.repeat(257), 'abcdefghij klmnopqrstu', 'abcdefghijéklmnopqrstuv', '']) {
+  for (const k of ['a'.repeat(19), 'a'.repeat(257), 'abcdefghij klmnopqrstu', 'abcdefghij\u00e9klmnopqrstuv', '']) {
     const t = run(['p'], k + '\n');
     try {
       assert.strictEqual(t.r.status, 2, JSON.stringify(k));
