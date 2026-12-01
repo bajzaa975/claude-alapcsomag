@@ -192,3 +192,10 @@ test('run directly, kill-guard.js emits the deny envelope and stays silent on an
   assert.strictEqual(runScript(script, JSON.stringify(input('Bash', 'kill 123'))).stdout, '');
   assert.strictEqual(runScript(script, 'not json').stdout, '');
 });
+
+test('kill-guard keeps exporting head and nestedInner (now from lib/shell-scan)', () => {
+  const kg = require('../kill-guard');
+  const scan = require('../lib/shell-scan');
+  assert.deepStrictEqual(kg.head(['sudo', 'pkill', 'x']), scan.head(['sudo', 'pkill', 'x']));
+  assert.strictEqual(kg.nestedInner(kg.head(['bash', '-c', 'pkill', 'x'])), 'pkill x');
+});
