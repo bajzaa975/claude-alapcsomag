@@ -7,6 +7,13 @@ if (-not $Name -or $Name -cnotmatch '^[A-Za-z0-9_-][A-Za-z0-9._-]{0,39}\z' -or $
     [Console]::Error.WriteLine('set-zai-project-key: usage: set-zai-project-key.ps1 NAME  (name: letters, digits, . _ -, 1-40 characters, not starting with a dot, not key-shaped, not a reserved word)')
     exit 2
 }
+$dir = Join-Path $HOME '.claude\zai-keys'
+$dest = Join-Path $dir "$Name.key"
+# Windows PowerShell 5.1 has no safe overwriting move, so a stored key is never replaced: the owner deletes it first
+if (Test-Path -LiteralPath $dest) {
+    [Console]::Error.WriteLine("set-zai-project-key: a key for $Name is already stored; delete ~\.claude\zai-keys\$Name.key first, then run again")
+    exit 2
+}
 $bstr = [IntPtr]::Zero
 try {
     $secure = Read-Host -Prompt "Z.ai key for $Name (input hidden)" -AsSecureString
@@ -42,8 +49,6 @@ function Locked([string]$path) {
     return ($acl.AreAccessRulesProtected -and $rules.Count -eq 1 -and $rules[0].AccessControlType -eq 'Allow' -and
         $rules[0].IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $me.Value)
 }
-$dir = Join-Path $HOME '.claude\zai-keys'
-$dest = Join-Path $dir "$Name.key"
 try { New-Item -ItemType Directory -Force -Path $dir | Out-Null } catch { Fail 'create directory' }
 try { Lock $dir (New-Object Security.AccessControl.DirectorySecurity) } catch { Fail 'set directory ACL' }
 try { if (-not (Locked $dir)) { Fail 'verify directory ACL' } } catch { Fail 'verify directory ACL' }
@@ -53,9 +58,8 @@ try { Lock $script:tmp (New-Object Security.AccessControl.FileSecurity) } catch 
 try { if (-not (Locked $script:tmp)) { Fail 'verify temp file ACL' } } catch { Fail 'verify temp file ACL' }
 try { [IO.File]::WriteAllText($script:tmp, $key, (New-Object Text.ASCIIEncoding)) } catch { Fail 'write temp file' }
 $key = $null
-# Windows PowerShell 5.1 has no overwriting move: Replace swaps an existing key file in one step
-try { if (Test-Path -LiteralPath $dest) { [IO.File]::Replace($script:tmp, $dest, [NullString]::Value) } else { [IO.File]::Move($script:tmp, $dest) } } catch { Fail 'rename' }
-# Replace keeps the old file's ACL, so lock the destination down again before verifying
+try { [IO.File]::Move($script:tmp, $dest) } catch { Fail 'rename' }
+# re-lock the destination after the move, then verify
 try { Lock $dest (New-Object Security.AccessControl.FileSecurity) } catch { Fail 'set key file ACL' }
 try { if (-not (Locked $dest)) { Fail 'verify key file ACL' } } catch { Fail 'verify key file ACL' }
 [Console]::Out.WriteLine("stored key for $Name")

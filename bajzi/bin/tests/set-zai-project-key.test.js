@@ -117,8 +117,13 @@ test('ps1 pins: hidden input, name and key rules, ASCII write, ACL before rename
   const at = (s) => PS1.indexOf(s);
   const aclSet = at("Fail 'set temp file ACL'"), aclVerify = at("Fail 'verify temp file ACL'"), write = at("Fail 'write temp file'"), rename = at("Fail 'rename'");
   assert.ok(aclSet > 0 && aclSet < aclVerify && aclVerify < write && write < rename, 'ACL set and verified before write and rename');
-  assert.match(PS1, /\[IO\.File\]::Replace\(\$script:tmp, \$dest/); assert.ok(!/Move-Item/.test(PS1), 'no non-atomic Move-Item');
-  assert.ok(PS1.includes('[IO.File]::Replace($script:tmp, $dest, [NullString]::Value)') && !/Replace\([^)]*(\$null|'')/.test(PS1), 'Replace backup arg is [NullString]::Value');
+  assert.ok(!/Move-Item/.test(PS1), 'no non-atomic Move-Item');
+  assert.ok(!PS1.includes('[IO.File]::Replace'), 'no Replace: a failed Replace can lose the old key');
+  const exists = at('Test-Path -LiteralPath $dest'), prompt = at('Read-Host'), refuse = at('is already stored; delete ~\\.claude\\zai-keys\\$Name.key first, then run again');
+  assert.ok(exists > 0 && exists < refuse && refuse < prompt, 'existing key file refused with exit 2 before the prompt');
+  assert.match(PS1, /already stored[^\n]*\n\s*exit 2/);
+  const tmpLock = at("Fail 'verify temp file ACL'"), move = at('[IO.File]::Move($script:tmp, $dest)');
+  assert.ok(tmpLock < move && write < move && move < at('Lock $dest (New-Object'), 'temp -> lock -> verify -> write -> Move -> re-lock');
   const relock = at('Lock $dest (New-Object Security.AccessControl.FileSecurity)'), relockFail = at("Fail 'set key file ACL'"), verifyDest = at("Fail 'verify key file ACL'");
   assert.ok(rename > 0 && rename < relock && relock < relockFail && relockFail < verifyDest, 'dest lock-down re-applied after rename, before the verify');
   assert.ok(PS1.includes("-ceq 'shared'"));

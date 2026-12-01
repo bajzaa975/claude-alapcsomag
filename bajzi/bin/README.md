@@ -69,7 +69,7 @@ stores a per-project Z.ai key in `~/.claude/zai-keys/<name>.key`. Run it in your
 the key at the hidden prompt: it is never echoed, logged or passed as an argument. A name outside
 `[A-Za-z0-9._-]{1,40}` (not starting with `.`, not key-shaped, not `shared`) or a key that is not printable ASCII
 without spaces, 20-256 characters exits 2 with nothing written. The write is atomic (bash: dir 0700,
-file 0600; PowerShell: current user only, verified). Re-running replaces the key. Then `worker --status`
+file 0600; PowerShell: current user only, verified). Re-running replaces the key (bash); the PowerShell script refuses to overwrite: it exits 2 before prompting when the key file exists, so to change a stored key delete the file, then run it again. Then `worker --status`
 in that project folder shows `found (key: <name>)`; to undo, delete the key file and the shared key
 resumes. Tests: `tests/set-zai-project-key.test.js`.
 
