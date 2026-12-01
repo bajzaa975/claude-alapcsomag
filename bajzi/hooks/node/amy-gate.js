@@ -3,15 +3,17 @@
 // workspace bus server. Acts ONLY on a command naming findings-cli, `copy fixer` and `--amy`; anything else -> null (no stamp =
 // behaviour unchanged). Allows only a single `findings-cli.js copy fixer <slice>-r2.md --amy <32 hex>` call
 // whose message the server vouches for (`authority: "amy"` for THIS pane, read now), whose subject is exactly
-// `bajzi-authorize round3 <slice>`, whose id and slice are not in runtime/findings/amy-round3.log, and which hits no
-// owner-only exception. FAILS CLOSED: unlike the other pre-tool checks a throw here is a deny.
+// `bajzi-authorize round3 <slice> <repo-folder>` (the 3-word form only when the findings repo is the session's own),
+// whose id and slice are not in <repo>/runtime/findings/amy-round3.log, and which hits no owner-only exception.
+// The findings repo is the git toplevel of the findings folder: the session's own repo, or another repo the bus
+// confirms as a registered project (`amy-fetch.js root`). FAILS CLOSED: unlike the other pre-tool checks a throw here is a deny.
 // ponytail: the guarantee is only that a stamp cannot be minted or faked (server-computed authority, the
 // hook's env is the claude process's, single-use ids). The session can still bypass FC by hand-writing a
 // fixer file, or by an obfuscated command this regex misses (pre-existing ceiling, not closed here).
 // ponytail: accepted risk (owner decision): while the bus is down, anything answering on the bus address is
 // trusted, so the session could listen there itself; the reply is not signed. Same ceiling class as a
 // hand-written fixer file. Add response signing only if that ever bites.
-// ponytail: the deploy/money/mail/delete screen is a keyword heuristic; a classifier if it misfires.
+// ponytail: the owner-only screen (money / outside party / deletion, plus secret files) is a keyword heuristic; a classifier if it misfires.
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -19,7 +21,11 @@ const { spawnSync } = require('node:child_process');
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/; // findings-cli.js ID_RE
 const CMD_RE = /^\s*(?:node|"[^"]*node"|'[^']*node'|\S*node)\s+("[^"]*"|'[^']*'|\S+)\s+copy\s+fixer\s+("[^"]+"|'[^']+'|[^\s"']+)\s+--amy\s+([0-9a-f]{32})\s*$/;
 const CHAIN_RE = /[;&|<>`\n\r]|\$\(/;
-const OWNER_ONLY_RE = /\b(deploy|release|publish|payment|billing|invoice|send mail|e-?mail to|webhook|rm -rf|delete branch|drop table|force-push)\b/i;
+const LIMITS = [ // the owner-only limits (keys/tokens/passwords is the slice files: screen)
+  ['money', /\b(payment|billing|invoice|refund|charge card)\b/i],
+  ['an outside party', /\b(send mail|e-?mail to|webhook|sms to|post to (slack|teams))\b/i],
+  ['deletion', /\b(rm -rf|delete branch|drop table|drop database|truncate table|force-push|push --force|reset --hard|git clean -f\w*|delete (the )?(repo|data|artifact|database))\b/i],
+];
 const unquote = (s) => s.replace(/^(["'])(.*)\1$/, '$2');
 const FAIL = "round 3 stays the owner's call";
 const no = (why) => ({ kind: 'deny', rule: 'amy-gate', reason: `${FAIL} (${why})` });
@@ -41,31 +47,43 @@ function body(input) {
   const p = parseCommand(cmd);
   if (p.why) return no(p.why);
   const cwd = path.resolve(String(input.cwd || process.cwd()));
-  // anchored like critic-gate and FC's ledger: CLAUDE_PROJECT_DIR else cwd
-  const root = path.resolve(String(process.env.CLAUDE_PROJECT_DIR || '') || cwd);
+  // home repo: CLAUDE_PROJECT_DIR else cwd (as critic-gate and FC's ledger)
+  const home = fs.realpathSync(path.resolve(String(process.env.CLAUDE_PROJECT_DIR || '') || cwd));
 
-  // One anchor: FC keeps its ledger in the findings file's folder, so that folder must be the root's runtime/findings.
-  const fdir = path.join(root, 'runtime', 'findings');
+  // Findings repo R = git toplevel of the file's real folder, which must be exactly <R>/runtime/findings. FC keeps its
+  // ledger in the folder as typed, so that folder must resolve to the same one. realpath throws on a missing path -> deny.
   const abs = path.resolve(cwd, p.file);
-  // both the typed folder (where FC writes) and the file's real folder must be it; realpath throws on a missing path -> fail closed
-  const real = fs.realpathSync(fdir);
-  if (fs.realpathSync(path.dirname(abs)) !== real || path.dirname(fs.realpathSync(abs)) !== real) return no('the findings file must be in the project runtime/findings folder');
+  const real = fs.realpathSync(path.dirname(abs));
+  if (path.dirname(fs.realpathSync(abs)) !== real) return no('the findings file must be in the project runtime/findings folder');
+  const g = spawnSync('git', ['-C', real, 'rev-parse', '--show-toplevel'], { timeout: 4000, encoding: 'utf8' });
+  if (g.error || g.status !== 0 || !g.stdout.trim()) return no('the findings folder is not in a git repo');
+  const R = fs.realpathSync(g.stdout.trim());
+  const fdir = path.join(R, 'runtime', 'findings');
+  if (real !== fdir) return no('the findings file must be in the project runtime/findings folder');
   const ledger = path.join(fdir, 'amy-round3.log');
   const rows = fs.existsSync(ledger) ? fs.readFileSync(ledger, 'utf8').split(/\r?\n/).map((l) => l.split('\t')) : [];
   if (rows.some((r) => r[2] === p.id)) return no('this authorisation was already used');
   if (rows.some((r) => r[1] === p.slice)) return no('this slice already had its Amy round 3');
+
+  if (R !== home) { // a sibling repo: only if the bus confirms it is a registered project
+    const rr = spawnSync(process.execPath, [path.join(__dirname, 'amy-fetch.js'), 'root', R], { timeout: 4000, env: process.env, encoding: 'utf8' });
+    let reg = null;
+    if (!rr.error && rr.status === 0) { try { reg = JSON.parse(rr.stdout); } catch { /* denied below */ } }
+    if (!reg || reg.registered !== true) return no('the findings repo is not a registered project');
+  }
 
   const r = spawnSync(process.execPath, [path.join(__dirname, 'amy-fetch.js'), p.id], { timeout: 4000, env: process.env, encoding: 'utf8' });
   if (r.error || r.status !== 0) return no('the bus did not confirm the message');
   let msg;
   try { msg = JSON.parse(r.stdout); } catch { return no('the bus answer was unreadable'); }
   if (!msg || msg.authority !== 'amy') return no('the message carries no Amy authority');
-  if (msg.subject !== `bajzi-authorize round3 ${p.slice}`) return no('the message is not an authorisation for this slice');
+  const subj = `bajzi-authorize round3 ${p.slice}`;
+  if (msg.subject !== `${subj} ${path.basename(R)}` && !(R === home && msg.subject === subj)) return no('the message is not an authorisation for this slice');
 
   // Owner-only exceptions: a stamp is not enough.
   const rules = require('./lib/secret-rules');
   const extra = rules.loadExtraPatterns(require('./secret-guard').pluginRoot());
-  const sf = path.join(root, 'runtime', 'slices', `${p.slice}.md`);
+  const sf = path.join(R, 'runtime', 'slices', `${p.slice}.md`);
   if (fs.existsSync(sf)) {
     const fm = /^files:[ \t]*(.*)$/m.exec(fs.readFileSync(sf, 'utf8'));
     for (const f of fm ? fm[1].split(',').map((x) => x.trim()).filter(Boolean) : []) {
@@ -77,9 +95,9 @@ function body(input) {
   const doc = F.parse(text);
   if (doc.kind !== 'findings' || doc.round !== 2 || doc.slice !== p.slice) return no('the findings file is not the round-2 file of this slice');
   const open = doc.findings.filter((f) => f.status !== 'resolved');
-  if (open.some((f) => OWNER_ONLY_RE.test(Object.values(f).filter((v) => typeof v === 'string').join('\n')))) {
-    return { kind: 'deny', rule: 'amy-gate', reason: 'owner only: an open finding touches deploy, release, money, mail or deletion' };
-  }
+  const txt = open.map((f) => Object.values(f).filter((v) => typeof v === 'string').join('\n')).join('\n');
+  const hit = LIMITS.find(([, re]) => re.test(txt));
+  if (hit) return { kind: 'deny', rule: 'amy-gate', reason: `owner only: an open finding touches ${hit[0]}` };
   return null;
 }
 

@@ -114,6 +114,8 @@ re-dispatches once and records a missing-caveat caveat. A non-none caveat goes t
 | `test-gap`, any status | any | `test-gaps.md` (`FC gaps`); never owner, never debt |
 | round-1 test gap absent from round 2 | any | nothing (it was never in the fixer copy) |
 
+Decisions on `needs-owner.md` items go to Amy as a normal `ask_owner` question (Amy routes to Fable); `owner_only=true` only for the four limits (money; keys/tokens/passwords; deleting anything incl. destructive commands; sending to an outside party).
+
 `applyClosePolicy(round2, fixerReport, round1)` requires the round-1 file of the same slice and
 throws without it and returns `{resolved, owner, debt, testGaps}`. `debt.md` only ever receives what the fixer did not attempt (outside the slice).
 

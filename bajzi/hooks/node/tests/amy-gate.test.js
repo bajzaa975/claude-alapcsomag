@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
-const { execFile } = require('node:child_process');
+const { execFile, spawnSync } = require('node:child_process');
 const { NODE_DIR, tmpDir } = require('./helpers');
 
 const ID = 'a'.repeat(32);
@@ -14,8 +14,15 @@ const ID2 = 'b'.repeat(32);
 const TOKEN = 'tok-secret-123';
 let next = { status: 200, json: { id: ID, from: 'amy', to: 'p', subject: 'bajzi-authorize round3 s1', body: 'go', ts: 1, authority: 'amy' } };
 const seen = [];
+const registered = new Set(); // project roots the fake bus knows
+let rootNext = null; // override for the project-root endpoint: { status, raw, hang }
 const server = http.createServer((req, res) => {
   seen.push({ url: req.url, pane: req.headers['x-bus-pane'], token: req.headers['x-bus-token'], origin: req.headers.origin });
+  if (req.url.startsWith('/api/bus/agent/project-root')) {
+    if (rootNext && rootNext.hang) return;
+    res.writeHead(rootNext ? rootNext.status : 200, { 'content-type': 'application/json' });
+    return res.end(rootNext && rootNext.raw !== undefined ? rootNext.raw : JSON.stringify({ registered: registered.has(new URL(req.url, 'http://x').searchParams.get('path')) }));
+  }
   if (next.hang) return;
   res.writeHead(next.status, { 'content-type': 'application/json' });
   res.end(next.raw !== undefined ? next.raw : JSON.stringify(next.json || {}));
@@ -27,8 +34,9 @@ const RUNNER = `const g=require(${JSON.stringify(path.join(NODE_DIR, 'amy-gate.j
 process.stdout.write(JSON.stringify(g.check(JSON.parse(process.argv[1]))));`;
 const fcCmd = (file, id = ID) => `node "/p/lib/findings-cli.js" copy fixer ${file} --amy ${id}`;
 
-function repo({ files = 'src/a.js', finding = 'a plain defect', status = 'open' } = {}) {
+function repo({ files = 'src/a.js', finding = 'a plain defect', status = 'open', git = true } = {}) {
   const d = tmpDir('amy-gate-');
+  if (git) spawnSync('git', ['init', '-q', d]);
   fs.mkdirSync(path.join(d, 'runtime/findings'), { recursive: true });
   fs.mkdirSync(path.join(d, 'runtime/slices'), { recursive: true });
   fs.writeFileSync(path.join(d, 'runtime/slices/s1.md'), `# Slice · s1\ntier: 1\nfiles: ${files}\nacceptance: x\ntest: none\n`);
@@ -212,10 +220,92 @@ test('missing slice file skips the files: part', async () => {
   assert.strictEqual((await gate(fcCmd('runtime/findings/s1-r2.md'), { cwd: d })).res, null);
 });
 
-test('"deploy" in an open finding -> owner only; in a resolved one -> allowed', async () => {
+test('owner-only limits: deploy no longer blocks; money / outside party / deletion do, naming the limit', async () => {
   stamp();
-  denied(await gate(fcCmd('runtime/findings/s1-r2.md'), { cwd: repo({ finding: 'the script will Deploy to prod' }) }), /^owner only:/);
-  assert.strictEqual((await gate(fcCmd('runtime/findings/s1-r2.md'), { cwd: repo({ finding: 'deploy to prod', status: 'resolved' }) })).res, null);
+  const run = (finding, status) => gate(fcCmd('runtime/findings/s1-r2.md'), { cwd: repo({ finding, status }) });
+  assert.strictEqual((await run('deploy.sh will Deploy and release to prod')).res, null);
+  assert.strictEqual((await run('rm -rf the cache', 'resolved')).res, null);
+  denied(await run('it runs RM -RF on x'), /^owner only: .*deletion/);
+  denied(await run('then force-push main'), /^owner only: .*deletion/);
+  denied(await run('git clean -fd the tree'), /^owner only: .*deletion/);
+  denied(await run('the invoice total is wrong'), /^owner only: .*money/);
+  denied(await run('calls a webhook'), /^owner only: .*outside party/);
+});
+
+// ---- sibling repo anchor, subject binds the repo, fail-closed list ----
+const HOME_RUN = (d) => ({ cwd: d, env: { CLAUDE_PROJECT_DIR: d } });
+const sub4 = (d) => `bajzi-authorize round3 s1 ${path.basename(d)}`;
+const sibling = () => { const h = repo(); const s = repo(); registered.add(fs.realpathSync(s)); return { h, s }; };
+const sib = (h, s, file = 'runtime/findings/s1-r2.md') => gate(fcCmd(path.join(s, file)), { cwd: h, env: { CLAUDE_PROJECT_DIR: h } });
+
+test('sibling repo registered + 4-word subject -> allow; asks the bus about the repo path', async () => {
+  const { h, s } = sibling(); stamp({ subject: sub4(s) }); seen.length = 0;
+  assert.strictEqual((await sib(h, s)).res, null);
+  assert.ok(seen.some((x) => x.url === `/api/bus/agent/project-root?path=${encodeURIComponent(fs.realpathSync(s))}` && x.token === TOKEN));
+});
+
+test('sibling repo + 3-word subject -> deny', async () => {
+  const { h, s } = sibling(); stamp();
+  denied(await sib(h, s), /owner's call/);
+});
+
+test('sibling repo not registered -> deny', async () => {
+  const h = repo(); const s = repo(); stamp({ subject: sub4(s) });
+  denied(await sib(h, s), /not a registered project/);
+});
+
+for (const [name, over] of [['404', { status: 404, raw: '{}' }], ['500', { status: 500, raw: '{}' }], ['bad JSON', { status: 200, raw: 'nope{' }], ['registered not true', { status: 200, raw: '{"registered":"true"}' }], ['timeout', { hang: true }]]) {
+  test(`sibling repo, project-root ${name} -> deny`, async () => {
+    const { h, s } = sibling(); stamp({ subject: sub4(s) }); rootNext = over;
+    try { denied(await sib(h, s), /not a registered project/); } finally { rootNext = null; }
+  });
+}
+
+test('home repo: 3-word and 4-word allow; 4-word with the wrong folder name -> deny; no root call', async () => {
+  const d = repo(); seen.length = 0;
+  const run = () => gate(fcCmd('runtime/findings/s1-r2.md'), HOME_RUN(d));
+  stamp(); assert.strictEqual((await run()).res, null);
+  stamp({ subject: sub4(d) }); assert.strictEqual((await run()).res, null);
+  stamp({ subject: 'bajzi-authorize round3 s1 other-repo' }); denied(await run(), /owner's call/);
+  assert.ok(!seen.some((x) => x.url.includes('project-root')));
+});
+
+test('replay: a sibling-subject id used at home -> denied by subject; same id twice in one repo -> denied', async () => {
+  const { h, s } = sibling(); stamp({ subject: sub4(s) });
+  denied(await gate(fcCmd('runtime/findings/s1-r2.md'), HOME_RUN(h)), /owner's call/);
+  fs.writeFileSync(path.join(s, 'runtime/findings/amy-round3.log'), `2026-01-01T00:00:00Z\ts1\t${ID}\n`);
+  denied(await sib(h, s), /already used/);
+});
+
+test('typed folder != real folder (symlinked folder) -> deny', async () => {
+  const d = repo(); stamp();
+  fs.renameSync(path.join(d, 'runtime/findings'), path.join(d, 'runtime/real'));
+  fs.symlinkSync(path.join(d, 'runtime/real'), path.join(d, 'runtime/findings'));
+  denied(await gate(fcCmd('runtime/findings/s1-r2.md'), HOME_RUN(d)), /runtime\/findings folder/);
+});
+
+test('findings folder not <toplevel>/runtime/findings -> deny', async () => {
+  const d = repo(); stamp();
+  fs.mkdirSync(path.join(d, 'x/runtime/findings'), { recursive: true });
+  fs.copyFileSync(path.join(d, 'runtime/findings/s1-r2.md'), path.join(d, 'x/runtime/findings/s1-r2.md'));
+  denied(await gate(fcCmd('x/runtime/findings/s1-r2.md'), HOME_RUN(d)), /runtime\/findings folder/);
+});
+
+test('not a git repo / git missing -> deny', async () => {
+  stamp();
+  const d = repo({ git: false });
+  denied(await gate(fcCmd('runtime/findings/s1-r2.md'), HOME_RUN(d)), /not in a git repo/);
+  const g = repo();
+  denied(await gate(fcCmd('runtime/findings/s1-r2.md'), { cwd: g, env: { CLAUDE_PROJECT_DIR: g, PATH: '/nonexistent' } }), /not in a git repo/);
+});
+
+test('amy-fetch root: relative or empty path -> exit 1, token never printed', () => {
+  const env = { ...process.env, ORCH_BUS_URL: 'http://127.0.0.1:1', ORCH_BUS_PANE: 'p', ORCH_BUS_TOKEN: TOKEN };
+  for (const a of [['root', 'rel/path'], ['root', ''], ['root']]) {
+    const r = spawnSync(process.execPath, [path.join(NODE_DIR, 'amy-fetch.js'), ...a], { env, encoding: 'utf8' });
+    assert.strictEqual(r.status, 1);
+    assert.ok(!r.stdout.includes(TOKEN) && !r.stderr.includes(TOKEN));
+  }
 });
 
 test('a throw inside the check -> deny (fail closed)', async () => {
