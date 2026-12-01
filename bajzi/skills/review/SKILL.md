@@ -36,7 +36,9 @@ the skill has no other round.
    `FC ledger "<stem>"` (stem = the slice id without `-t<N>`) and print its line. The repo's full gate (the command its README
    or CLAUDE.md names) runs ONCE per sprint, here, with `run_in_background`, while you write the closing bookkeeping (decision-log
    entry, handoff). Slice `test:` commands and the pre-commit gate are the per-slice and fix-round checks, not the full gate. The gate is
-   never skipped: CLEAN needs its exit 0; red -> fix through the debugging row and re-run the gate, no third review round. A night-run
+   never skipped: CLEAN needs its exit 0; red -> fix through the debugging row and re-run the gate, no third review round.
+   Save the gate's output to a file (`tee`). For a plan sprint only (a lone slice without a plan file never STOPs), only after the full gate has exited and passed, run `FC evidence "<stem>" --gate <gate-output-file>`
+   and name the pack (`runtime/evidence/<stem>.md`, the PR body section) in the closing report. Exit 3 = STOP: the branch changed files outside the slices' `files:` (listed in the pack); exit 2 = `cross-review: MISSING` (joint repo, harm plan: a second review into `runtime/findings/<stem>-cross.md` is needed) or `CI: unknown`, not ready; print both and stop. A night-run
    story session skips this step: the brief's merge gate is the sprint's one gate, never both. When the gate finishes print the closing
    report (from `runtime/DAY-RUN.log` timestamps, commit times and dispatch durations; prefix `~` on an estimate): six lines
    `code: <n> min`, `bookkeeping: <n> min`, `review: <n> min`, `fix: <n> min`, `tests: <n> min`, `gate: <n> min`, then one line

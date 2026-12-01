@@ -1,0 +1,163 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const E = require('../evidence');
+
+const CLI = path.join(__dirname, '..', 'findings-cli.js');
+const sh = (d, ...a) => { const r = spawnSync('git', a, { cwd: d, encoding: 'utf8' }); assert.strictEqual(r.status, 0, r.stderr); return r.stdout; };
+const w = (d, f, t) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), t); };
+const commit = (d, msg, files) => { for (const [f, t] of Object.entries(files)) w(d, f, t); sh(d, 'add', '-A'); sh(d, 'commit', '-qm', msg); };
+
+// Fixture repo on branch feat with base main, one slice p-t1 (files: a.js), plan harm tags in `harm`.
+function repo({ harm = 'none', profile, base } = {}) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bajzi-ev-'));
+  sh(d, 'init', '-q', '-b', 'main');
+  sh(d, 'config', 'user.email', 't@t'); sh(d, 'config', 'user.name', 't');
+  commit(d, 'base', { 'README.md': 'x\n', '.gitignore': 'runtime/\n.claude/\n' });
+  sh(d, 'checkout', '-q', '-b', 'feat');
+  w(d, 'runtime/slices/p-t1.md', 'tier: 2\nfiles: a.js, lib/\ntest: node --test a.test.js\nacceptance: it works | really\n');
+  w(d, 'runtime/plans/p.md', `# Plan · p\nstandard: plan-v1\nharm: ${harm}\n${base ? `Base: ${base}\n` : ''}`);
+  if (profile) w(d, '.claude/project-profile.json', JSON.stringify(profile));
+  return d;
+}
+// gh stub on PATH: prints `out`, exits `code`; `missing` = no gh at all.
+function env(d, { out = '', err = '', code = 0, missing = false } = {}) {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'bajzi-gh-'));
+  if (!missing) {
+    w(bin, 'out.txt', out); w(bin, 'err.txt', err);
+    w(bin, 'gh', `#!/bin/sh\nif [ "$1 $2" != "pr checks" ]; then echo "write refused" >&2; exit 9; fi\ncat "${bin}/out.txt"; cat "${bin}/err.txt" >&2; exit ${code}\n`);
+    fs.chmodSync(path.join(bin, 'gh'), 0o755);
+  }
+  return { ...process.env, PATH: missing ? path.dirname(process.execPath) + path.delimiter + '/usr/bin:/bin:' + bin : `${bin}${path.delimiter}${process.env.PATH}` };
+}
+const NONE = { err: 'no pull requests found for branch "feat"', code: 1 };
+const ev = (d, e, ...a) => spawnSync('node', [CLI, 'evidence', 'p', ...a], { cwd: d, encoding: 'utf8', env: e });
+const pack = (d) => fs.readFileSync(path.join(d, 'runtime', 'evidence', 'p.md'), 'utf8');
+const win = process.platform === 'win32';
+
+test('pack render: tip, CI none, gate counts and mtime, findings verdict, acceptance table', { skip: win }, () => {
+  const d = repo();
+  commit(d, 'impl', { 'a.js': '1\n' });
+  w(d, 'gate.log', '# tests 5\n# pass 4\n# fail 0\n# pass 3\n');
+  w(d, 'runtime/findings/p-r1.md', '# Findings · p · round 1\nrange: a..b\nreviewer: opus\nverdict: CLEAN\nfiles_reviewed: 1\n');
+  const r = ev(d, env(d, NONE), '--gate', 'gate.log');
+  assert.strictEqual(r.status, 0, r.stderr);
+  const t = pack(d);
+  assert.match(t, new RegExp(`^tip: ${sh(d, 'rev-parse', 'HEAD').trim()}$`, 'm'));
+  assert.match(t, /^CI: none$/m);
+  assert.match(t, /^gate: pass 7 · fail 0$/m);
+  assert.match(t, /^gate-log: gate\.log \(modified \d{4}-/m);
+  assert.match(t, /^findings: runtime\/findings\/p-r1\.md · CLEAN$/m);
+  assert.match(t, /\| p-t1 \| it works \\\| really \| node --test a\.test\.js \| pass \|/);
+  assert.match(t, /^diff: within/m);
+});
+
+test('no gate: gate not run, result unknown', { skip: win }, () => {
+  const d = repo(); commit(d, 'impl', { 'a.js': '1\n' });
+  assert.strictEqual(ev(d, env(d, NONE)).status, 0);
+  assert.match(pack(d), /^gate: not run$/m);
+  assert.match(pack(d), /\| unknown \|/);
+});
+
+test('a failing gate log marks the table fail', { skip: win }, () => {
+  const d = repo(); commit(d, 'impl', { 'a.js': '1\n' }); w(d, 'g.log', '# pass 3\n# fail 1\n');
+  ev(d, env(d, NONE), '--gate', 'g.log');
+  assert.match(pack(d), /\| fail \|/);
+});
+
+test('CI: failing, pending, no checks, unknown (auth error, gh missing)', { skip: win }, () => {
+  const d = repo(); commit(d, 'impl', { 'a.js': '1\n' });
+  const ci = (e) => { const r = ev(d, e); return [r.status, pack(d).match(/^CI: .*$/m)[0]]; };
+  assert.deepStrictEqual(ci(env(d, { out: 'build\tfail\t1m\turl\n', code: 1 })), [0, 'CI: failing']);
+  assert.deepStrictEqual(ci(env(d, { out: 'build\tpending\t0\turl\n', code: 8 })), [0, 'CI: pending']);
+  assert.deepStrictEqual(ci(env(d, { out: 'build\tpass\t1m\turl\n' })), [0, 'CI: passing']);
+  assert.deepStrictEqual(ci(env(d, { err: "no checks reported on the 'feat' branch", code: 1 })), [0, 'CI: none']);
+  assert.deepStrictEqual(ci(env(d, { err: 'HTTP 401: bad credentials', code: 1 })), [2, 'CI: unknown (not ready)']);
+  assert.deepStrictEqual(ci(env(d, { missing: true })), [2, 'CI: unknown (not ready)']);
+});
+
+test('diff: files outside the slices exit 3 and are listed; globs and dirs inside', { skip: win }, () => {
+  const d = repo();
+  commit(d, 'impl', { 'a.js': '1\n', 'lib/x/y.js': '1\n', 'stray.txt': '1\n' });
+  const r = ev(d, env(d, NONE));
+  assert.strictEqual(r.status, 3);
+  assert.match(pack(d), /^- stray\.txt$/m);
+  assert.doesNotMatch(pack(d), /^- (a\.js|lib\/x\/y\.js)$/m);
+});
+
+test('diff base: Base: line, default main, unknown base exit 2', { skip: win }, () => {
+  const d = repo({ base: 'nope' });
+  assert.strictEqual(ev(d, env(d, NONE)).status, 2);
+  const d2 = repo({ base: 'main' }); commit(d2, 'impl', { 'a.js': '1\n' });
+  assert.strictEqual(ev(d2, env(d2, NONE)).status, 0);
+});
+
+test('release-commit exemption', { skip: win }, () => {
+  const d = repo();
+  commit(d, 'impl', { 'a.js': '1\n' });
+  commit(d, 'release', { 'README.md': 'y\n', 'CHANGELOG.md': 'c\n', 'bajzi/.claude-plugin/plugin.json': '{}\n' });
+  assert.strictEqual(ev(d, env(d, NONE)).status, 0);
+  // a commit mixing an outside file with a release file: the release file counts
+  commit(d, 'mixed', { 'stray.txt': '1\n', 'CHANGELOG.md': 'd\n' });
+  const r = ev(d, env(d, NONE));
+  assert.strictEqual(r.status, 3);
+  assert.match(pack(d), /^- CHANGELOG\.md$/m);
+});
+
+test('merge from the base is covered; from another branch or an evil merge still counts', { skip: win }, () => {
+  const d = repo(); commit(d, 'impl', { 'a.js': '1\n' });
+  sh(d, 'checkout', '-q', 'main'); commit(d, 'base moves', { 'other.txt': '1\n' });
+  sh(d, 'checkout', '-q', 'feat'); sh(d, 'merge', '-q', '--no-ff', '-m', 'merge base', 'main');
+  assert.strictEqual(ev(d, env(d, NONE)).status, 0);
+  // another branch
+  sh(d, 'checkout', '-q', '-b', 'side', 'main~1'); commit(d, 'side', { 'side.txt': '1\n' });
+  sh(d, 'checkout', '-q', 'feat'); sh(d, 'merge', '-q', '--no-ff', '-m', 'merge side', 'side');
+  assert.strictEqual(ev(d, env(d, NONE)).status, 3);
+  assert.match(pack(d), /^- side\.txt$/m);
+  // evil merge: edits an outside file itself
+  const d2 = repo(); commit(d2, 'impl', { 'a.js': '1\n' });
+  sh(d2, 'checkout', '-q', '-b', 'side', 'main'); commit(d2, 'side', { 'a2.js': '1\n' });
+  sh(d2, 'checkout', '-q', 'feat'); sh(d2, 'merge', '-q', '--no-ff', '--no-commit', 'side');
+  w(d2, 'a2.js', '2\n'); w(d2, 'evil.txt', 'e\n'); sh(d2, 'add', '-A'); sh(d2, 'commit', '-qm', 'evil merge');
+  assert.strictEqual(ev(d2, env(d2, NONE)).status, 3);
+  assert.match(pack(d2), /^- evil\.txt$/m);
+});
+
+test('cross-review: joint via profile or task file, with tags; solo and untagged joint need none', { skip: win }, () => {
+  for (const harm of ['money', 'migration', 'auth', 'delete', 'deletion', 'bogus', '']) {
+    const d = repo({ harm, profile: { joint: true } }); commit(d, 'impl', { 'a.js': '1\n' });
+    assert.strictEqual(E.needsCrossReview(d, 'p'), true, harm);
+    const r = ev(d, env(d, NONE));
+    assert.strictEqual(r.status, 2, harm); assert.match(pack(d), /^cross-review: MISSING$/m);
+    w(d, 'runtime/findings/p-cross.md', '# x\n');
+    assert.strictEqual(ev(d, env(d, NONE)).status, 0); assert.match(pack(d), /^cross-review: runtime\/findings\/p-cross\.md$/m);
+  }
+  const t = repo({ harm: 'money' }); commit(t, 'impl', { 'a.js': '1\n' });
+  assert.strictEqual(E.isJoint(t), false); assert.strictEqual(E.needsCrossReview(t, 'p'), false);
+  w(t, '.git/bajzi-task-files.json', '{}');
+  assert.strictEqual(E.isJoint(t), true); assert.strictEqual(E.needsCrossReview(t, 'p'), true);
+  assert.strictEqual(ev(t, env(t, NONE)).status, 2);
+  const u = repo({ harm: 'live', profile: { joint: true } });
+  assert.strictEqual(E.needsCrossReview(u, 'p'), false);
+  const n = repo({ harm: 'none', profile: { joint: true } });
+  assert.strictEqual(E.needsCrossReview(n, 'p'), false);
+  const s = repo({ harm: 'money', profile: { joint: false } });
+  assert.strictEqual(E.needsCrossReview(s, 'p'), false);
+  const legacy = repo({ profile: { joint: true } }); w(legacy, 'runtime/plans/p.md', '# Plan\n');
+  assert.strictEqual(E.needsCrossReview(legacy, 'p'), false);
+});
+
+test('bad usage exits 2', () => {
+  const d = repo();
+  assert.strictEqual(spawnSync('node', [CLI, 'evidence'], { cwd: d }).status, 2);
+  assert.strictEqual(spawnSync('node', [CLI, 'evidence', 'zz'], { cwd: d }).status, 2);
+});
+
+test('review skill step 7 runs FC evidence after the gate, with --gate', () => {
+  const s = fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'review', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(s, /only after the full gate has exited and passed, run `FC evidence "<stem>" --gate <gate-output-file>`/);
+});

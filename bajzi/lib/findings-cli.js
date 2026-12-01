@@ -11,6 +11,8 @@
 //
 //   slice <id>                     runtime/slices/<id>.md -> the agent to dispatch; `test: none`
 //                                  prints `test: skip` (the skills run no test); id `debt` is reserved
+//   evidence <stem> [--gate <log>] writes runtime/evidence/<stem>.md (PR-body pack: CI, gate counts, findings verdict, acceptance table, diff check);
+//                                  exit 3 on files outside the slices' `files:`, exit 2 on a missing cross-review, CI unknown or bad input
 //   effort <id> fix                the fixer's effort: `high` for Tier 1, unknown or missing slices, else `medium`
 //   report-check <report-file>     prints the fixer report's `CAVEAT:` lines (`caveats: none` | `caveats: <n>`); exit 2 when it has none
 //   decisions <findings-file>      lists the open `needs_decision:` findings (`<id> · <location> · <choice>`), or `decisions: none`
@@ -186,6 +188,14 @@ acceptance: ${s.acceptance}`);
     if (args[0] && args[0] !== 'report' && args[0] !== 'escaped') checkId(args[0], 'sprint stem');
     if (args[0] === 'escaped' && args[1]) checkId(args[1], 'sprint stem');
     try { process.stdout.write(await require('./ledger').run(process.cwd(), args)); } catch (e) { die(2, e.message); }
+  },
+
+  evidence(...args) {
+    let r;
+    try { r = require('./evidence').run(process.cwd(), args); } catch (e) { die(2, e.message); }
+    process.stdout.write(r.out);
+    if (r.code === 3) die(3, 'STOP: files outside the slices\' files: (listed in the pack)');
+    if (r.code) die(r.code, 'evidence: not ready (see the pack)');
   },
 
   effort(id, round) {
