@@ -19,7 +19,13 @@ const DENY = [
   'cat x | bash <<EOF\nls\nfind / -name x\nEOF', "cat <<'EOF' | bash\nfind / -name x\nEOF",
   // F10/F11: a shell with redirects or option values still reads its script from stdin
   "bash >log <<'EOF'\nfind / -name x\nEOF", "bash -o pipefail <<'EOF'\nfind / -name x\nEOF", "bash -s arg <<'EOF'\nfind / -name x\nEOF",
-  "bash 2>&1 <<'EOF'\nfind / -name x\nEOF",
+  "bash 2>&1 <<'EOF'\nfind / -name x\nEOF", 'bash 2 <<EOF\nfind / -name x\nEOF',
+  // F10: grouped flag ending in o; F12: heredoc inside a (double-quoted) substitution; owner: every heredoc body
+  "bash -euo pipefail <<'EOF'\nfind / -name x\nEOF", "bash -eo pipefail <<'EOF'\nfind / -name x\nEOF",
+  'out="$(bash <<\'EOF\'\nfind / -name x\nEOF\n)"', 'echo "$(bash <<EOF\nfind / -name x\nEOF\n)"', 'echo "`bash <<EOF\nfind / -name x\nEOF\n`"',
+  "cat <<'EOF'\nfind / -name x\nEOF", "cat <<'EOF'\n$(find / -name x)\nEOF", 'cat <<EOF\nfind / -name x\nEOF',
+  'bash script.sh <<EOF\nfind / -name x\nEOF', "cat > x.sh <<'EOF'\nfind / -name x\nEOF",
+  "bash x.sh && git commit -m \"$(cat <<'EOF'\nnote: `find /` hangs\nEOF\n)\"",
   // cd to a disk root, then a relative or missing start
   'cd / && find . -name x', 'cd /c; find -name x', 'cd C:\\ && find ./x -name y', 'pushd /mnt/c && find . -name x',
   'cd / && bash -c "find . -name x"',
@@ -28,10 +34,7 @@ const ALLOW = [
   'find . -name x', 'find /c/Users/x -name x', 'find ~/x -name x', 'find /mnt/c/Users -name x',
   'rtk find "*.py" .', 'find "str" file.txt', 'find . -path / -name x', 'find -name /',
   'echo "find / -name x"', 'grep "find /" file', 'git commit -m "find / is bad"', 'ls /',
-  "cat <<'EOF'\nfind / -name x\nEOF", "cat <<'EOF'\n$(find / -name x)\nEOF", 'cat <<EOF\nfind / -name x\nEOF',
-  "echo '$(find / -name x)'", 'bash <<EOF\nls .\nEOF',
-  // F2: the heredoc is read by cat or by a script's stdin, not run as a script
-  "bash x.sh && git commit -m \"$(cat <<'EOF'\nnote: `find /` hangs\nEOF\n)\"", 'bash script.sh <<EOF\nfind / -name x\nEOF',
+  "echo '$(find / -name x)'", 'bash <<EOF\nls .\nEOF', "cat <<'EOF'\nfind . -name x\nEOF",
   // F3: a cd elsewhere resets the disk root
   'cd /tmp && find . -name x', 'cd / && cd /tmp && find . -name x', 'cd / && find /tmp -name x', 'cd / && find usr -name x',
 ];
