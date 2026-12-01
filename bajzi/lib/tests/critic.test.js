@@ -293,3 +293,92 @@ test('FC plan-hash / verdict-next / critic-ready / slice in an S repo with a har
   verdict(d, 2, { verdict: 'changes' });
   assert.strictEqual(run('verdict-next', 'h').status, 3);
 });
+
+// ---------- plan-v1 template + FC plan-check ----------
+const FULL = ['# p', 'standard: plan-v1', 'harm: none', 'Goal: g', 'Scope: s', "Acceptance (owner's words): \"a\"", 'Four limits: money no · keys no · deletion no · outside party no',
+  'Tier: 2', 'Done: d', 'Review: r', 'Estimate: e', '', '## Slices', '1. h-t1'].join('\n') + '\n';
+const lacking = (label) => FULL.split('\n').filter((l) => !l.startsWith(label)).join('\n');
+const runIn = (d, ...a) => spawnSync('node', [CLI, ...a], { cwd: d, encoding: 'utf8' });
+
+test('plan-check: complete plan exit 0', () => {
+  const r = runIn(harmRepo({ size: 'S' }, FULL), 'plan-check', 'h');
+  assert.strictEqual(r.status, 0);
+  assert.match(r.stdout, /plan-check: ok/);
+});
+
+test('plan-check: a filled value containing <...> text is filled; a lone placeholder value is still missing', () => {
+  const filled = FULL.replace('Goal: g', 'Goal: a <-> b sync').replace('"a"', '"FC plan-check <stem> exits 0"');
+  const r = runIn(harmRepo({ size: 'S' }, filled), 'plan-check', 'h');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /missing field/);
+  for (const [from, to, label] of [['Goal: g', 'Goal: <one sentence>', 'Goal'], ['"a"', '"<the owner\'s own wording>"', 'Acceptance']]) {
+    const m = runIn(harmRepo({ size: 'S' }, FULL.replace(from, to)), 'plan-check', 'h');
+    assert.strictEqual(m.status, 2, label);
+    assert.ok(m.stderr.includes(`missing field: ${label}`), m.stderr);
+  }
+});
+
+test('plan-check: each missing field is named, exit 2', () => {
+  for (const label of ['Goal', 'Scope', 'Acceptance', 'harm', 'Tier', 'Four limits', '## Slices', 'Done', 'Review', 'Estimate']) {
+    const r = runIn(harmRepo({ size: 'S' }, lacking(label)), 'plan-check', 'h');
+    assert.strictEqual(r.status, 2, label);
+    assert.ok(r.stderr.includes(`missing field: ${label}`), `${label}: ${r.stderr}`);
+  }
+  const two = runIn(harmRepo({ size: 'S' }, lacking('Goal').replace('Done: d\n', '')), 'plan-check', 'h');
+  assert.match(two.stderr, /field: Goal/);
+  assert.match(two.stderr, /field: Done/);
+});
+
+test('plan-check: four limits line must name all four with yes/no', () => {
+  const r = runIn(harmRepo({ size: 'S' }, FULL.replace(' · keys no · deletion no', ' · deletion <yes/no>')), 'plan-check', 'h');
+  assert.strictEqual(r.status, 2);
+  assert.match(r.stderr, /Four limits \(keys, deletion yes\/no\)/);
+  assert.doesNotMatch(r.stderr, /money|outside/);
+});
+
+test('plan-check: a plan without the marker is legacy (exit 0); a missing plan exits 2', () => {
+  const r = runIn(harmRepo({ size: 'S' }, '# p\nharm: none\n'), 'plan-check', 'h');
+  assert.strictEqual(r.status, 0);
+  assert.match(r.stdout, /plan-check: legacy plan \(no standard marker\)/);
+  assert.strictEqual(runIn(repo({ size: 'S' }), 'plan-check', 'zz').status, 2);
+});
+
+test('plan-check reads docs/superpowers/plans/<stem>.md too', () => {
+  const d = repo({ size: 'S' });
+  wr(d, 'docs/superpowers/plans/h.md', lacking('Done'));
+  const r = runIn(d, 'plan-check', 'h');
+  assert.strictEqual(r.status, 2);
+  assert.match(r.stderr, /field: Done/);
+});
+
+test('the template carries the marker and every label; filled in, it passes plan-check', () => {
+  const t = fs.readFileSync(path.join(__dirname, '..', '..', 'templates', 'plan.md'), 'utf8');
+  assert.match(t, /^standard: plan-v1$/m);
+  const d = repo({ size: 'S' });
+  wr(d, 'runtime/plans/h.md', t);
+  assert.ok(C.planCheck(d, 'h').missing.includes('Goal')); // placeholders are not answers
+  assert.strictEqual(C.harmOf(d, 'h').harm, true); // the unfilled harm: line fails closed
+  // only harm and the four limits filled: every other field is still named
+  const part = t.replace(/^harm:.*$/m, 'harm: none').replace(/<yes\/no>/g, 'no');
+  wr(d, 'runtime/plans/h.md', part);
+  const r = runIn(d, 'plan-check', 'h');
+  assert.strictEqual(r.status, 2);
+  for (const f of ['Goal', 'Scope', 'Acceptance', 'Tier', 'Done', 'Review', 'Estimate']) assert.ok(r.stderr.includes(`missing field: ${f}`), f);
+  assert.doesNotMatch(r.stderr, /missing field: (harm|Four limits|## Slices)/);
+  // all of them filled
+  const full = part.replace(/^(Goal|Scope|Acceptance[^:\n]*|Tier|Done|Review|Estimate):.*$/gm, '$1: x');
+  wr(d, 'runtime/plans/h.md', full);
+  assert.deepStrictEqual(C.planCheck(d, 'h').missing, []);
+});
+
+test('FC slice refuses a harm: none plan-v1 plan with a missing field (S, XS, no profile), exit 2 naming it', () => {
+  for (const profile of [{ size: 'S' }, { size: 'XS' }, undefined]) {
+    const d = harmRepo(profile, lacking('Done'));
+    wr(d, 'runtime/slices/h-t1.md', '# Slice · h-t1\ntier: 2\nfiles: a.js\nacceptance: x\ntest: none\n');
+    const r = runIn(d, 'slice', 'h-t1');
+    assert.strictEqual(r.status, 2, JSON.stringify(profile));
+    assert.match(r.stderr, /missing field: Done/);
+    wr(d, 'runtime/plans/h.md', FULL);
+    assert.strictEqual(runIn(d, 'slice', 'h-t1').status, 0);
+  }
+});
