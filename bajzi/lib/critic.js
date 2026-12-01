@@ -116,14 +116,15 @@ const PLAN_FIELDS = [
   ['Tier', /^Tier:[ \t]*\S.*/m], ['Four limits', /^Four limits:[ \t]*\S.*/m], ['## Slices', /^## Slices\b/m],
   ['Done', /^Done:[ \t]*\S.*/m], ['Review', /^Review:[ \t]*\S.*/m], ['Estimate', /^Estimate:[ \t]*\S.*/m],
 ];
-const PLACEHOLDER = /<[^\s<>][^<>\n]*>/;
+// Unfilled = the whole value (surrounding quotes dropped) is one `<...>` placeholder; `<stem>` or `a <-> b` inside real text is filled.
+const PLACEHOLDER = /^["']?<[^\s<>][^<>\n]*>["']?\.?$/;
 const FOUR_LIMITS = ['money', 'keys', 'deletion', 'outside party'];
 
 // Missing plan-v1 fields of one plan text; [] when complete, null when it has no `standard: plan-v1` marker (legacy).
 function planFieldsMissing(text) {
   if (!/^standard:[ \t]*plan-v1[ \t]*\r?$/m.test(text)) return null;
   // An unfilled template placeholder (`<one sentence: ...>`) is not an answer. Four limits has its own yes/no check; ## Slices is a heading.
-  const missing = PLAN_FIELDS.filter(([n, re]) => { const m = text.match(re); return !m || (n !== 'Four limits' && n !== '## Slices' && PLACEHOLDER.test(m[0])); }).map(([n]) => n);
+  const missing = PLAN_FIELDS.filter(([n, re]) => { const m = text.match(re); return !m || (n !== 'Four limits' && n !== '## Slices' && PLACEHOLDER.test(m[0].replace(/^[^:\n]*:[ \t]*/, '').trim())); }).map(([n]) => n);
   const line = (text.match(/^Four limits:[ \t]*(.*)$/m) || [])[1];
   if (line !== undefined && line.trim()) {
     const lack = FOUR_LIMITS.filter((l) => !new RegExp(`\\b${l}[ \\t:=-]*(yes|no)\\b`, 'i').test(line));

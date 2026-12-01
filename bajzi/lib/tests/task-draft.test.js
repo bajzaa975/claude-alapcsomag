@@ -36,13 +36,25 @@ test('full render', () => {
   assert.ok(!r.stdout.includes('TODO (owner):'));
 });
 
-test('a slice without tier, acceptance, test and files: each TODO (owner), listed, no "undefined"', () => {
-  const d = repo({ 'p-t1': 'branch: feat/x' });
+test('a slice without files: refused, exit 2 naming the files, no sendable draft; an earlier draft becomes the stub', () => {
+  const d = repo({ 'p-t1': 'branch: feat/x\ntier: 2\ntest: t\nacceptance: a' });
+  const r = run(d, 'p-t1');
+  assert.strictEqual(r.status, 2);
+  assert.match(r.stderr, /files/);
+  assert.ok(!fs.existsSync(draft(d, 'p-t1')));
+  fs.mkdirSync(path.dirname(draft(d, 'p-t1')), { recursive: true });
+  fs.writeFileSync(draft(d, 'p-t1'), 'Task id: p-t1 old');
+  assert.strictEqual(run(d, 'p-t1').status, 2);
+  assert.ok(fs.readFileSync(draft(d, 'p-t1'), 'utf8').startsWith('REFUSED, do not send'));
+});
+
+test('a slice without tier, acceptance and test (files given): each TODO (owner), listed, no "undefined"', () => {
+  const d = repo({ 'p-t1': 'branch: feat/x\nfiles: a.js' });
   const r = run(d, 'p-t1');
   assert.strictEqual(r.status, 0, r.stderr);
   const t = fs.readFileSync(draft(d, 'p-t1'), 'utf8');
   assert.ok(!t.includes('undefined'));
-  for (const k of ['tier', 'acceptance', 'test', 'files']) assert.ok(r.stdout.includes(`TODO (owner): ${k}`), k);
+  for (const k of ['tier', 'acceptance', 'test']) assert.ok(r.stdout.includes(`TODO (owner): ${k}`), k);
 });
 
 test('missing fields become TODO (owner) and are listed', () => {

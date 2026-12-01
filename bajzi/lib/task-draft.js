@@ -57,6 +57,7 @@ function taskDraft(root, id) {
     if (fs.existsSync(out)) fs.writeFileSync(out, `REFUSED, do not send\n\n${why}\n`);
     return { ok: false, why };
   };
+  if (!split(s.files).length) return refuse('the slice has no files: line, so its exclusive files are not stated; add it to the slice file');
   const stem = (id.match(/^(.+)-t\d+$/) || [])[1];
   if (stem) {
     const mine = split(s.files);

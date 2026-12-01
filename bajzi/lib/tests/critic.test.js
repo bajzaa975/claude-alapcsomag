@@ -306,6 +306,18 @@ test('plan-check: complete plan exit 0', () => {
   assert.match(r.stdout, /plan-check: ok/);
 });
 
+test('plan-check: a filled value containing <...> text is filled; a lone placeholder value is still missing', () => {
+  const filled = FULL.replace('Goal: g', 'Goal: a <-> b sync').replace('"a"', '"FC plan-check <stem> exits 0"');
+  const r = runIn(harmRepo({ size: 'S' }, filled), 'plan-check', 'h');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /missing field/);
+  for (const [from, to, label] of [['Goal: g', 'Goal: <one sentence>', 'Goal'], ['"a"', '"<the owner\'s own wording>"', 'Acceptance']]) {
+    const m = runIn(harmRepo({ size: 'S' }, FULL.replace(from, to)), 'plan-check', 'h');
+    assert.strictEqual(m.status, 2, label);
+    assert.ok(m.stderr.includes(`missing field: ${label}`), m.stderr);
+  }
+});
+
 test('plan-check: each missing field is named, exit 2', () => {
   for (const label of ['Goal', 'Scope', 'Acceptance', 'harm', 'Tier', 'Four limits', '## Slices', 'Done', 'Review', 'Estimate']) {
     const r = runIn(harmRepo({ size: 'S' }, lacking(label)), 'plan-check', 'h');
