@@ -14,14 +14,14 @@ const ID2 = 'b'.repeat(32);
 const TOKEN = 'tok-secret-123';
 let next = { status: 200, json: { id: ID, from: 'amy', to: 'p', subject: 'bajzi-authorize round3 s1', body: 'go', ts: 1, authority: 'amy' } };
 const seen = [];
-const registered = new Set(); // project roots the fake bus knows
+const registered = new Map(); // project root -> bus project id the fake bus knows
 let rootNext = null; // override for the project-root endpoint: { status, raw, hang }
 const server = http.createServer((req, res) => {
   seen.push({ url: req.url, pane: req.headers['x-bus-pane'], token: req.headers['x-bus-token'], origin: req.headers.origin });
   if (req.url.startsWith('/api/bus/agent/project-root')) {
     if (rootNext && rootNext.hang) return;
     res.writeHead(rootNext ? rootNext.status : 200, { 'content-type': 'application/json' });
-    return res.end(rootNext && rootNext.raw !== undefined ? rootNext.raw : JSON.stringify({ registered: registered.has(new URL(req.url, 'http://x').searchParams.get('path')) }));
+    return res.end(rootNext && rootNext.raw !== undefined ? rootNext.raw : JSON.stringify((() => { const k = new URL(req.url, 'http://x').searchParams.get('path'); return registered.has(k) ? { registered: true, project: registered.get(k) } : { registered: false }; })()));
   }
   if (next.hang) return;
   res.writeHead(next.status, { 'content-type': 'application/json' });
@@ -234,8 +234,9 @@ test('owner-only limits: deploy no longer blocks; money / outside party / deleti
 
 // ---- sibling repo anchor, subject binds the repo, fail-closed list ----
 const HOME_RUN = (d) => ({ cwd: d, env: { CLAUDE_PROJECT_DIR: d } });
-const sub4 = (d) => `bajzi-authorize round3 s1 ${path.basename(d)}`;
-const sibling = () => { const h = repo(); const s = repo(); registered.add(fs.realpathSync(s)); return { h, s }; };
+const pid = (d) => `proj-${path.basename(d)}`;
+const sub4 = (d) => `bajzi-authorize round3 s1 ${pid(d)}`;
+const sibling = () => { const h = repo(); const s = repo(); registered.set(fs.realpathSync(s), pid(s)); return { h, s }; };
 const sib = (h, s, file = 'runtime/findings/s1-r2.md') => gate(fcCmd(path.join(s, file)), { cwd: h, env: { CLAUDE_PROJECT_DIR: h } });
 
 test('sibling repo registered + 4-word subject -> allow; asks the bus about the repo path', async () => {
@@ -261,13 +262,27 @@ for (const [name, over] of [['404', { status: 404, raw: '{}' }], ['500', { statu
   });
 }
 
-test('home repo: 3-word and 4-word allow; 4-word with the wrong folder name -> deny; no root call', async () => {
-  const d = repo(); seen.length = 0;
+test('home repo: 3-word allows without a bus lookup; 4-word needs the right project id from the bus', async () => {
+  const d = repo(); registered.set(fs.realpathSync(d), pid(d)); seen.length = 0;
   const run = () => gate(fcCmd('runtime/findings/s1-r2.md'), HOME_RUN(d));
   stamp(); assert.strictEqual((await run()).res, null);
-  stamp({ subject: sub4(d) }); assert.strictEqual((await run()).res, null);
-  stamp({ subject: 'bajzi-authorize round3 s1 other-repo' }); denied(await run(), /owner's call/);
   assert.ok(!seen.some((x) => x.url.includes('project-root')));
+  stamp({ subject: sub4(d) }); assert.strictEqual((await run()).res, null);
+  stamp({ subject: 'bajzi-authorize round3 s1 other-proj' }); denied(await run(), /another project/);
+  stamp({ subject: `bajzi-authorize round3 s1 ${path.basename(d)}` }); denied(await run(), /another project/); // folder name is not the id
+  const u = repo(); stamp({ subject: sub4(u) }); // home 4-word, not registered
+  denied(await gate(fcCmd('runtime/findings/s1-r2.md'), HOME_RUN(u)), /not a registered project/);
+});
+
+test('two registered repos with the same folder name: the id minted for one is denied in the other', async () => {
+  const mk = (n) => { const par = tmpDir('amy-par-'); const d = path.join(par, 'proj'); fs.renameSync(repo(), d); registered.set(fs.realpathSync(d), `id-${n}`); return d; };
+  const h = repo(); const a = mk('a'); const b = mk('b');
+  stamp({ subject: 'bajzi-authorize round3 s1 id-a' });
+  assert.strictEqual((await sib(h, a)).res, null);
+  fs.writeFileSync(path.join(a, 'runtime/findings/amy-round3.log'), `2026-01-01T00:00:00Z\ts1\t${ID}\n`);
+  denied(await sib(h, b), /another project/);
+  stamp({ subject: 'bajzi-authorize round3 s1 id-b' });
+  assert.strictEqual((await sib(h, b)).res, null);
 });
 
 test('replay: a sibling-subject id used at home -> denied by subject; same id twice in one repo -> denied', async () => {

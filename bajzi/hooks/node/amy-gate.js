@@ -3,7 +3,7 @@
 // workspace bus server. Acts ONLY on a command naming findings-cli, `copy fixer` and `--amy`; anything else -> null (no stamp =
 // behaviour unchanged). Allows only a single `findings-cli.js copy fixer <slice>-r2.md --amy <32 hex>` call
 // whose message the server vouches for (`authority: "amy"` for THIS pane, read now), whose subject is exactly
-// `bajzi-authorize round3 <slice> <repo-folder>` (the 3-word form only when the findings repo is the session's own),
+// `bajzi-authorize round3 <slice> <project-id>` (the bus must say R is that registered project; the 3-word form only when R is the session's own repo),
 // whose id and slice are not in <repo>/runtime/findings/amy-round3.log, and which hits no owner-only exception.
 // The findings repo is the git toplevel of the findings folder: the session's own repo, or another repo the bus
 // confirms as a registered project (`amy-fetch.js root`). FAILS CLOSED: unlike the other pre-tool checks a throw here is a deny.
@@ -47,7 +47,7 @@ function body(input) {
   const p = parseCommand(cmd);
   if (p.why) return no(p.why);
   const cwd = path.resolve(String(input.cwd || process.cwd()));
-  // home repo: CLAUDE_PROJECT_DIR else cwd (as critic-gate and FC's ledger)
+  // home repo: CLAUDE_PROJECT_DIR else cwd (as critic-gate); the ledger below lives in the findings repo R, not here
   const home = fs.realpathSync(path.resolve(String(process.env.CLAUDE_PROJECT_DIR || '') || cwd));
 
   // Findings repo R = git toplevel of the file's real folder, which must be exactly <R>/runtime/findings. FC keeps its
@@ -65,20 +65,20 @@ function body(input) {
   if (rows.some((r) => r[2] === p.id)) return no('this authorisation was already used');
   if (rows.some((r) => r[1] === p.slice)) return no('this slice already had its Amy round 3');
 
-  if (R !== home) { // a sibling repo: only if the bus confirms it is a registered project
-    const rr = spawnSync(process.execPath, [path.join(__dirname, 'amy-fetch.js'), 'root', R], { timeout: 4000, env: process.env, encoding: 'utf8' });
-    let reg = null;
-    if (!rr.error && rr.status === 0) { try { reg = JSON.parse(rr.stdout); } catch { /* denied below */ } }
-    if (!reg || reg.registered !== true) return no('the findings repo is not a registered project');
-  }
-
   const r = spawnSync(process.execPath, [path.join(__dirname, 'amy-fetch.js'), p.id], { timeout: 4000, env: process.env, encoding: 'utf8' });
   if (r.error || r.status !== 0) return no('the bus did not confirm the message');
   let msg;
   try { msg = JSON.parse(r.stdout); } catch { return no('the bus answer was unreadable'); }
   if (!msg || msg.authority !== 'amy') return no('the message carries no Amy authority');
-  const subj = `bajzi-authorize round3 ${p.slice}`;
-  if (msg.subject !== `${subj} ${path.basename(R)}` && !(R === home && msg.subject === subj)) return no('the message is not an authorisation for this slice');
+  const w = String(msg.subject).split(' ');
+  if (w[0] !== 'bajzi-authorize' || w[1] !== 'round3' || w[2] !== p.slice || w.length < 3 || w.length > 4 || (w.length === 3 && R !== home)) return no('the message is not an authorisation for this slice');
+  if (w.length === 4) { // the 4th word is the bus project id of R, confirmed by the bus (not the folder name: two repos can share one)
+    const rr = spawnSync(process.execPath, [path.join(__dirname, 'amy-fetch.js'), 'root', R], { timeout: 4000, env: process.env, encoding: 'utf8' });
+    let reg = null;
+    if (!rr.error && rr.status === 0) { try { reg = JSON.parse(rr.stdout); } catch { /* denied below */ } }
+    if (!reg || reg.registered !== true) return no('the findings repo is not a registered project');
+    if (typeof reg.project !== 'string' || !reg.project || reg.project !== w[3]) return no('the message is for another project');
+  }
 
   // Owner-only exceptions: a stamp is not enough.
   const rules = require('./lib/secret-rules');
