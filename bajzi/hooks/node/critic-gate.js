@@ -1,5 +1,5 @@
 'use strict';
-// PreToolUse critic gate for the Skill tool: in an M/L repo (.claude/project-profile.json size) the two superpowers
+// PreToolUse critic gate for the Skill tool: in an M/L repo (any size for a harm plan, which also needs a Fable verdict) (.claude/project-profile.json size) the two superpowers
 // execution skills need the plan path in their args and a ready critic file (runtime/critic/<stem>.md, triaged or
 // `skipped: <reason>`). Plan path: docs/superpowers/plans/<stem>.md or runtime/plans/<stem>.md. S/XS/no profile,
 // other skills and other tools pass. Fs only; a throw is logged and allowed by pre-tool's runChecks.
@@ -15,8 +15,9 @@ function check(input) {
   // The project root, not the hook cwd (which follows a cd into a subfolder), as saver-level.js does.
   const cwd = String(process.env.CLAUDE_PROJECT_DIR || '') || (typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd());
   const size = C.projectSize(cwd);
-  if (size !== 'M' && size !== 'L') return null;
+  const ml = size === 'M' || size === 'L';
   const m = String(ti.args || '').replace(/\\/g, '/').match(PLAN);
+  if (!ml && !(m && C.harmOf(cwd, m[1]).harm)) return null; // a harm plan is gated in every repo size
   if (!m) return { kind: 'deny', rule: RULE, reason: `${ti.skill} in an ${size} repo needs the plan path (docs/superpowers/plans/<stem>.md or runtime/plans/<stem>.md) in its args, so the plan critic can be checked.` };
   const r = C.criticReady(cwd, m[1]);
   if (r.ok) return null;

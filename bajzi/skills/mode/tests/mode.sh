@@ -828,6 +828,8 @@ out=$(dg 'Fix round 2' 'feature-dev:code-reviewer' 'Finding: x.sh:3 quotes. Exce
 is_allow "$out" && [ "$(logf 2)" = "FIX" ] && pass "13e6 fix to a foreign reviewer agent -> FIX, not R1" || fail "13e6" "$out $(lastlog)"
 out=$(dg 'Implement per task-B3-rereview1.md' 'general-purpose' 'Implement the parser.' $G)
 is_allow "$out" && [ "$(logf 2)" = "OTHER" ] && pass "13e7 a *-rereview1.md name in the description does not classify" || fail "13e7" "$out $(lastlog)"
+out=$(dg 'critic-verdict fable-plan-gate r1' 'bajzi:plan-critic' 'Verdict mode. Read runtime/plans/fable-plan-gate.md and the slice files.' $G)
+is_allow "$out" && [ "$(logf 2)" = "OTHER" ] && pass "13e8 critic-verdict <stem> r1 (Fable plan gate) is not a review class -> allow" || fail "13e8" "$out $(lastlog)"
 # 13f: R2, anything but fixer/reviewer pointed at a findings or review file -> use /bajzi:fix.
 out=$(dg 'fix round 1 B3' 'general-purpose' 'Fix everything in runtime/findings/s1-r1.md' $G)
 is_deny "$out" R2 && case "$out" in *'/bajzi:fix'*) true ;; *) false ;; esac && [ "$(logf 5)" = "deny:R2" ] \
@@ -1285,6 +1287,9 @@ spslice() { printf '# Slice · sp-t%s\ntier: %s\nfiles: %s\nacceptance: %s\ntest
 spslice 1 2 'a.js, b.js' one 'node --test a'; spslice 2 1 'b.js, c.js' two 'node --test a'; spslice 3 3 'd.js' three none
 for n in 1 2 3; do printf '%s\n' "$n" > "$SP/f$n"; spg add "f$n"; spg commit -qm "sp-t$n: implement"; done
 SPT="$(spg rev-parse HEAD)"
+# a tier 1 slice makes sp a harm plan: gated in every repo size until a triaged critic file + a matching Fable approve exist
+mkdir -p "$SP/runtime/critic"; printf '# Critic · sp\n\n## Triage\nauto: true\n' > "$SP/runtime/critic/sp.md"
+printf '# Verdict · sp\nmodel: fable\nround: 1\nplan-sha256: %s\nverdict: approve\n' "$(spcli plan-hash sp)" > "$SP/runtime/critic/sp.verdict-r1.md"
 out="$(spcli sprint sp)"; rc=$?
 f="$SP/runtime/slices/sp.md"
 if [ $rc -eq 0 ] && [ "$out" = "$(printf 'slice: runtime/slices/sp.md\nrange: %s..%s' "$SPB" "$SPT")" ] \

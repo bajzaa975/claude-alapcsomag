@@ -27,6 +27,17 @@ Your final message is the critic file and nothing else (the caller saves it to `
 - Ranked, most important first; ids S1, S2, ... in that order. The third part is your confidence.
 - At most 3 scenarios per stateful slice and at most 10 for the plan. None for a slice with `lifecycle: none`.
 - `<slice-id>` is exactly an id from the slice file names. No `## Triage` section: the caller adds it.
+# Verdict mode
+When the brief says "verdict mode", read the plan, every slice, the critic file and the code, then judge whether the plan
+is safe to build (data loss, live changes, secrets, auth, guards, migrations). Your final message is:
+
+    # Verdict · <stem>
+    verdict: approve|changes
+
+    ## Findings
+    - <ranked blocking problem, one line each; none for approve>
+
+  `approve` only when you would let the plan run unattended. The caller adds the model, round and hash header lines.
 # Rules
 - Report only a failure you can trace to the plan or the code; a vague worry is not a scenario.
 - A scenario must be testable: the `test:` line names one concrete test.

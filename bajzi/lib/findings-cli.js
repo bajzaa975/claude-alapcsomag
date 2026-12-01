@@ -26,7 +26,12 @@
 //   critic-model                   the plan critic's model alias (profile plan_critic_model, default fable; invalid -> exit 2)
 //   critic-slices <stem>           exit 2 when no runtime/slices/<stem>-t<N>.md exists (cut the slices first)
 //   critic-check <stem>            validates runtime/critic/<stem>.md (limits, slice ids, confidence); exit 2 lists errors
-//   critic-ready <stem>            exit 0 when the critic file is valid and fully triaged (or `skipped: <reason>`), else 5
+//   critic-ready <stem>            exit 0 when the critic file is valid and fully triaged (or `skipped: <reason>`), else 5;
+//                                  a harm plan (tier 1 slice / harm: tag) also needs a matching Fable approve verdict, in any repo size
+//   harm <stem>                    `harm: <why>` when the plan is a harm plan (tier 1 slice, harm: tag), else `harm: none`
+//   plan-hash <stem>               sha256 of the plan file + its slice files (the verdict's plan-sha256)
+//   verdict-next <stem>            the Fable verdict round to run (n+1 after an approve whose plan changed, no cap); exit 2 "fix the plan first", exit 3 owner (two `changes` in a row);
+//                                  `approved: ...` when the highest verdict already approves the current plan
 //   validate <findings-file>       verdict + counts by severity (test gaps last); name must match slice/round
 //   sprint <stem>                  runtime/slices/<stem>-t<N>.md -> runtime/slices/<stem>.md (lowest tier,
 //                                  union files, joined acceptance, distinct tests); prints `slice:` and the
@@ -152,12 +157,12 @@ function readSlice(id) {
   return s;
 }
 
-// Exit 5 when an M/L repo has no ready critic file for the plan stem; m = [_, stem] or null (not a plan slice id).
+// Exit 5 when an M/L repo (or any repo, for a harm plan) has no ready critic file for the plan stem; m = [_, stem] or null (not a plan slice id).
 function criticGate(m) {
   if (!m) return;
   const C = require('./critic');
   const size = C.projectSize(process.cwd());
-  if (size !== 'M' && size !== 'L') return;
+  if (size !== 'M' && size !== 'L' && !C.harmOf(process.cwd(), m[1]).harm) return;
   const r = C.criticReady(process.cwd(), m[1]);
   if (!r.ok) die(5, `critic not ready for ${m[1]}: ${r.why} (run /bajzi:critic ${m[1]})`);
 }
@@ -247,6 +252,24 @@ acceptance: ${s.acceptance}`);
     const r = require('./critic').criticReady(process.cwd(), stem);
     if (!r.ok) die(5, `critic not ready for ${stem}: ${r.why} (run /bajzi:critic ${stem})`);
     console.log(`critic-ready: ${r.why}`);
+  },
+
+  harm(stem) {
+    checkId(stem, 'plan stem');
+    const h = require('./critic').harmOf(process.cwd(), stem);
+    console.log(h.harm ? `harm: ${h.why}` : 'harm: none');
+  },
+
+  'plan-hash'(stem) {
+    checkId(stem, 'plan stem');
+    console.log(require('./critic').planHash(process.cwd(), stem));
+  },
+
+  'verdict-next'(stem) {
+    checkId(stem, 'plan stem');
+    const r = require('./critic').verdictNext(process.cwd(), stem);
+    if (r.refuse) die(r.code, r.why);
+    console.log(r.approved ? `approved: verdict r${r.approved} matches the current plan` : String(r.round));
   },
 
   preflight(id) {

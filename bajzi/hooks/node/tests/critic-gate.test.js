@@ -67,3 +67,24 @@ test('pre-tool: denies via the combined entry; a throw in critic-gate is logged 
   assert.strictEqual(b.stdout, '');
   assert.match(fs.readFileSync(path.join(b.home, '.claude', 'bajzi', 'hook-errors.log'), 'utf8'), /critic-gate/);
 });
+test('critic-gate: a harm plan is denied in an S repo (docs/superpowers path too), ready with a matching Fable verdict, denied again after an edit', () => {
+  const C = require('../../../lib/critic');
+  const d = repo('S');
+  fs.mkdirSync(path.join(d, 'docs', 'superpowers', 'plans'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'docs', 'superpowers', 'plans', 'pl.md'), '# plan\nharm: deploy\n');
+  fs.mkdirSync(path.join(d, 'runtime', 'critic'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'runtime', 'critic', 'pl.md'), '# Critic · pl\n\n## Triage\nauto: true\n');
+  const args = 'docs/superpowers/plans/pl.md';
+  const r = G.check(inp(d, SDD, args));
+  assert.strictEqual(r.kind, 'deny');
+  assert.match(r.reason, /harm: deploy/);
+  const v = () => fs.writeFileSync(path.join(d, 'runtime', 'critic', 'pl.verdict-r1.md'), `# Verdict · pl\nmodel: fable\nround: 1\nplan-sha256: ${C.planHash(d, 'pl')}\nverdict: approve\n`);
+  v();
+  assert.strictEqual(G.check(inp(d, SDD, args)), null);
+  fs.appendFileSync(path.join(d, 'docs', 'superpowers', 'plans', 'pl.md'), 'edit\n');
+  assert.match(G.check(inp(d, SDD, args)).reason, /plan-sha256 mismatch/);
+  // a non-harm plan in an S repo still passes, and an S repo without a plan path still passes
+  fs.writeFileSync(path.join(d, 'docs', 'superpowers', 'plans', 'pl.md'), '# plan\nharm: none\n');
+  assert.strictEqual(G.check(inp(d, SDD, args)), null);
+  assert.strictEqual(G.check(inp(d, SDD, 'go')), null);
+});

@@ -8,12 +8,16 @@ description: Run the read-only plan critic on a final execution plan and triage 
 `FC` = `node "${CLAUDE_PLUGIN_ROOT}/lib/findings-cli.js"` (run from the repo root); dispatch steps: `${CLAUDE_PLUGIN_ROOT}/skills/lib/dispatch.md`.
 Plan = `runtime/plans/<stem>.md` or `docs/superpowers/plans/<stem>.md`; slices = `runtime/slices/<stem>-t<N>.md`.
 
-0. Size M or L only. `FC critic-ready "<stem>"` exit 0 -> print "already triaged", stop. S or XS repo (project-profile `size`) -> print "critic not needed", stop.
+0. `FC harm "<stem>"` -> `harm: <why>` marks a harm plan (a `tier: 1` slice or a `harm:` tag); the Fable verdict gate below applies to it in every repo size.
+   `--verdict` runs only step 7 (it skips this step's "already triaged" stop and needs a triaged critic file). Otherwise:
+   `FC critic-ready "<stem>"` exit 0 -> print "already triaged", stop. S or XS repo and `harm: none` -> print "critic not needed", stop
+   (only a harm plan goes on in an S or XS repo; never widen the critic to other small-repo plans).
 1. `FC critic-slices "<stem>"` exit 2 -> print "cut the slices first", stop (before any dispatch). `FC critic-model` -> `<model>` (exit 2 = invalid `plan_critic_model`: print it, stop).
 2. Record the current UTC time (`date -u +%Y-%m-%dT%H:%M:%SZ`) as `<start>` before the first dispatch. Brief (`runtime/briefs/<stem>-critic.txt`): the plan path, the slice paths, the stem. Dispatch per dispatch.md with
    `subagent_type: bajzi:plan-critic`, `model: <model>`, `effort: high`, description `critic <stem>`.
    The dispatch fails on the Fable session or usage limit -> re-dispatch once with `model: opus` and set the header line
-   to `model: opus (fable limit)` and keep the FIRST `<start>`; never stop for the limit.
+   to `model: opus (fable limit)` and keep the FIRST `<start>`; never stop for the limit. (This fallback is for the
+   critic file only; the verdict in step 7 never falls back.)
 3. Save the final message to `runtime/critic/<stem>.md`, with the header line `started: <start>` added after `model:` (a rerun overwrites it and drops any triage). `FC critic-check "<stem>"`
    exit 2 -> print the errors and re-dispatch once; still failing -> STOP and report.
 4. Triage. Zero scenarios -> write `## Triage` with `auto: true`.
@@ -24,4 +28,20 @@ Plan = `runtime/plans/<stem>.md` or `docs/superpowers/plans/<stem>.md`; slices =
    instead give a reason: write `skipped: <reason>` and nothing else.
 5. For each accepted scenario append to its slice's `acceptance:` one concrete, testable item ending `(critic S<n>)`
    (the scenario's test as the check, one clause).
-6. `FC critic-ready "<stem>"` must exit 0; print the accepted ids.
+6. Non-harm plan: `FC critic-ready "<stem>"` must exit 0; print the accepted ids, stop. A harm plan cannot be `skipped:`
+   (the gate refuses it); go to step 7.
+7. Fable verdict (harm plan only; it needs the finished triage and step 5). `FC verdict-next "<stem>"` -> `<n>`, or:
+   `approved: ...` -> print it, stop; exit 2 "fix the plan first" -> print it, stop; exit 3 -> go to the owner (below).
+   `<hash>` = `FC plan-hash "<stem>"`. Dispatch per dispatch.md with `subagent_type: bajzi:plan-critic`, `model: fable`
+   (`claude-fable-5-2`), `effort: high`, description `critic-verdict <stem> r<n>`, brief `runtime/briefs/<stem>-verdict.txt`:
+   "verdict mode", the plan path, the slice paths, the critic file path and `runtime/critic/<stem>.md` triage. Save the final
+   message to `runtime/critic/<stem>.verdict-r<n>.md`, replacing its header with these lines (keep the findings after them):
+   `# Verdict · <stem>`, `model: fable`, `round: <n>`, `plan-sha256: <hash>`, `verdict: approve|changes`.
+   - `approve` -> `FC critic-ready "<stem>"` must exit 0; print it.
+   - `changes` -> ORCH fixes the plan (and slices), then `FC verdict-next` again for the next round (an approve whose plan changed
+     afterwards goes back to Fable, no round cap). Two `changes` in a row (or `fix the plan first` still true) -> ONE `ask_owner`
+     card with the plan and the Fable findings; only the owner's answer opens the gate: append ` (owner <card id>)` to the
+     `verdict: approve` line of the highest round file.
+   - The Fable session or usage limit on a harm plan: STOP, post a non-blocking card ("Fable plan review waits for the limit
+     reset"), park the plan. No opus fallback, no other model stands in; the gate stays closed.
+   - The plan's approval card may be posted only after the verdict file exists.
