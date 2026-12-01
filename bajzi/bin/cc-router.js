@@ -455,7 +455,7 @@ if (provider === 'glm') {
     CLAUDE_CODE_SUBAGENT_MODEL: m.big, API_TIMEOUT_MS: '3000000', ENABLE_TOOL_SEARCH: 'false', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT: '1' });   // GLM ids are not in Claude Code's model catalog; silences the yellow warning
   if (!asked) env.ANTHROPIC_MODEL = glmMain(m);
-  if (!args.some(a => a === '--effort' || a.startsWith('--effort='))) args = args.concat(['--effort', insideClaude ? m.geffort : m.effort]);   // top-level: orchestrator effort; nested `glm -p` worker: glm_effort
+  if (!args.some(a => a === '--effort' || a.startsWith('--effort=')) && (!insideClaude || effective('glm', asked) === m.big)) args = args.concat(['--effort', insideClaude ? m.geffort : m.effort]);   // top-level: orchestrator effort; nested `glm -p` worker served by glm_model: glm_effort (the flash rung / other ids get none)
 } else if (provider === 'kimi') {   // the Z.ai peak refusal above is glm-only and never applies here
   const key = secret('KIMI_API_KEY'); if (!key) die('KIMI_API_KEY not found (environment variable, or a line in ' + ENV_FILE + ').', 78);
   const m = kimiModel();

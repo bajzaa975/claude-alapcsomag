@@ -32,7 +32,7 @@ function run(entry, args, extraEnv = {}, opts = {}) {   // opts.cwd: the router'
   const parsed = line ? JSON.parse(line.slice(12)) : null;
   return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '', dir,
     childEnv: parsed ? parsed.env : null, rawArgv: parsed ? parsed.argv : null,
-    childArgv: parsed ? parsed.argv.filter((x, i, a) => !(x === '--effort' && a[i + 1] === 'medium') && !(a[i - 1] === '--effort' && x === 'medium' && i === a.length - 1)) : null };   // router-added top-level "--effort medium" hidden; the effort tests read rawArgv
+    childArgv: parsed ? parsed.argv.filter((x, i, a) => !(x === '--effort' && a[i + 1] === 'medium') && !(a[i - 1] === '--effort' && x === 'medium' && i === a.length - 1)) : null };   // router-added "--effort medium" (top-level and nested) hidden; the effort tests read rawArgv
 }
 module.exports = { run };
 
@@ -361,7 +361,7 @@ fs.writeFileSync(FULL_FAKE, 'const out = {}; for (const k of Object.keys(process
   'process.stdout.write("FAKE_CLAUDE " + JSON.stringify({ env: out, argv: process.argv.slice(2) }) + "\\n");\n');
 const runFull = (args, extra = {}) => run('glm', args, Object.assign({ CC_CLAUDE_PREFIX_ARGS: JSON.stringify([FULL_FAKE]) }, extra));
 const lastLog = r => fs.readFileSync(path.join(r.dir, 'cc-router.log'), 'utf8').trimEnd().split('\n').pop();
-test('top-level GLM launch, no --model: main = orchestrator glm-5.4[1m], sub-agents and haiku = glm-5.3-flash', () => {
+test('top-level GLM launch, no --model: main = orchestrator glm-5.4[1m], sub-agents = glm-5.4[1m], haiku = glm-5.3-flash', () => {
   const r = runFull(['-p', 'x'], { CLAUDECODE: '' });
   assert.strictEqual(r.code, 0, r.stderr);
   assert.strictEqual(r.childEnv.ANTHROPIC_MODEL, 'glm-5.4[1m]');
@@ -396,6 +396,13 @@ test('nested GLM launch (CLAUDECODE=1) -p --model opus: every alias and the sub-
   const n = runFull(['-p', 'x'], { CLAUDECODE: '1' });
   assert.strictEqual(n.childEnv.ANTHROPIC_MODEL, 'glm-5.4[1m]');
   assert.match(lastLog(n), / asked=- model=glm-5\.4\[1m\] /);
+});
+test('nested GLM launch: glm_effort only when glm_model serves it (haiku / other ids get no router-added --effort)', () => {
+  const x = { CLAUDECODE: '1', GLM_EFFORT: 'max' };
+  assert.deepStrictEqual(runFull(['-p', 'x'], x).rawArgv.slice(-2), ['--effort', 'max']);
+  assert.ok(!runFull(['-p', 'x', '--model', 'haiku'], x).rawArgv.includes('--effort'));
+  assert.ok(!runFull(['-p', 'x', '--model', 'glm-9'], x).rawArgv.includes('--effort'));
+  assert.deepStrictEqual(runFull(['-p', 'x', '--model', 'opus'], x).rawArgv.slice(-2), ['--effort', 'max']);
 });
 test('worker --set-orchestrator-model writes the key and --status shows it; a bad id is refused', () => {
   const r = run('worker', ['--set-orchestrator-model', 'glm-6']);

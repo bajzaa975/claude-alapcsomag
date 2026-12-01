@@ -1040,7 +1040,7 @@ shows both); `transcript_path` (may be `""`; source of the goal field).
 **Line**: `model (effort) · Lx · branch* · task · ◎ goal N evals Xm · ▓▓░░ NN% · 5h NN% · 7d NN% · GLM NN%[!] · Qn · peak ...`
 (`statusline.js` `SEP = ' · '`). Fields, in order (`render()`):
 1. `model.display_name`, trimmed; omitted if blank. A non-blank string `effort.level` (stdin, present only when the model supports effort; trimmed, any value accepted) is appended as ` (<level>)`; never shown without the model.
-2. `L<level>` from `resolveLevel()` (`saver-level.js`) — always present.
+2. `L<level>` (level 2 renders `L2 (Opt.)`) from `resolveLevel()` (`saver-level.js`) — always present.
 3. git branch + `*` if dirty (`status-parts.js` `gitInfo`, 5 s cache per cwd, 3 s git timeout that is never cached, so the next render retries git, §7.2) —
    omitted outside a repo.
 4. the newest `runtime/handoff/*.md`'s `Task:` line, truncated to 20 chars with `…`

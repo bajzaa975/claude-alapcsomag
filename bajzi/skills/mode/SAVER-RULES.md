@@ -1,4 +1,4 @@
-SAVER LEVEL L2 (glm, balanced). `worker --level 1` = light, `--level 3` = tight, `--level 0` = all Claude.
+SAVER LEVEL L2 (glm, optimized). `worker --level 1` = light, `--level 3` = tight, `--level 0` = all Claude.
 FLASH RUNG (glm_fast_model): locate/map, tests/lint/build/shellcheck, read a file > 300 lines (summary only).
   Dispatch = Bash:  glm -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" --model haiku "<full task text>"
 GLM RUNG (glm_model): documents > 100 lines, implement a specified slice / TDD, fix review findings round 1.
