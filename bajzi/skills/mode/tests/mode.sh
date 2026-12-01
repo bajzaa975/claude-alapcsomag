@@ -828,6 +828,8 @@ out=$(dg 'Fix round 2' 'feature-dev:code-reviewer' 'Finding: x.sh:3 quotes. Exce
 is_allow "$out" && [ "$(logf 2)" = "FIX" ] && pass "13e6 fix to a foreign reviewer agent -> FIX, not R1" || fail "13e6" "$out $(lastlog)"
 out=$(dg 'Implement per task-B3-rereview1.md' 'general-purpose' 'Implement the parser.' $G)
 is_allow "$out" && [ "$(logf 2)" = "OTHER" ] && pass "13e7 a *-rereview1.md name in the description does not classify" || fail "13e7" "$out $(lastlog)"
+out=$(dg 'critic-verdict fable-plan-gate r1' 'bajzi:plan-critic' 'Verdict mode. Read runtime/plans/fable-plan-gate.md and the slice files.' $G)
+is_allow "$out" && [ "$(logf 2)" = "OTHER" ] && pass "13e8 critic-verdict <stem> r1 (Fable plan gate) is not a review class -> allow" || fail "13e8" "$out $(lastlog)"
 # 13f: R2, anything but fixer/reviewer pointed at a findings or review file -> use /bajzi:fix.
 out=$(dg 'fix round 1 B3' 'general-purpose' 'Fix everything in runtime/findings/s1-r1.md' $G)
 is_deny "$out" R2 && case "$out" in *'/bajzi:fix'*) true ;; *) false ;; esac && [ "$(logf 5)" = "deny:R2" ] \
@@ -1285,6 +1287,9 @@ spslice() { printf '# Slice · sp-t%s\ntier: %s\nfiles: %s\nacceptance: %s\ntest
 spslice 1 2 'a.js, b.js' one 'node --test a'; spslice 2 1 'b.js, c.js' two 'node --test a'; spslice 3 3 'd.js' three none
 for n in 1 2 3; do printf '%s\n' "$n" > "$SP/f$n"; spg add "f$n"; spg commit -qm "sp-t$n: implement"; done
 SPT="$(spg rev-parse HEAD)"
+# a tier 1 slice makes sp a harm plan: gated in every repo size until a triaged critic file + a matching Fable approve exist
+mkdir -p "$SP/runtime/critic"; printf '# Critic · sp\n\n## Triage\nauto: true\n' > "$SP/runtime/critic/sp.md"
+printf '# Verdict · sp\nmodel: fable\nround: 1\nplan-sha256: %s\nverdict: approve\n' "$(spcli plan-hash sp)" > "$SP/runtime/critic/sp.verdict-r1.md"
 out="$(spcli sprint sp)"; rc=$?
 f="$SP/runtime/slices/sp.md"
 if [ $rc -eq 0 ] && [ "$out" = "$(printf 'slice: runtime/slices/sp.md\nrange: %s..%s' "$SPB" "$SPT")" ] \
@@ -1298,6 +1303,20 @@ out="$(spcli sprint zz 2>&1)"; rc=$?
     && pass "16k2 sprint without an implement commit -> exit 2, nothing written" || fail "16k2 sprint" "rc=$rc $out"
 out="$(spcli sprint nope 2>&1)"; rc=$?
 [ $rc -eq 2 ] && printf '%s' "$out" | grep -q 'no slices runtime/slices/nope-t' && pass "16k3 sprint with no slice files -> exit 2" || fail "16k3 sprint" "rc=$rc $out"
+
+# 16k4: the critic skill's harm-plan rules (Fable plan gate)
+CS="$BAJZI_DIR/skills/critic/SKILL.md"
+if grep -q 'is not size M or L' "$CS" && grep -q 'no project profile' "$CS" \
+    && grep -q -- '--verdict` (critic file already' "$CS" \
+    && grep -q 'a harm plan -> STOP, post a non-blocking card' "$CS" && grep -q 'A non-harm plan -> re-dispatch once with `model: opus`' "$CS" \
+    && grep -q 'right away, BEFORE ORCH edits the plan' "$CS" \
+    && grep -q 'the plan is not edited first' "$CS" && grep -q 'unchanged plan' "$CS" \
+    && grep -q 'verdict: approve (owner <card id>)' "$CS" \
+    && grep -q 'never offer `skipped:` for a harm plan' "$CS" \
+    && grep -q 'only exit 3 -> go to the owner' "$CS" && grep -q 'posted only on `FC verdict-next` exit 3' "$CS" \
+    && ! grep -Eq 'fix the plan first.*(ask_owner|owner card)|(ask_owner|owner card).*fix the plan first' "$CS"; then
+  pass "16k4 critic skill: step 0 no-profile stop, triaged harm -> --verdict, opus only non-harm, owner card on exit 3, owner line form, no skipped for harm"
+else fail "16k4 critic skill" "harm-plan rules missing in $CS"; fi
 
 # 16j4: the sprint procedure is pinned in the skills and the slice format.
 if grep -q 'FC gaps' "$BAJZI_DIR/skills/review/SKILL.md" \

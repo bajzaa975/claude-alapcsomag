@@ -67,3 +67,72 @@ test('pre-tool: denies via the combined entry; a throw in critic-gate is logged 
   assert.strictEqual(b.stdout, '');
   assert.match(fs.readFileSync(path.join(b.home, '.claude', 'bajzi', 'hook-errors.log'), 'utf8'), /critic-gate/);
 });
+test('critic-gate: a harm plan is denied in an S repo (docs/superpowers path too), ready with a matching Fable verdict, denied again after an edit', () => {
+  const C = require('../../../lib/critic');
+  const d = repo('S');
+  fs.mkdirSync(path.join(d, 'docs', 'superpowers', 'plans'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'docs', 'superpowers', 'plans', 'pl.md'), '# plan\nharm: deploy\n');
+  fs.mkdirSync(path.join(d, 'runtime', 'critic'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'runtime', 'critic', 'pl.md'), '# Critic · pl\n\n## Triage\nauto: true\n');
+  const args = 'docs/superpowers/plans/pl.md';
+  const r = G.check(inp(d, SDD, args));
+  assert.strictEqual(r.kind, 'deny');
+  assert.match(r.reason, /harm: deploy/);
+  const v = () => fs.writeFileSync(path.join(d, 'runtime', 'critic', 'pl.verdict-r1.md'), `# Verdict · pl\nmodel: fable\nround: 1\nplan-sha256: ${C.planHash(d, 'pl')}\nverdict: approve\n`);
+  v();
+  assert.strictEqual(G.check(inp(d, SDD, args)), null);
+  fs.appendFileSync(path.join(d, 'docs', 'superpowers', 'plans', 'pl.md'), 'edit\n');
+  assert.match(G.check(inp(d, SDD, args)).reason, /plan-sha256 mismatch/);
+  // a non-harm plan in an S repo still passes, and an S repo without a plan path still passes
+  fs.writeFileSync(path.join(d, 'docs', 'superpowers', 'plans', 'pl.md'), '# plan\nharm: none\n');
+  assert.strictEqual(G.check(inp(d, SDD, args)), null);
+  assert.strictEqual(G.check(inp(d, SDD, 'go')), null);
+});
+
+test('critic-gate: S/no-profile repo, path-less start: deny only while a harm plan has no current approve', () => {
+  const C = require('../../../lib/critic');
+  for (const size of ['S', undefined]) {
+    const d = repo(size);
+    fs.mkdirSync(path.join(d, 'docs', 'superpowers', 'plans'), { recursive: true });
+    fs.writeFileSync(path.join(d, 'docs', 'superpowers', 'plans', 'pl.md'), '# plan\nharm: deploy\n');
+    const r = G.check(inp(d, 'superpowers:executing-plans', 'go'));
+    assert.strictEqual(r.kind, 'deny');
+    assert.match(r.reason, /plan pl\b/);
+    assert.match(r.reason, /plan path/);
+    assert.strictEqual(G.check(inp(d, SDD, undefined)).kind, 'deny');
+    fs.mkdirSync(path.join(d, 'runtime', 'critic'), { recursive: true });
+    fs.writeFileSync(path.join(d, 'runtime', 'critic', 'pl.md'), '# Critic · pl\n\n## Triage\nauto: true\n');
+    fs.writeFileSync(path.join(d, 'runtime', 'critic', 'pl.verdict-r1.md'), `# Verdict · pl\nmodel: fable\nround: 1\nplan-sha256: ${C.planHash(d, 'pl')}\nverdict: approve\n`);
+    assert.strictEqual(G.check(inp(d, SDD, 'go')), null);
+    fs.writeFileSync(path.join(d, 'docs', 'superpowers', 'plans', 'pl.md'), '# plan\nharm: none\n');
+    assert.strictEqual(G.check(inp(d, SDD, 'go')), null);
+  }
+});
+test('critic-gate: S repo, pending harm plan old + non-harm plan new, args "go" -> deny asks for the path of the plan being executed', () => {
+  const d = repo('S');
+  fs.mkdirSync(path.join(d, 'runtime', 'plans'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'runtime', 'plans', 'old.md'), '# plan\nharm: deploy\n');
+  fs.writeFileSync(path.join(d, 'runtime', 'plans', 'new.md'), '# plan\nharm: none\n');
+  let r = G.check(inp(d, SDD, 'go'));
+  assert.strictEqual(r.kind, 'deny');
+  assert.match(r.reason, /^[^.]*pass the plan path of the plan being executed/);
+  assert.match(r.reason, /\/bajzi:critic old(?! --verdict)/);
+  assert.match(r.reason, /never delete it/);
+  fs.mkdirSync(path.join(d, 'runtime', 'critic'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'runtime', 'critic', 'old.md'), '# Critic · old\n\n## Triage\nauto: true\n');
+  r = G.check(inp(d, SDD, 'go'));
+  assert.match(r.reason, /\/bajzi:critic old --verdict/);
+});
+test('critic-gate: harm plan refusal names the harm reason with no critic file, and only --verdict once triaged', () => {
+  const d = repo('S');
+  fs.mkdirSync(path.join(d, 'runtime', 'plans'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'runtime', 'plans', 'pl.md'), '# plan\nharm: deploy\n');
+  const r = G.check(inp(d, SDD, 'runtime/plans/pl.md'));
+  assert.match(r.reason, /harm plan \(harm: deploy\): no runtime\/critic\/pl\.md/);
+  assert.match(r.reason, /\/bajzi:critic pl first/);
+  fs.mkdirSync(path.join(d, 'runtime', 'critic'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'runtime', 'critic', 'pl.md'), '# Critic · pl\n\n## Triage\nauto: true\n');
+  const t = G.check(inp(d, SDD, 'runtime/plans/pl.md'));
+  assert.match(t.reason, /\/bajzi:critic pl --verdict/);
+  assert.doesNotMatch(t.reason, /\/bajzi:critic pl first/);
+});

@@ -637,6 +637,11 @@ function cliRepo(prefix) {
   return { fs, path, d, g, w, run, rm: () => fs.rmSync(d, { recursive: true, force: true }) };
 }
 const sliceDoc = (id, tier, files, acc, test) => `# Slice · ${id}\ntier: ${tier}\nfiles: ${files}\nacceptance: ${acc}\ntest: ${test}\n`;
+// A tier 1 slice makes its plan a harm plan (gated in every repo size): a triaged critic file + a matching Fable approve.
+const approve = (t, stem) => {
+  t.w(`runtime/critic/${stem}.md`, `# Critic · ${stem}\n\n## Triage\nauto: true\n`);
+  t.w(`runtime/critic/${stem}.verdict-r1.md`, `# Verdict · ${stem}\nmodel: fable\nround: 1\nplan-sha256: ${t.run('plan-hash', stem).stdout.trim()}\nverdict: approve\n`);
+};
 
 test('FC sprint: writes <stem>.md (lowest tier, union files, joined acceptance, distinct tests) and prints the range from the oldest implement commit', () => {
   const t = cliRepo('sprint-');
@@ -651,6 +656,7 @@ test('FC sprint: writes <stem>.md (lowest tier, union files, joined acceptance, 
     for (const n of [1, 2]) { t.w(`f${n}`, 'x'); t.g('add', `f${n}`); t.g('commit', '-qm', `sp-t${n}: implement`); }
     t.w('f3', 'x'); t.g('add', 'f3'); t.g('commit', '-qm', 'sp-t3: fix r1 findings');
     const tip = t.g('rev-parse', 'HEAD');
+    approve(t, 'sp');
     const r = t.run('sprint', 'sp');
     assert.strictEqual(r.status, 0, r.stderr);
     assert.deepStrictEqual(r.stdout.trim().split('\n'), ['slice: runtime/slices/sp.md', `range: ${base}..${tip}`]);
@@ -815,6 +821,7 @@ test('FC effort: Tier 2/3 -> medium both rounds; Tier 1, unknown or malformed ->
     for (const n of [1, 2]) { t.w(`f${n}`, 'x'); t.g('add', `f${n}`); t.g('commit', '-qm', `sp-t${n}: implement`); }
     t.w('runtime/slices/sp-t1.md', sliceDoc('sp-t1', 1, 'a', 'one', 'none'));
     t.w('runtime/slices/sp-t2.md', sliceDoc('sp-t2', 2, 'b', 'two', 'none'));
+    approve(t, 'sp');
     assert.strictEqual(t.run('sprint', 'sp').status, 0);
     assert.strictEqual(both('sp'), 'xhigh\n|high\n');
     assert.strictEqual(t.run('effort', 'a1', '3').status, 2);
@@ -1244,5 +1251,34 @@ test('FC validate: -r3.md needs a ledger line for its slice; -r4.md is always ex
     // a r3-named file whose title says another round is still a name error, not a pass
     t.w('runtime/findings/s42-r3.md', r2([['F1', 'major', 'open']]));
     assert.strictEqual(t.run('validate', 'runtime/findings/s42-r3.md').status, 2);
+  } finally { t.rm(); }
+});
+
+test('FC slice/sprint: a harm plan (tier 1 slice) in an S repo -> exit 5 with the reason; a matching Fable approve opens it; an edit closes it', () => {
+  const t = cliRepo('hgate-');
+  try {
+    t.g('init', '-q'); t.w('a', '0'); t.g('add', '.'); t.g('commit', '-qm', 'base');
+    t.w('runtime/slices/hp-t1.md', sliceDoc('hp-t1', 1, 'a.js', 'x', 'none'));
+    t.g('commit', '--allow-empty', '-qm', 'hp-t1: implement');
+    t.w('.claude/project-profile.json', '{"size":"S"}');
+    for (const args of [['slice', 'hp-t1'], ['sprint', 'hp']]) {
+      const r = t.run(...args);
+      assert.strictEqual(r.status, 5, r.stderr);
+      assert.match(r.stderr, /no runtime\/critic\/hp\.md/);
+      assert.match(r.stderr, /tier 1 slice hp-t1/);
+    }
+    t.w('runtime/critic/hp.md', '# Critic · hp\n\n## Triage\nauto: true\n');
+    const r = t.run('slice', 'hp-t1');
+    assert.strictEqual(r.status, 5);
+    assert.match(r.stderr, /tier 1 slice hp-t1/);
+    assert.match(r.stderr, /no runtime\/critic\/hp\.verdict/);
+    assert.match(r.stderr, /\(run \/bajzi:critic hp --verdict\)\s*$/);
+    assert.doesNotMatch(r.stderr, /\(run \/bajzi:critic hp\)/);
+    const hash = t.run('plan-hash', 'hp').stdout.trim();
+    t.w('runtime/critic/hp.verdict-r1.md', `# Verdict · hp\nmodel: fable\nround: 1\nplan-sha256: ${hash}\nverdict: approve\n`);
+    assert.strictEqual(t.run('slice', 'hp-t1').status, 0);
+    assert.strictEqual(t.run('sprint', 'hp').status, 0);
+    t.w('runtime/slices/hp-t1.md', sliceDoc('hp-t1', 1, 'a.js', 'x edited', 'none'));
+    assert.match(t.run('slice', 'hp-t1').stderr, /plan-sha256 mismatch/);
   } finally { t.rm(); }
 });
