@@ -2,7 +2,7 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
-## Unreleased
+## 1.58.0
 - Added: `worker --usage ... --by-project` appends one row per transcript project folder with weighted GLM and Claude tokens, sorted by GLM; `--json` adds a `projects` array. Worktree folders are separate rows. Default output unchanged.
 - Added: owner scripts `bajzi/bin/set-zai-project-key.sh` and `.ps1` store a per-project Z.ai key in `~/.claude/zai-keys/<name>.key` from hidden input (atomic write; bash dir 0700 / file 0600, PowerShell current-user-only ACL, verified). A bad or key-shaped name or a key outside printable ASCII 20-256 exits 2 with nothing written; the key and the argument are never printed. Re-run replaces the key in bash; the PowerShell script refuses to overwrite (exit 2 before the prompt), so on Windows changing a stored key = delete the file, then run it again; deleting the file resumes the shared key. The night-run `set-zai-key.sh` is unchanged.
 - Added: per-project Z.ai keys. `cc-router` resolves `ZAI_API_KEY` from `~/.claude/zai-keys/<name>.key`: `BAJZI_ZAI_KEY_NAME=<name>` first, else the project name (basename of the main repo of the cwd; worktrees map to it), else the shared chain (process env, Windows `HKCU`, `cc-router.env`) unchanged. An invalid name or a missing, empty or non-printable key file falls through, never an error. The launch log gets `zai-key=<name>|shared` (plus `zai-name=missing` when an explicit name was unusable) and `worker --status` prints `found (key: <name>|shared)`; the key itself is never printed. External reviewers may not read `~/.claude/zai-keys/**`.
