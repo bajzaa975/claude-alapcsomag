@@ -13,6 +13,7 @@
 //   both: sub-agents (CLAUDE_CODE_SUBAGENT_MODEL) -> glm_model      --model haiku -> glm_fast_model
 // State (all under ~/.claude):  worker-mode (claude|light|glm|tight)   cc-router.json (models)   cc-router.log
 //   bajzi/sessions/<session_id>.level  the level of ONE session (--level/--set from inside it)
+//   zai-keys/<name>.key  per-project Z.ai key (BAJZI_ZAI_KEY_NAME, else the project name), else the shared ZAI_API_KEY
 'use strict';
 const VERSION = '1.2.0';
 const { spawn, spawnSync, execFileSync } = require('child_process');
@@ -121,6 +122,27 @@ function secret(name) {   // 1. process env  2. Windows: User env in the registr
     }
   } catch (_) {}
   return '';
+}
+// ZAI_API_KEY (plan D1-D8): 1. BAJZI_ZAI_KEY_NAME  2. the project name (main repo of cwd)  3. secret() chain. Returns {key, source, missing}; never throws, never echoes a name or key.
+const ZAI_KEYS_DIR = path.join(DIR, 'zai-keys');
+function zaiName(n) { return typeof n === 'string' && /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,39}$/.test(n) && !/[A-Za-z0-9]{20,}\.[A-Za-z0-9]{10,}/.test(n) ? n : ''; }
+function zaiFile(n) {   // latin1 + ASCII-only trim: a BOM, UTF-16 or NUL byte stays in the text and fails the printable check (D7)
+  if (!zaiName(n)) return '';
+  try { const k = fs.readFileSync(path.join(ZAI_KEYS_DIR, n + '.key'), 'latin1').replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, ''); return /^[\x21-\x7E]{20,256}$/.test(k) ? k : ''; } catch (_) { return ''; }
+}
+function projectName() {
+  try {
+    const out = execFileSync('git', ['rev-parse', '--git-common-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], cwd: process.cwd() }).trim();
+    return out ? path.basename(path.dirname(path.resolve(process.cwd(), out))) : '';
+  } catch (_) { return ''; }
+}
+function zaiKey() {
+  const named = process.env.BAJZI_ZAI_KEY_NAME || '';
+  let k = named ? zaiFile(named) : '';
+  if (k) return { key: k, source: named, missing: false };
+  const p = projectName(); k = p ? zaiFile(p) : '';
+  if (k) return { key: k, source: p, missing: !!named };
+  return { key: secret('ZAI_API_KEY'), source: 'shared', missing: !!named };
 }
 function modelArg(a) { const i = a.indexOf('--model'); if (i >= 0 && a[i + 1]) return a[i + 1]; const j = a.find(x => x.startsWith('--model=')); return j ? j.slice(8) : ''; }
 function effective(provider, req) {
@@ -391,7 +413,8 @@ function workerAdmin() {
     console.log('glm effort      ' + m.geffort + (process.env.GLM_EFFORT ? '   (forced by GLM_EFFORT)' : ''));
     console.log('glm model       ' + m.big + (process.env.GLM_MODEL ? '   (forced by GLM_MODEL)' : ''));
     console.log('glm fast model  ' + m.fast + (process.env.GLM_FAST_MODEL ? '   (forced by GLM_FAST_MODEL)' : ''));
-    console.log('ZAI_API_KEY     ' + (secret('ZAI_API_KEY') ? 'found' : 'MISSING'));
+    const zk = zaiKey();
+    console.log('ZAI_API_KEY     ' + (zk.key ? 'found (key: ' + zk.source + ')' : 'MISSING'));
     const rv = resolveReviewer();
     console.log('reviewer        ' + rv.value + ' (' + rv.src + ')');
     console.log('kimi model      ' + kimiModel() + (process.env.KIMI_MODEL ? '   (forced by KIMI_MODEL)' : ''));
@@ -446,9 +469,11 @@ for (const k of Object.keys(env)) if (/^(ANTHROPIC_|CLAUDE_CODE_SUBAGENT_MODEL$|
 // file-lock (spec §6.21): a headless child shares its parent session's file locks.
 if (process.env.BAJZI_LOCK_OWNER || process.env.CLAUDE_CODE_SESSION_ID) env.BAJZI_LOCK_OWNER = process.env.BAJZI_LOCK_OWNER || process.env.CLAUDE_CODE_SESSION_ID;
 const asked = modelArg(args);
+let zaiTok = [];   // launch-log tokens naming the GLM key source (never the key or the requested name)
 
 if (provider === 'glm') {
-  const key = secret('ZAI_API_KEY'); if (!key) die('ZAI_API_KEY not found (environment variable, or a line in ' + ENV_FILE + ').', 78);
+  const zk = zaiKey(), key = zk.key; if (!key) die('ZAI_API_KEY not found (environment variable, or a line in ' + ENV_FILE + ').', 78);
+  zaiTok = ['zai-key=' + zk.source].concat(zk.missing ? ['zai-name=missing'] : []);
   const m = models();
   Object.assign(env, { ANTHROPIC_BASE_URL: 'https://api.z.ai/api/anthropic', ANTHROPIC_AUTH_TOKEN: key,
     ANTHROPIC_DEFAULT_OPUS_MODEL: glmMain(m), ANTHROPIC_DEFAULT_SONNET_MODEL: glmMain(m), ANTHROPIC_DEFAULT_HAIKU_MODEL: m.fast,
@@ -640,7 +665,7 @@ function guardPermissions() {
 }
 if (provider !== 'claude') marker = guardPermissions();
 
-logLaunch(provider, asked, marker);
+logLaunch(provider, asked, [marker].concat(zaiTok).filter(Boolean));
 const exe = claudeExe();
 const child = spawn(exe, PREFIX.concat(args), { stdio: 'inherit', env });
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { try { child.kill(s); } catch (_) {} });

@@ -19,10 +19,11 @@ function run(entry, args, extraEnv = {}, opts = {}) {   // opts.cwd: the router'
     CLAUDE_CONFIG_DIR: path.join(dir, 'cfg'),   // the permission guard reads <config>/settings.json: never the real one
     CC_GLM_PEAK_OK: '1',   // A4 adds the peak refusal; every other test must not depend on the clock
     BAJZI_STATUS_DIR: path.join(dir, 'sessions'),   // session level files land in the sandbox, never the real home
+    HOME: path.join(dir, 'home'), USERPROFILE: path.join(dir, 'home'),   // fake home: ~/.claude/zai-keys and cc-router.env never come from the real one
   });
   // The test process may run inside Claude Code: its session id must never reach the router unless a test sets it.
   for (const k of ['CC_WORKER_MODE', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'BAJZI_HOME', 'BAJZI_SESSION_LEVEL', 'BAJZI_LOCK_OWNER',
-    'GLM_MODEL', 'GLM_FAST_MODEL', 'GLM_ORCHESTRATOR_MODEL', 'GLM_ORCHESTRATOR_EFFORT', 'GLM_EFFORT', 'KIMI_API_KEY', 'KIMI_MODEL', 'KIMI_BASE_URL']) delete env[k];
+    'GLM_MODEL', 'GLM_FAST_MODEL', 'GLM_ORCHESTRATOR_MODEL', 'GLM_ORCHESTRATOR_EFFORT', 'GLM_EFFORT', 'KIMI_API_KEY', 'KIMI_MODEL', 'KIMI_BASE_URL', 'BAJZI_ZAI_KEY_NAME']) delete env[k];
   for (const [k, v] of Object.entries(extraEnv)) {
     for (const o of Object.keys(env)) if (o !== k && o.toUpperCase() === k.toUpperCase()) delete env[o];   // win32 copies PATH as Path
     if (v === '' || v === undefined) delete env[k]; else env[k] = v;
@@ -1008,4 +1009,98 @@ test('--status shows reviewer, kimi model and KIMI_API_KEY found/MISSING, never 
   assert.match(m.stdout, /^reviewer +opus \(default\)$/m); assert.match(m.stdout, /^kimi model +kimi-k3$/m); assert.match(m.stdout, /^KIMI_API_KEY +MISSING$/m);
   const f = c.go(['--status'], 'worker', { KIMI_API_KEY: 'sekrit-kimi', KIMI_MODEL: 'kimi-x' });
   assert.match(f.stdout, /^KIMI_API_KEY +found$/m); assert.match(f.stdout, /^kimi model +kimi-x/m); assert.doesNotMatch(f.stdout + f.stderr, /sekrit-kimi/);
+});
+
+// --- per-project Z.ai keys (~/.claude/zai-keys/<name>.key) ---
+const gitIn = (cwd, ...a) => { const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8' }); assert.strictEqual(r.status, 0, r.stderr); return r.stdout; };
+const KEY = n => 'dummy-' + n + '-keyaaaaaaaaaaaaaaaa';   // >= 20 printable chars
+function zctx(keys = {}) {   // a fake HOME with key files; returns the env that points the router at it
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-zhome-')), kd = path.join(home, '.claude', 'zai-keys');
+  fs.mkdirSync(kd, { recursive: true });
+  for (const [n, v] of Object.entries(keys)) fs.writeFileSync(path.join(kd, n + '.key'), v);
+  return { home, kd, env: { HOME: home, USERPROFILE: home } };
+}
+function zrepo(name) {   // <tmp>/<name> with one commit; GIT_CEILING keeps a repo above tmp from mattering
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-zrepo-')), d = path.join(root, name);
+  fs.mkdirSync(d); gitIn(d, 'init', '-q'); gitIn(d, 'commit', '--allow-empty', '-q', '-m', 'x');
+  return d;
+}
+const zrun = (e, a, env, o) => run(e, a, Object.assign({}, FULLENV, env), o);   // FULLENV: the fake child prints its whole env
+const token = r => r.childEnv.ANTHROPIC_AUTH_TOKEN;
+const logOf = r => fs.readFileSync(path.join(r.dir, 'cc-router.log'), 'utf8');
+function noLeak(r, ...keys) {
+  const text = [r.stderr, r.stdout.split('\n').filter(l => !l.startsWith('FAKE_CLAUDE ')).join('\n'), (() => { try { return logOf(r); } catch (_) { return ''; } })()].join('\n');
+  for (const k of keys) assert.ok(!text.includes(k), 'key leaked');
+}
+test('zai-keys: BAJZI_ZAI_KEY_NAME with a key file wins over the project key and the process env; log says zai-key=<name>', () => {
+  const z = zctx({ alpha: KEY('alpha'), proj: KEY('proj') }), repo = zrepo('proj');
+  const r = zrun('glm', ['-p', 'x'], Object.assign({ BAJZI_ZAI_KEY_NAME: 'alpha', ZAI_API_KEY: 'env-key-env-key-env-key' }, z.env), { cwd: repo });
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.strictEqual(token(r), KEY('alpha'));
+  assert.match(logOf(r), /zai-key=alpha(?: |$)/); assert.doesNotMatch(logOf(r), /zai-name=missing/);
+  noLeak(r, KEY('alpha'), KEY('proj'), 'env-key-env-key-env-key');
+});
+test('zai-keys: project key (cwd repo name) beats a ZAI_API_KEY in the process env', () => {
+  const z = zctx({ proj: KEY('proj') }), repo = zrepo('proj');
+  const r = zrun('glm', ['-p', 'x'], Object.assign({ ZAI_API_KEY: 'env-key-env-key-env-key' }, z.env), { cwd: repo });
+  assert.strictEqual(token(r), KEY('proj'));
+  assert.match(logOf(r), /zai-key=proj(?: |$)/);
+  noLeak(r, KEY('proj'), 'env-key-env-key-env-key');
+});
+test('zai-keys: a subdirectory of the project and a linked worktree resolve the main repo key', () => {
+  const z = zctx({ proj: KEY('proj'), wt: KEY('wt') }), repo = zrepo('proj');
+  fs.mkdirSync(path.join(repo, 'sub', 'deep'), { recursive: true });
+  assert.strictEqual(token(zrun('glm', ['-p', 'x'], z.env, { cwd: path.join(repo, 'sub', 'deep') })), KEY('proj'));
+  const wt = path.join(path.dirname(repo), 'wt'); gitIn(repo, 'worktree', 'add', '-q', wt, '-b', 'b1');
+  assert.strictEqual(token(zrun('glm', ['-p', 'x'], z.env, { cwd: wt })), KEY('proj'));   // 'wt.key' exists but the main repo name wins
+});
+test('zai-keys: named key missing inside a project with its own key -> project key, log has zai-key=<project> and zai-name=missing, never the name', () => {
+  const z = zctx({ proj: KEY('proj') }), repo = zrepo('proj');
+  const r = zrun('glm', ['-p', 'x'], Object.assign({ BAJZI_ZAI_KEY_NAME: 'nosuchname' }, z.env), { cwd: repo });
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.strictEqual(token(r), KEY('proj'));
+  const l = logOf(r).trim().split('\n').pop().split(' ');
+  assert.ok(l.includes('zai-key=proj') && l.includes('zai-name=missing'), l.join(' '));
+  assert.ok(!logOf(r).includes('nosuchname'));
+});
+test('zai-keys: fallbacks to the shared chain (no key file, cwd outside git, invalid names, bad key files); no lookup error', () => {
+  const bad = { empty: '', short: 'tooshort', nul: 'abcdefghij\0klmnopqrstuvwxyz', bom: '\uFEFF' + KEY('bom'), sp: 'aaaaaaaaaa bbbbbbbbbbbbb',
+    '.hidden': KEY('hidden'), [ 'a'.repeat(41)]: KEY('long'), ['a'.repeat(24) + '.' + 'b'.repeat(12)]: KEY('shaped') };
+  const z = zctx(bad);
+  fs.writeFileSync(path.join(z.kd, 'utf16.key'), Buffer.from('\uFEFF' + KEY('u16'), 'utf16le'));
+  fs.mkdirSync(path.join(z.kd, 'isdir.key'));   // unreadable as a file
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-nogit-'));
+  const shared = (name, extra = {}) => { const r = zrun('glm', ['-p', 'x'], Object.assign({ BAJZI_ZAI_KEY_NAME: name }, z.env, extra), { cwd });
+    assert.strictEqual(r.code, 0, name + ': ' + r.stderr); assert.strictEqual(token(r), 'test-key', name); assert.match(logOf(r), /zai-key=shared zai-name=missing/); noLeak(r, 'test-key-never'); return r; };
+  for (const n of ['nofile', 'empty', 'short', 'nul', 'bom', 'sp', 'utf16', 'isdir', '.hidden', '../x', 'a/b', 'a'.repeat(41), 'a'.repeat(24) + '.' + 'b'.repeat(12)]) shared(n);
+  // no name at all, outside git: shared, and no zai-name token
+  const r = zrun('glm', ['-p', 'x'], z.env, { cwd }); assert.strictEqual(token(r), 'test-key'); assert.match(logOf(r), /zai-key=shared/); assert.doesNotMatch(logOf(r), /zai-name/);
+  // git not runnable
+  const g = zrun('glm', ['-p', 'x'], Object.assign({ PATH: path.dirname(process.execPath) }, z.env), { cwd: zrepo('proj') }); assert.strictEqual(g.code, 0, g.stderr); assert.strictEqual(token(g), 'test-key');
+});
+test('zai-keys: a bad key file never leaks bytes and the child exit code is returned; a trailing newline is trimmed', () => {
+  const z = zctx({ proj: 'abcdefghij\0SECRETSECRETSECRET' });
+  const r = zrun('glm', ['-e', 'process.exit(7)'], z.env, { cwd: zrepo('proj'), CC_CLAUDE_PREFIX_ARGS: '' });
+  const r2 = zrun('glm', ['-p', 'x'], z.env, { cwd: zrepo('proj') });
+  assert.strictEqual(token(r2), 'test-key'); noLeak(r2, 'SECRETSECRETSECRET'); noLeak(r, 'SECRETSECRETSECRET');
+  const z2 = zctx({ proj: KEY('nl') + '\r\n' });
+  assert.strictEqual(token(zrun('glm', ['-p', 'x'], z2.env, { cwd: zrepo('proj') })), KEY('nl'));
+});
+test('zai-keys: a key-shaped BAJZI_ZAI_KEY_NAME is never logged, printed by --status or --log', () => {
+  const z = zctx(), shaped = 'a'.repeat(24) + '.' + 'b'.repeat(12);
+  const r = zrun('glm', ['-p', 'x'], Object.assign({ BAJZI_ZAI_KEY_NAME: shaped }, z.env));
+  assert.strictEqual(r.code, 0, r.stderr); assert.ok(!logOf(r).includes(shaped)); assert.ok(!r.stderr.includes(shaped));
+  const s = run('worker', ['--status'], Object.assign({ BAJZI_ZAI_KEY_NAME: shaped }, z.env)); assert.ok(!s.stdout.includes(shaped)); assert.match(s.stdout, /^ZAI_API_KEY\s+found \(key: shared\)$/m);
+  const l = run('worker', ['--log'], Object.assign({ BAJZI_ZAI_KEY_NAME: shaped }, z.env)); assert.ok(!l.stdout.includes(shaped));
+});
+test('zai-keys: worker --status prints found (key: <name>) / found (key: shared) / MISSING; kimi lookup is unchanged; non-glm launches log no zai token', () => {
+  const z = zctx({ proj: KEY('proj') });
+  const st = (env, cwd) => run('worker', ['--status'], Object.assign({}, z.env, env), { cwd });
+  const a = st({ BAJZI_ZAI_KEY_NAME: 'proj' }); assert.match(a.stdout, /^ZAI_API_KEY\s+found \(key: proj\)$/m); noLeak(a, KEY('proj'));
+  assert.match(st({}, zrepo('proj')).stdout, /^ZAI_API_KEY\s+found \(key: proj\)$/m);
+  assert.match(st({}).stdout, /^ZAI_API_KEY\s+found \(key: shared\)$/m);
+  assert.match(st({ ZAI_API_KEY: '' }).stdout, /^ZAI_API_KEY\s+MISSING$/m);
+  const k = zrun('kimi', ['-p', 'x'], Object.assign({ KIMI_API_KEY: 'kk', BAJZI_ZAI_KEY_NAME: 'proj' }, z.env), { cwd: zrepo('proj') });
+  assert.strictEqual(token(k), 'kk'); assert.doesNotMatch(logOf(k), /zai-/);
+  const w = zrun('worker', ['-p', 'x'], z.env); assert.doesNotMatch(logOf(w), /zai-/);
 });

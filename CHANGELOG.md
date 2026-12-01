@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## Unreleased
+- Added: per-project Z.ai keys. `cc-router` resolves `ZAI_API_KEY` from `~/.claude/zai-keys/<name>.key`: `BAJZI_ZAI_KEY_NAME=<name>` first, else the project name (basename of the main repo of the cwd; worktrees map to it), else the shared chain (process env, Windows `HKCU`, `cc-router.env`) unchanged. An invalid name or a missing, empty or non-printable key file falls through, never an error. The launch log gets `zai-key=<name>|shared` (plus `zai-name=missing` when an explicit name was unusable) and `worker --status` prints `found (key: <name>|shared)`; the key itself is never printed. External reviewers may not read `~/.claude/zai-keys/**`.
+
 ## 1.57.0
 - Fixed: the evidence pack's gate counts accept both reporter formats, TAP `# pass N` and the node default `ℹ pass N`.
 - Added: `FC merge-ready <stem>` prints `merge-ready: yes` (exit 0) or `merge-ready: no` with one reason per failed condition (exit 2), from the evidence pack: CI green or none, latest review CLEAN, every acceptance row pass, diff inside the slices' files, no four-limits item marked yes, cross-review present when required, and every `Interfaces:` point's test passing on this tree and in a temporary worktree of the other branch (unavailable, behind or unfetchable other branch = unverified = not ready). A pack older than HEAD is `no (stale evidence)`; it also runs the read-only `gh pr checks` itself and refuses failing, pending or unknown CI. It is read-only: it never sets a label, merges or calls a gh write subcommand.
