@@ -317,7 +317,8 @@ single-instance per night dir (`watch.pid`, `supervise.pid`, the shared live-and
 **Interactive session** — the wiring in `bajzi/hooks/hooks.json`:
 ```
 SessionStart (matcher startup|clear|compact|resume)
-  handoff-load.sh          -> loads runtime/handoff/<branch-slug>.md (legacy runtime/HANDOFF.md)
+  handoff-load.sh          -> loads runtime/handoff/<branch-slug>.md (legacy runtime/HANDOFF.md); older than
+                              HANDOFF_STALE_DAYS (3) -> STALE banner first in additionalContext
   methodology-guard.sh     -> nags if no .claude/METHODOLOGY (startup|clear|resume only)
   day-run-mode.sh          -> saver level + day-run routing table, gated by lib-saver-level.sh
                                (silent {} unless day-run is on, CC_WORKER_MODE is set, or the
@@ -926,6 +927,14 @@ blocks). Tests: `mode.sh` case 12t (the causes: 12t2 off-list, 12t4/12t4b no-all
 
 **Config knobs**: `BAJZI_SAVER_LAUNCHER` (default `glm`) — the command L1/L2 check is on `PATH`
 before offering the saver block at all; `CC_PEAK_LOG` (default `~/.claude/glm-peak-refusals.log`).
+
+**handoff-load.sh staleness**: the age comes from the leading `YYYY-MM-DD[ HH:MM]` of the handover's
+`Updated:` line (any ` · Task: ...` tail ignored; GNU `date -d`, else BSD `date -j -f`); a missing,
+unparsable or future date falls back to the file mtime (`HANDOFF_NOW` epoch overrides "now", tests
+only). Older than `HANDOFF_STALE_DAYS` (default 3) days -> `additionalContext` starts with a
+`STALE HANDOFF: last updated <n> days ago (<date>) ...` banner (before "The contents of ...", never
+cut by the size cap below) and the `systemMessage` age text ends with `STALE`. Any date failure: no
+banner, valid JSON, exit 0. The age text and the banner share one age calculation.
 
 **handoff-load.sh size cap**: the handover injected as `additionalContext` (after the PROMPT
 section is stripped) is capped at `HANDOFF_CAP_BYTES` (8000, top of the script). A longer one is cut

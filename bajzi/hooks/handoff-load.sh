@@ -65,23 +65,44 @@ json_escape() {
 # The stat flags are platform-dependent (GNU vs BSD), so we try both; empty if neither works.
 mtime_of() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || printf ''; }
 
-# The age of a handover. At startup an old handover can mislead, so we print it — but only if
-# we can determine it; otherwise the age is simply omitted.
-age_suffix() {
-    local m n h
-    m=$(mtime_of "$1")
-    n=$(date +%s 2>/dev/null || printf '')
-    if [ -z "$m" ] || [ -z "$n" ] || ! [ "$m" -le "$n" ] 2>/dev/null; then
-        printf ''
-        return
+# Age of a handover, computed ONCE per file into AGE_S (seconds, empty if unknown) and AGE_DATE.
+# Source: the leading YYYY-MM-DD[ HH:MM] of its "Updated:" line (tail like " · Task: x" ignored),
+# parsed with GNU `date -d`, else BSD `date -j -f`; a missing, unparsable or future date falls back
+# to the file mtime. HANDOFF_NOW (epoch seconds) overrides "now" (tests). Never fails the hook.
+age_info() {
+    local n m u d t
+    AGE_S=""; AGE_DATE=""
+    n="${HANDOFF_NOW:-$(date +%s 2>/dev/null || printf '')}"
+    [ -n "$n" ] || return 0
+    u=$(sed -n 's/^Updated:[[:space:]]*\([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\)\(.\)\{0,1\}\([0-9]\{2\}:[0-9]\{2\}\)\{0,1\}.*/\1 \3/p' "$1" 2>/dev/null | head -1)
+    d=${u%% *}; t=${u#* }; [ -z "$t" ] && t="00:00"
+    if [ -n "$d" ]; then
+        m=$(date -d "$d $t" +%s 2>/dev/null || date -j -f '%Y-%m-%d %H:%M' "$d $t" +%s 2>/dev/null || printf '')
+        if [ -n "$m" ] && [ "$m" -le "$n" ] 2>/dev/null; then
+            AGE_S=$(( n - m )); AGE_DATE=$d; return 0
+        fi
     fi
-    h=$(( (n - m) / 3600 ))
+    m=$(mtime_of "$1")
+    if [ -n "$m" ] && [ "$m" -le "$n" ] 2>/dev/null; then
+        AGE_S=$(( n - m ))
+        AGE_DATE=$(date -d "@$m" +%F 2>/dev/null || date -r "$m" +%F 2>/dev/null || printf '')
+    fi
+    return 0
+}
+
+# Age text from AGE_S; omitted when unknown.
+age_text() {
+    local h
+    [ -n "$AGE_S" ] || return 0
+    h=$(( AGE_S / 3600 ))
     if [ "$h" -lt 24 ]; then
         printf ' (updated %sh ago)' "$h"
     else
         printf ' (updated %s days ago — check whether it is still current)' "$(( h / 24 ))"
     fi
 }
+
+age_suffix() { age_info "$1"; age_text; }
 
 # Terminal message only, no model context — used when we deliberately load nothing.
 emit_msg_only() {
@@ -164,7 +185,14 @@ prompt=$(awk '
     flag && c == 1             { print }
 ' "$f" 2>/dev/null)
 
-age_sfx=$(age_suffix "$f")
+age_info "$f"
+age_sfx=$(age_text)
+banner=""
+if [ -n "$AGE_S" ] && [ "$AGE_S" -gt "$(( ${HANDOFF_STALE_DAYS:-3} * 86400 ))" ] 2>/dev/null; then
+    age_sfx="$age_sfx — STALE"
+    banner=$(printf 'STALE HANDOFF: last updated %s days ago (%s). Treat its "where we are", NEXT STEP and anything "waiting on you" as possibly outdated: verify against current git state, open PRs and any knowledge-store or panel context injected at this session start before acting or telling the owner something waits on them.\n\n' \
+        "$(( AGE_S / 86400 ))" "$AGE_DATE")
+fi
 
 if [ -n "$prompt" ]; then
     msg=$(printf 'HANDOFF loaded: %s%s%s%s\n\nSUGGESTED OPENING PROMPT — paste it, or edit it:\n%s\n%s\n%s' \
@@ -197,8 +225,8 @@ if [ "$(printf '%s' "$ctx_body" | wc -c)" -gt "$HANDOFF_CAP_BYTES" ]; then
         "$ctx_body" "$HANDOFF_CAP_BYTES" "$f")
 fi
 
-ctx_json=$(printf 'The contents of %s (the previous session handover for this task) — continue from this, do NOT re-read the whole repo:\n\n%s' \
-    "$f" "$ctx_body" | json_escape)
+ctx_json=$(printf '%sThe contents of %s (the previous session handover for this task) — continue from this, do NOT re-read the whole repo:\n\n%s' \
+    "$banner" "$f" "$ctx_body" | json_escape)
 
 printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}' \
     "$msg_json" "$ctx_json"
