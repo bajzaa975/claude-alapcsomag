@@ -73,11 +73,8 @@ function outsideFiles(cwd, base, union) {
   return cand.filter((f) => !RELEASE(f) || touch.get(f) !== false);
 }
 
-function run(cwd, args) {
-  const [stem, ...rest] = args;
-  if (!stem || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(stem)) throw new Error('usage: evidence <stem> [--gate <gate-log>]');
-  let gate = null;
-  if (rest.length) { if (rest[0] !== '--gate' || !rest[1] || rest.length > 2) throw new Error('usage: evidence <stem> [--gate <gate-log>]'); gate = rest[1]; }
+// Slices, files union and base of a plan; shared with merge-ready (one diff check).
+function load(cwd, stem) {
   const sdir = path.join(cwd, 'runtime', 'slices');
   const ids = C.sliceIds(cwd, stem).sort((a, b) => +a.split('-t').pop() - +b.split('-t').pop());
   if (!ids.length) throw new Error(`no runtime/slices/${stem}-t<N>.md`);
@@ -94,6 +91,15 @@ function run(cwd, args) {
     if (m) { base = m[1]; break; }
   }
   if (gitOut(cwd, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]) === null) throw new Error(`base ref not found: ${base}`);
+  return { slices, union, base };
+}
+
+function run(cwd, args) {
+  const [stem, ...rest] = args;
+  if (!stem || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(stem)) throw new Error('usage: evidence <stem> [--gate <gate-log>]');
+  let gate = null;
+  if (rest.length) { if (rest[0] !== '--gate' || !rest[1] || rest.length > 2) throw new Error('usage: evidence <stem> [--gate <gate-log>]'); gate = rest[1]; }
+  const { slices, union, base } = load(cwd, stem);
   const tip = (gitOut(cwd, ['rev-parse', 'HEAD']) || '').trim();
 
   const L = [`# Evidence · ${stem}`, `tip: ${tip}`, `base: ${base}`];
@@ -135,4 +141,4 @@ function run(cwd, args) {
   return { out: `evidence: runtime/evidence/${stem}.md\n${L.filter((l) => /^(CI|gate|cross-review|diff):/.test(l)).join('\n')}\n`, code };
 }
 
-module.exports = { run, isJoint, needsCrossReview };
+module.exports = { run, load, outsideFiles, isJoint, needsCrossReview };
