@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.59.1
+- Fixed: the rtk hook no longer rewrites state-changing git (`git commit`, `push`, `add`, `-C`/`-c` and the rest) to `rtk git ...`, which auto mode cannot classify and which stalled unattended panes on a permission prompt; setup adds them to the rtk `exclude_commands` and `check.js` reports missing ones. Read-only git still compresses.
+
 ## 1.59.0
 - Added: `handoff-load.sh` flags a handover older than 3 days (`HANDOFF_STALE_DAYS`; age from its `Updated:` line, else file mtime): a `STALE HANDOFF` banner opens the model context (outside the size cap) and the terminal message says STALE. The owner-questions rule gains a line: never claim a step waits on the owner from a handoff alone.
 

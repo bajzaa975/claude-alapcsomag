@@ -1508,7 +1508,7 @@ writes, creates or deletes anything (test `check.js is read-only: no file under 
   - `rtk` on PATH (`.exe/.cmd/.bat` on Windows) → `rtk-missing`; the rtk config
     (`%APPDATA%\rtk\config.toml` on Windows, `$XDG_CONFIG_HOME` or `~/.config/rtk/config.toml`
     elsewhere) → `rtk-config-missing`; each absent `rtk.exclude_commands` entry →
-    `rtk-exclude-missing`.
+    `rtk-exclude-missing`. The list holds the state-changing git subcommands plus `git -C`/`git -c`, so they reach Claude Code unrewritten (auto mode cannot classify `rtk git ...`); read-only git still compresses.
   - `~/.claude/bajzi-mode` exists → `bajzi-mode-missing`.
   - `~/.claude/bajzi/config.json` through `reviewer-models.js:load` → `reviewer-models-invalid
     <why>` (missing file included); a valid list that differs from `bajzi_config.reviewer_models`
@@ -2720,8 +2720,8 @@ Current versions (the `release.test.js` row reads the first line below):
 
 | Release unit | Current version | Where the version lives |
 |---|---|---|
-| bajzi plugin release | 1.59.0 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
-| `bajzi-cowork` variant | 1.59.0 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
+| bajzi plugin release | 1.59.1 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
+| `bajzi-cowork` variant | 1.59.1 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
 | `cache-timer`, `nightrun-pane` mods | 0.1.0 | each mod's own `.claude-plugin/plugin.json` and its marketplace entry |
 
 Steps for a bajzi release (details and the reinstall are in §8.3):

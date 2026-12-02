@@ -289,7 +289,7 @@ test('real manifest: new blocks present, GSD retired, no GSD permissions left', 
   assert.deepStrictEqual(Object.keys(m.user_mcps).sort(), ['code-review-graph', 'token-savior']);
   assert.strictEqual(m.statusline.target, '~/.claude/bajzi/statusline.js');
   assert.ok(m.forbidden_leftovers.paths.includes('~/.claude/gsd-core'));
-  assert.deepStrictEqual(m.rtk.exclude_commands, ['ssh', 'scp', 'curl', 'keyring', 'deploy', 'release', 'publish', 'migrate']);
+  assert.deepStrictEqual(m.rtk.exclude_commands, ['ssh', 'scp', 'curl', 'keyring', 'deploy', 'release', 'publish', 'migrate', 'git commit', 'git push', 'git merge', 'git rebase', 'git checkout', 'git switch', 'git worktree', 'git tag', 'git reset', 'git stash', 'git add', 'git rm', 'git mv', 'git restore', 'git clean', 'git pull', 'git fetch', 'git cherry-pick', 'git revert', 'git am', 'git apply', 'git branch', 'git gc', 'git submodule', 'git config', 'git -C', 'git -c']);
   assert.ok(Array.isArray(m.secret_patterns));
   const sm = JSON.stringify(m.settings_merge);
   assert.ok(!sm.includes('gsd-core') && !sm.includes('.planning') && !sm.includes('STATE.md'), sm);
@@ -875,4 +875,20 @@ test('check.js is read-only with the CLI health part on: no file under HOME chan
   assert.doesNotMatch(r.out, /claude CLI check skipped/);
   run(m, ['--json']);
   assert.deepStrictEqual(snap(), before);
+});
+
+test('rtk hook passes state-changing git through, still rewrites read-only git', t => {
+  if (spawnSync('rtk', ['--version']).status !== 0) return t.skip('rtk not on PATH');
+  const xdg = fs.mkdtempSync(path.join(os.tmpdir(), 'bajzi-rtk-'));
+  fs.mkdirSync(path.join(xdg, 'rtk'));
+  const list = JSON.parse(fs.readFileSync(REAL_MANIFEST, 'utf8')).rtk.exclude_commands.map(c => JSON.stringify(c)).join(', ');
+  fs.writeFileSync(path.join(xdg, 'rtk', 'config.toml'), `[hooks]\nexclude_commands = [${list}]\n`);
+  const hook = command => spawnSync('rtk', ['hook', 'claude'], {
+    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }),
+    env: Object.assign({}, process.env, { XDG_CONFIG_HOME: xdg }), encoding: 'utf8',
+  }).stdout || '';
+  for (const c of ['git commit -m x', 'git add . && git commit -m y', 'git -C /x commit -m y', 'git -c user.name=a commit', 'cd /x && git push']) {
+    assert.ok(!hook(c).includes('updatedInput'), c);
+  }
+  assert.ok(hook('git status').includes('"rtk git status"'));
 });
