@@ -232,6 +232,16 @@ test('owner-only limits: deploy no longer blocks; money / outside party / deleti
   denied(await run('calls a webhook'), /^owner only: .*outside party/);
 });
 
+test('owner-only limits: webhook in a redact/mask/filter context passes; every send mention still denies', async () => {
+  stamp();
+  const run = (finding) => gate(fcCmd('runtime/findings/s1-r2.md'), { cwd: repo({ finding }) });
+  for (const t of ['the log filter must redact API keys and webhook URLs', 'mask the webhook URL in error output', 'scrub webhook secrets from the dump'])
+    assert.strictEqual((await run(t)).res, null, t);
+  for (const t of ['posts to the webhook on failure', 'the webhook gets the payload', 'the webhook receives the data', 'data is sent to the webhook', 'fires the webhook',
+    'redact the key, then post to the webhook', 'redact the key and post to the webhook URL', 'redact webhook URLs and fires the webhook'])
+    denied(await run(t), /^owner only: .*outside party/);
+});
+
 // ---- sibling repo anchor, subject binds the repo, fail-closed list ----
 const HOME_RUN = (d) => ({ cwd: d, env: { CLAUDE_PROJECT_DIR: d } });
 const pid = (d) => `proj-${path.basename(d)}`;

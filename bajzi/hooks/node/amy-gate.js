@@ -26,6 +26,9 @@ const LIMITS = [ // the owner-only limits (keys/tokens/passwords is the slice fi
   ['an outside party', /\b(send mail|e-?mail to|webhook|sms to|post to (slack|teams))\b/i],
   ['deletion', /\b(rm -rf|delete branch|drop table|drop database|truncate table|force-push|push --force|reset --hard|git clean -f\w*|delete (the )?(repo|data|artifact|database))\b/i],
 ];
+// A webhook mention is exempt only inside "<redact|mask|filter|scrub|strip|hide> [filler words] webhook url/secret/token(s)";
+// the gap is an allow-list of filler words, so any other word (a send verb, a comma, "to") keeps the span from matching (fail closed).
+const REDACT_WEBHOOK = /\b(?:redact|mask|filter|scrub|strip|hide)\w*\s+(?:(?:the|a|an|any|all|every|and|or|in|from|of|api|keys?|secrets?|tokens?|passwords?|credentials?)\s+)*webhook\s+(?:urls?|secrets?|tokens?)\b/gi;
 // ponytail: a hand-made .git file can point a folder at a registered repo's common dir; same ceiling class as a hand-written fixer file.
 // The bus knows only a project's main checkout, so a worktree resolves to the parent of its `.git` common dir.
 function mainRoot(dir) {
@@ -111,7 +114,7 @@ function body(input) {
   const doc = F.parse(text);
   if (doc.kind !== 'findings' || doc.round !== 2 || doc.slice !== p.slice) return no('the findings file is not the round-2 file of this slice');
   const open = doc.findings.filter((f) => f.status !== 'resolved');
-  const txt = open.map((f) => Object.values(f).filter((v) => typeof v === 'string').join('\n')).join('\n');
+  const txt = open.map((f) => Object.values(f).filter((v) => typeof v === 'string').join('\n')).join('\n').replace(REDACT_WEBHOOK, ' ');
   const hit = LIMITS.find(([, re]) => re.test(txt));
   if (hit) return { kind: 'deny', rule: 'amy-gate', reason: `owner only: an open finding touches ${hit[0]}` };
   return null;

@@ -1050,7 +1050,7 @@ has a line for the slice (the file is a round-2-grammar file titled `round 3`); 
 
 **Owner-only exceptions** (deny with a reason starting `owner only:` even with a valid stamp): a path in the slice file's `files:` that
 `lib/secret-rules.js` `matchProtected` flags (`.env`, `.secrets`, manifest `secret_patterns`; a missing slice file skips this part), or an open
-round-2 finding whose text matches one of the four limits (keys/tokens/passwords is the files screen above; money: payment, billing, invoice, refund, charge card; sending to an outside party: send mail, e-mail to, webhook, sms to, post to slack/teams; deletion: `rm -rf`, delete branch, drop table/database, truncate table, force-push, `push --force`, `reset --hard`, `git clean -f`, delete the repo/data/artifact/database). The deny reason names the limit. Deploy and release do not block here (going live has its own rule). The keyword list is a heuristic; a classifier if it misfires.
+round-2 finding whose text matches one of the four limits (keys/tokens/passwords is the files screen above; money: payment, billing, invoice, refund, charge card; sending to an outside party: send mail, e-mail to, webhook (exempt only in a redact/mask/filter/scrub/strip/hide context before `webhook url/secret/token`, with only filler words between), sms to, post to slack/teams; deletion: `rm -rf`, delete branch, drop table/database, truncate table, force-push, `push --force`, `reset --hard`, `git clean -f`, delete the repo/data/artifact/database). The deny reason names the limit. Deploy and release do not block here (going live has its own rule). The keyword list is a heuristic; a classifier if it misfires.
 
 **Threat model.** Holds: the session cannot mint or fake a stamp (the authority is server-computed, not settable by a sender, re-checked at read
 time for this pane, read with the claude process's env so the session cannot point the hook at a fake server, single use per id across all worktrees of the project). A hand-made `.git` file can point a folder at a registered repo's common dir; same ceiling class as a hand-written fixer file.
@@ -2742,8 +2742,8 @@ Current versions (the `release.test.js` row reads the first line below):
 
 | Release unit | Current version | Where the version lives |
 |---|---|---|
-| bajzi plugin release | 1.60.3 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
-| `bajzi-cowork` variant | 1.60.3 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
+| bajzi plugin release | 1.60.5 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
+| `bajzi-cowork` variant | 1.60.5 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
 | `cache-timer`, `nightrun-pane` mods | 0.1.0 | each mod's own `.claude-plugin/plugin.json` and its marketplace entry |
 Skill descriptions stay short: purpose + trigger phrases only; they load into every session's start-up context.
 
