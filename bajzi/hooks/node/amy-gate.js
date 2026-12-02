@@ -26,6 +26,13 @@ const LIMITS = [ // the owner-only limits (keys/tokens/passwords is the slice fi
   ['an outside party', /\b(send mail|e-?mail to|webhook|sms to|post to (slack|teams))\b/i],
   ['deletion', /\b(rm -rf|delete branch|drop table|drop database|truncate table|force-push|push --force|reset --hard|git clean -f\w*|delete (the )?(repo|data|artifact|database))\b/i],
 ];
+// ponytail: a hand-made .git file can point a folder at a registered repo's common dir; same ceiling class as a hand-written fixer file.
+// The bus knows only a project's main checkout, so a worktree resolves to the parent of its `.git` common dir.
+function mainRoot(dir) {
+  const c = spawnSync('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { timeout: 4000, encoding: 'utf8' });
+  const cd = c.stdout ? c.stdout.trim() : '';
+  return !c.error && c.status === 0 && path.basename(cd) === '.git' ? fs.realpathSync(path.dirname(cd)) : fs.realpathSync(dir);
+}
 const unquote = (s) => s.replace(/^(["'])(.*)\1$/, '$2');
 const FAIL = "round 3 stays the owner's call";
 const no = (why) => ({ kind: 'deny', rule: 'amy-gate', reason: `${FAIL} (${why})` });
@@ -65,15 +72,17 @@ function body(input) {
   if (rows.some((r) => r[2] === p.id)) return no('this authorisation was already used');
   if (rows.some((r) => r[1] === p.slice)) return no('this slice already had its Amy round 3');
 
+  const P = mainRoot(R); // bus lookup and 3-word comparison use the main checkout; folder, ledger and slice file stay on R
+  const Hm = mainRoot(home);
   const r = spawnSync(process.execPath, [path.join(__dirname, 'amy-fetch.js'), p.id], { timeout: 4000, env: process.env, encoding: 'utf8' });
   if (r.error || r.status !== 0) return no('the bus did not confirm the message');
   let msg;
   try { msg = JSON.parse(r.stdout); } catch { return no('the bus answer was unreadable'); }
   if (!msg || msg.authority !== 'amy') return no('the message carries no Amy authority');
   const w = String(msg.subject).split(' ');
-  if (w[0] !== 'bajzi-authorize' || w[1] !== 'round3' || w[2] !== p.slice || w.length < 3 || w.length > 4 || (w.length === 3 && R !== home)) return no('the message is not an authorisation for this slice');
-  if (w.length === 4) { // the 4th word is the bus project id of R, confirmed by the bus (not the folder name: two repos can share one)
-    const rr = spawnSync(process.execPath, [path.join(__dirname, 'amy-fetch.js'), 'root', R], { timeout: 4000, env: process.env, encoding: 'utf8' });
+  if (w[0] !== 'bajzi-authorize' || w[1] !== 'round3' || w[2] !== p.slice || w.length < 3 || w.length > 4 || (w.length === 3 && P !== Hm)) return no('the message is not an authorisation for this slice');
+  if (w.length === 4) { // the 4th word is the bus project id of R's main checkout, confirmed by the bus (not the folder name: two repos can share one)
+    const rr = spawnSync(process.execPath, [path.join(__dirname, 'amy-fetch.js'), 'root', P], { timeout: 4000, env: process.env, encoding: 'utf8' });
     let reg = null;
     if (!rr.error && rr.status === 0) { try { reg = JSON.parse(rr.stdout); } catch { /* denied below */ } }
     if (!reg || reg.registered !== true) return no('the findings repo is not a registered project');

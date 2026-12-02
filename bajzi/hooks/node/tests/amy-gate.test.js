@@ -337,3 +337,59 @@ test('pre-tool.js runs amy-gate on Bash and denies a bad --amy call', async () =
   });
   assert.match(JSON.parse(r).hookSpecificOutput.permissionDecisionReason, /^\[bajzi:amy-gate\]/);
 });
+
+// ---- worktree of a registered project: the bus knows only the main checkout ----
+const GIT = ['-c', 'user.email=t@t', '-c', 'user.name=t'];
+function worktree(main = repo()) {
+  spawnSync('git', ['-C', main, ...GIT, 'commit', '-q', '--allow-empty', '-m', 'i']);
+  const w = path.join(tmpDir('amy-wt-'), 'wt');
+  assert.strictEqual(spawnSync('git', ['-C', main, 'worktree', 'add', '-q', w, '-b', `b${path.basename(w)}${Math.random().toString(36).slice(2)}`]).status, 0);
+  fs.mkdirSync(path.join(w, 'runtime/findings'), { recursive: true });
+  fs.mkdirSync(path.join(w, 'runtime/slices'), { recursive: true });
+  for (const f of ['runtime/findings/s1-r2.md', 'runtime/slices/s1.md']) fs.copyFileSync(path.join(main, f), path.join(w, f));
+  return w;
+}
+const wtRun = (home, w) => gate(fcCmd(path.join(w, 'runtime/findings/s1-r2.md')), { cwd: home, env: { CLAUDE_PROJECT_DIR: home } });
+
+test('worktree of a registered repo + 4-word subject -> allow; the bus is asked about the MAIN path', async () => {
+  const m = repo(); registered.set(fs.realpathSync(m), pid(m)); const w = worktree(m);
+  stamp({ subject: sub4(m) }); seen.length = 0;
+  assert.strictEqual((await wtRun(w, w)).res, null);
+  assert.ok(seen.some((x) => x.url === `/api/bus/agent/project-root?path=${encodeURIComponent(fs.realpathSync(m))}`));
+  assert.ok(!seen.some((x) => x.url.includes(encodeURIComponent(fs.realpathSync(w)))));
+});
+
+test('worktree of an unregistered repo + 4-word subject -> deny', async () => {
+  const m = repo(); const w = worktree(m); stamp({ subject: sub4(m) });
+  denied(await wtRun(w, w), /not a registered project/);
+});
+
+test('worktree + 4-word subject with another project id -> deny', async () => {
+  const m = repo(); registered.set(fs.realpathSync(m), pid(m)); const w = worktree(m);
+  stamp({ subject: 'bajzi-authorize round3 s1 other-proj' });
+  denied(await wtRun(w, w), /another project/);
+});
+
+test('3-word subject: home = main repo, findings in its worktree -> allow, no bus lookup', async () => {
+  const m = repo(); const w = worktree(m); stamp(); seen.length = 0;
+  assert.strictEqual((await wtRun(m, w)).res, null);
+  assert.ok(!seen.some((x) => x.url.includes('project-root')));
+});
+
+test('3-word subject: home = a worktree, findings in the main repo -> allow', async () => {
+  const m = repo(); const w = worktree(m); stamp();
+  assert.strictEqual((await wtRun(w, m)).res, null);
+});
+
+test('3-word subject: home = an unrelated repo, findings in a worktree of another repo -> deny', async () => {
+  const h = repo(); const w = worktree(); stamp();
+  denied(await wtRun(h, w), /owner's call/);
+});
+
+test('worktree ledger still denies a replay in the same worktree, and is per worktree', async () => {
+  const m = repo(); registered.set(fs.realpathSync(m), pid(m)); const w = worktree(m);
+  stamp({ subject: sub4(m) });
+  fs.writeFileSync(path.join(w, 'runtime/findings/amy-round3.log'), `2026-01-01T00:00:00Z\ts1\t${ID}\n`);
+  denied(await wtRun(w, w), /already used/);
+  assert.strictEqual((await wtRun(m, m)).res, null); // main checkout has its own, empty ledger
+});
