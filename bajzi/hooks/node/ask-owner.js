@@ -10,9 +10,9 @@ const RULE = [
   "- Then write only the line the reply gives after \"Now write only:\"; if none: question -> 'Question for you in the panel: <title>', step -> 'Step for you in the panel (Your steps): <title>', info -> 'Info for you in the panel: <title>'.",
   '- Owner answered in chat: call `mcp__orch-bus__owner_answered` (load like ask_owner) with the id and answer, so the panel card closes.',
   '- Undoable: set default_taken, carry on with it and do not wait. Risky or irreversible only: blocking=true, end your turn; the answer comes as your next message.',
-  '- No person at the keyboard (claude -p, autopilot, night run): never set blocking=true; post blocking=false (no default if risky), park, go on.',
+  '- No person at the keyboard (claude -p, autopilot, night run): never set blocking=true; post blocking=false (no default if risky), park, go on; under autopilot a hook refuses blocking=true and AskUserQuestion.',
   '- Never claim a step or decision is waiting on the owner from a handoff alone: confirm it against current state (git, open PRs, panel cards, knowledge-store context) first.',
-  '- Plain words, no labels/IDs/finding numbers/file:line pins. No secret in any field; a step needing one says where the owner enters it.',
+  '- Plain words, no labels/IDs/finding numbers/file:line pins. No secret in any field or ask the owner to send one; a step needing one says where the owner enters it.',
   'If the tool is absent or errors, ask the way your other instructions say.',
 ].join('\n');
 

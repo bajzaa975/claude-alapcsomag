@@ -14,14 +14,14 @@ test('pane set -> RULE as SessionStart context with the key phrases', () => {
   assert.equal(o.additionalContext, RULE + '\n' + EDIT_RULE);
   for (const s of ['mcp__orch-bus__ask_owner', 'select:mcp__orch-bus__ask_owner', 'Question for you in the panel: <title>',
     'set default_taken, carry on with it and do not wait', 'blocking=true', 'claude -p', 'never set blocking=true',
-    'secret', 'Artifact checklist', 'ask the way your other instructions say', 'mcp__orch-bus__owner_answered', 'so the panel card closes',
+    'secret', 'or ask the owner to send one', 'a hook refuses blocking=true and AskUserQuestion', 'Artifact checklist', 'ask the way your other instructions say', 'mcp__orch-bus__owner_answered', 'so the panel card closes',
     'after "Now write only:"', "question -> 'Question for you in the panel: <title>'", "step -> 'Step for you in the panel (Your steps): <title>'", "info -> 'Info for you in the panel: <title>'"]) assert.ok(RULE.includes(s), s);
   assert.ok(RULE.includes('- Never claim a step or decision is waiting on the owner from a handoff alone: confirm it against current state (git, open PRs, panel cards, knowledge-store context) first.'));
 });
 test('pane unset or empty -> nothing', () => {
   for (const p of [undefined, '']) { const r = run(p); assert.deepEqual([r.code, r.stdout], [0, ''], String(p)); }
 });
-test('RULE is at most 1700 bytes', () => assert.ok(Buffer.byteLength(RULE) <= 1700, String(Buffer.byteLength(RULE))));
+test('RULE is at most 1800 bytes', () => assert.ok(Buffer.byteLength(RULE) <= 1800, String(Buffer.byteLength(RULE))));
 test('EDIT_RULE: emitted right after RULE with the pane set, absent without, under 300 bytes', () => {
   assert.ok(Buffer.byteLength(EDIT_RULE) < 300);
   assert.ok(EDIT_RULE.startsWith('FILE EDITS:') && EDIT_RULE.includes('never with sed -i, cat > or cat >> in Bash'));
