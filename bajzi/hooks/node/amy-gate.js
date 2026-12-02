@@ -3,10 +3,10 @@
 // workspace bus server. Acts ONLY on a command naming findings-cli, `copy fixer` and `--amy`; anything else -> null (no stamp =
 // behaviour unchanged). Allows only a single `findings-cli.js copy fixer <slice>-r2.md --amy <32 hex>` call
 // whose message the server vouches for (`authority: "amy"` for THIS pane, read now), whose subject is exactly
-// `bajzi-authorize round3 <slice> <project-id>` (the bus must say R is that registered project; the 3-word form only when R is the session's own repo),
-// whose id and slice are not in <repo>/runtime/findings/amy-round3.log, and which hits no owner-only exception.
-// The findings repo is the git toplevel of the findings folder: the session's own repo, or another repo the bus
-// confirms as a registered project (`amy-fetch.js root`). FAILS CLOSED: unlike the other pre-tool checks a throw here is a deny.
+// `bajzi-authorize round3 <slice> <project-id>` (the bus must say R's main checkout P is that registered project; the 3-word form only when P is the session's own main checkout),
+// whose id and slice are in no <worktree>/runtime/findings/amy-round3.log of P, and which hits no owner-only exception.
+// The findings repo R is the git toplevel of the findings folder: a checkout or worktree of the session's own repo, or of another repo the bus
+// confirms as a registered project (`amy-fetch.js root <P>`). FAILS CLOSED: unlike the other pre-tool checks a throw here is a deny.
 // ponytail: the guarantee is only that a stamp cannot be minted or faked (server-computed authority, the
 // hook's env is the claude process's, single-use ids). The session can still bypass FC by hand-writing a
 // fixer file, or by an obfuscated command this regex misses (pre-existing ceiling, not closed here).
@@ -26,6 +26,13 @@ const LIMITS = [ // the owner-only limits (keys/tokens/passwords is the slice fi
   ['an outside party', /\b(send mail|e-?mail to|webhook|sms to|post to (slack|teams))\b/i],
   ['deletion', /\b(rm -rf|delete branch|drop table|drop database|truncate table|force-push|push --force|reset --hard|git clean -f\w*|delete (the )?(repo|data|artifact|database))\b/i],
 ];
+// ponytail: a hand-made .git file can point a folder at a registered repo's common dir; same ceiling class as a hand-written fixer file.
+// The bus knows only a project's main checkout, so a worktree resolves to the parent of its `.git` common dir.
+function mainRoot(dir) {
+  const c = spawnSync('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { timeout: 4000, encoding: 'utf8' });
+  const cd = c.stdout ? c.stdout.trim() : '';
+  return !c.error && c.status === 0 && path.basename(cd) === '.git' ? fs.realpathSync(path.dirname(cd)) : fs.realpathSync(dir);
+}
 const unquote = (s) => s.replace(/^(["'])(.*)\1$/, '$2');
 const FAIL = "round 3 stays the owner's call";
 const no = (why) => ({ kind: 'deny', rule: 'amy-gate', reason: `${FAIL} (${why})` });
@@ -60,8 +67,17 @@ function body(input) {
   const R = fs.realpathSync(g.stdout.trim());
   const fdir = path.join(R, 'runtime', 'findings');
   if (real !== fdir) return no('the findings file must be in the project runtime/findings folder');
-  const ledger = path.join(fdir, 'amy-round3.log');
-  const rows = fs.existsSync(ledger) ? fs.readFileSync(ledger, 'utf8').split(/\r?\n/).map((l) => l.split('\t')) : [];
+  const P = mainRoot(R); // bus lookup and 3-word comparison use the main checkout; folder and slice file stay on R
+  const Hm = mainRoot(home);
+  // one id/slice is single use across every worktree of P: read each worktree's ledger (git error -> R and P only)
+  const wl = spawnSync('git', ['-C', P, 'worktree', 'list', '--porcelain'], { timeout: 4000, encoding: 'utf8' });
+  const roots = new Set([R, P]);
+  if (!wl.error && wl.status === 0) for (const l of wl.stdout.split(/\r?\n/)) if (l.startsWith('worktree ')) roots.add(l.slice(9));
+  const rows = [];
+  for (const d of roots) {
+    const f = path.join(d, 'runtime', 'findings', 'amy-round3.log');
+    if (fs.existsSync(f)) rows.push(...fs.readFileSync(f, 'utf8').split(/\r?\n/).map((l) => l.split('\t')));
+  }
   if (rows.some((r) => r[2] === p.id)) return no('this authorisation was already used');
   if (rows.some((r) => r[1] === p.slice)) return no('this slice already had its Amy round 3');
 
@@ -71,9 +87,9 @@ function body(input) {
   try { msg = JSON.parse(r.stdout); } catch { return no('the bus answer was unreadable'); }
   if (!msg || msg.authority !== 'amy') return no('the message carries no Amy authority');
   const w = String(msg.subject).split(' ');
-  if (w[0] !== 'bajzi-authorize' || w[1] !== 'round3' || w[2] !== p.slice || w.length < 3 || w.length > 4 || (w.length === 3 && R !== home)) return no('the message is not an authorisation for this slice');
-  if (w.length === 4) { // the 4th word is the bus project id of R, confirmed by the bus (not the folder name: two repos can share one)
-    const rr = spawnSync(process.execPath, [path.join(__dirname, 'amy-fetch.js'), 'root', R], { timeout: 4000, env: process.env, encoding: 'utf8' });
+  if (w[0] !== 'bajzi-authorize' || w[1] !== 'round3' || w[2] !== p.slice || w.length < 3 || w.length > 4 || (w.length === 3 && P !== Hm)) return no('the message is not an authorisation for this slice');
+  if (w.length === 4) { // the 4th word is the bus project id of R's main checkout, confirmed by the bus (not the folder name: two repos can share one)
+    const rr = spawnSync(process.execPath, [path.join(__dirname, 'amy-fetch.js'), 'root', P], { timeout: 4000, env: process.env, encoding: 'utf8' });
     let reg = null;
     if (!rr.error && rr.status === 0) { try { reg = JSON.parse(rr.stdout); } catch { /* denied below */ } }
     if (!reg || reg.registered !== true) return no('the findings repo is not a registered project');
