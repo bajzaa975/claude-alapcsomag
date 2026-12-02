@@ -3,10 +3,10 @@
 // workspace bus server. Acts ONLY on a command naming findings-cli, `copy fixer` and `--amy`; anything else -> null (no stamp =
 // behaviour unchanged). Allows only a single `findings-cli.js copy fixer <slice>-r2.md --amy <32 hex>` call
 // whose message the server vouches for (`authority: "amy"` for THIS pane, read now), whose subject is exactly
-// `bajzi-authorize round3 <slice> <project-id>` (the bus must say R is that registered project; the 3-word form only when R is the session's own repo),
-// whose id and slice are not in <repo>/runtime/findings/amy-round3.log, and which hits no owner-only exception.
-// The findings repo is the git toplevel of the findings folder: the session's own repo, or another repo the bus
-// confirms as a registered project (`amy-fetch.js root`). FAILS CLOSED: unlike the other pre-tool checks a throw here is a deny.
+// `bajzi-authorize round3 <slice> <project-id>` (the bus must say R's main checkout P is that registered project; the 3-word form only when P is the session's own main checkout),
+// whose id and slice are in no <worktree>/runtime/findings/amy-round3.log of P, and which hits no owner-only exception.
+// The findings repo R is the git toplevel of the findings folder: a checkout or worktree of the session's own repo, or of another repo the bus
+// confirms as a registered project (`amy-fetch.js root <P>`). FAILS CLOSED: unlike the other pre-tool checks a throw here is a deny.
 // ponytail: the guarantee is only that a stamp cannot be minted or faked (server-computed authority, the
 // hook's env is the claude process's, single-use ids). The session can still bypass FC by hand-writing a
 // fixer file, or by an obfuscated command this regex misses (pre-existing ceiling, not closed here).
@@ -67,13 +67,20 @@ function body(input) {
   const R = fs.realpathSync(g.stdout.trim());
   const fdir = path.join(R, 'runtime', 'findings');
   if (real !== fdir) return no('the findings file must be in the project runtime/findings folder');
-  const ledger = path.join(fdir, 'amy-round3.log');
-  const rows = fs.existsSync(ledger) ? fs.readFileSync(ledger, 'utf8').split(/\r?\n/).map((l) => l.split('\t')) : [];
+  const P = mainRoot(R); // bus lookup and 3-word comparison use the main checkout; folder and slice file stay on R
+  const Hm = mainRoot(home);
+  // one id/slice is single use across every worktree of P: read each worktree's ledger (git error -> R and P only)
+  const wl = spawnSync('git', ['-C', P, 'worktree', 'list', '--porcelain'], { timeout: 4000, encoding: 'utf8' });
+  const roots = new Set([R, P]);
+  if (!wl.error && wl.status === 0) for (const l of wl.stdout.split(/\r?\n/)) if (l.startsWith('worktree ')) roots.add(l.slice(9));
+  const rows = [];
+  for (const d of roots) {
+    const f = path.join(d, 'runtime', 'findings', 'amy-round3.log');
+    if (fs.existsSync(f)) rows.push(...fs.readFileSync(f, 'utf8').split(/\r?\n/).map((l) => l.split('\t')));
+  }
   if (rows.some((r) => r[2] === p.id)) return no('this authorisation was already used');
   if (rows.some((r) => r[1] === p.slice)) return no('this slice already had its Amy round 3');
 
-  const P = mainRoot(R); // bus lookup and 3-word comparison use the main checkout; folder, ledger and slice file stay on R
-  const Hm = mainRoot(home);
   const r = spawnSync(process.execPath, [path.join(__dirname, 'amy-fetch.js'), p.id], { timeout: 4000, env: process.env, encoding: 'utf8' });
   if (r.error || r.status !== 0) return no('the bus did not confirm the message');
   let msg;

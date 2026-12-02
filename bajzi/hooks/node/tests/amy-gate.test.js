@@ -386,10 +386,24 @@ test('3-word subject: home = an unrelated repo, findings in a worktree of anothe
   denied(await wtRun(h, w), /owner's call/);
 });
 
-test('worktree ledger still denies a replay in the same worktree, and is per worktree', async () => {
+test('worktree ledger denies a replay in the same worktree, and the id stays used in the main checkout', async () => {
   const m = repo(); registered.set(fs.realpathSync(m), pid(m)); const w = worktree(m);
   stamp({ subject: sub4(m) });
   fs.writeFileSync(path.join(w, 'runtime/findings/amy-round3.log'), `2026-01-01T00:00:00Z\ts1\t${ID}\n`);
   denied(await wtRun(w, w), /already used/);
-  assert.strictEqual((await wtRun(m, m)).res, null); // main checkout has its own, empty ledger
+  denied(await wtRun(m, m), /already used/); // single use across all worktrees of the project
+});
+
+test('an id used in the main checkout is denied in a fresh worktree (3-word and 4-word subject)', async () => {
+  const m = repo(); registered.set(fs.realpathSync(m), pid(m));
+  fs.writeFileSync(path.join(m, 'runtime/findings/amy-round3.log'), `2026-01-01T00:00:00Z\ts1\t${ID}\n`);
+  const w = worktree(m);
+  stamp(); denied(await wtRun(m, w), /already used/);
+  stamp({ subject: sub4(m) }); denied(await wtRun(m, w), /already used/);
+});
+
+test('a slice used in one worktree is denied under a new id in another worktree', async () => {
+  const m = repo(); const w1 = worktree(m); const w2 = worktree(m); stamp();
+  fs.writeFileSync(path.join(w1, 'runtime/findings/amy-round3.log'), `2026-01-01T00:00:00Z\ts1\tother\n`);
+  denied(await wtRun(m, w2), /slice already had/);
 });
