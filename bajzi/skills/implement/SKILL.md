@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Implement one slice from runtime/slices/<id>.md and commit it. Use on "/bajzi:implement <id>", "implement slice <id>", or a plan step names a slice file.
+description: Implement one slice from runtime/slices/<id>.md and commit it. Use on "/bajzi:implement <id>", "implement slice <id>", or a plan step that names a slice file.
 ---
 
 # /bajzi:implement <slice-id>

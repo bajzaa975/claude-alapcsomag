@@ -1,6 +1,6 @@
 ---
 name: review
-description: Review a slice's commit range through the bajzi reviewer, write the findings file; round 2 applies close policy and debt cap. Use on "/bajzi:review <slice> <range>", "review slice <id>", or /bajzi:fix calls round 2.
+description: Review a slice's commit range through the bajzi reviewer, write the findings file; round 2 applies close policy and debt cap. Use on "/bajzi:review <slice> <range>", "review slice <id>", or a /bajzi:fix call for round 2.
 ---
 
 # /bajzi:review <slice-id> <range> [--round 2]

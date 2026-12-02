@@ -1,6 +1,6 @@
 ---
 name: modszertan
-description: Select or change the repo's development methodology (GSD, superpowers, neither). Use on "modszertan", "methodology", "which one do we use", "let's switch to GSD", "don't do the .planning thing", or when the SessionStart hook reported no decision yet.
+description: Select or change the repo's development methodology (GSD, superpowers, neither). Use on "modszertan", "methodology", "which one do we use", "let's switch to GSD", "don't do the .planning thing", or when SessionStart reported no decision.
 ---
 
 # Setting the leading methodology for this repo
