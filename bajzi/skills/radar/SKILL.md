@@ -1,6 +1,6 @@
 ---
 name: radar
-description: Biweekly read-only review of the owner's Claude setup (plugins and their supply chain, Anthropic/Claude Code news, methodology, the owner's own usage) - present the newest radar report and decide which items to adopt, run it now, or install the schedule. Use it on "/bajzi:radar", "/bajzi:radar now", "/bajzi:radar install", "what does the radar say", "review the radar report", "plugin review".
+description: Present the newest biweekly radar report, run it, or install the schedule. Use on "/bajzi:radar", "/bajzi:radar now", "/bajzi:radar install", "what does the radar say", "review the radar report", "plugin review".
 ---
 
 # /bajzi:radar [now | install]

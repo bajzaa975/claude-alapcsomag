@@ -1,6 +1,6 @@
 ---
 name: night-run
-description: Plan an unattended multi-hour overnight autopilot run for one project — preflight, queue, rendered brief, approval gate, and the launch itself, which the session runs once the owner says go. Use it when the user says "night run", "/bajzi:night-run", "overnight autopilot", "plan tonight's run", "run the backlog overnight".
+description: Plan an unattended overnight autopilot run for one project. Use on "night run", "/bajzi:night-run", "overnight autopilot", "plan tonight's run", "run the backlog overnight".
 ---
 
 # Night run — you plan it, and you launch it when the owner says go

@@ -1,6 +1,6 @@
 ---
 name: mode
-description: Switch between day-run (autonomous, model-routed) and normal working mode, or report which one is active. Use it when the user says "mode", "day-run", "normal mode", "which mode am I in", or asks to turn day-run on or off.
+description: Switch between day-run and normal working mode, or report the active one. Use on "mode", "day-run", "normal mode", "which mode am I in", or a request to turn day-run on or off.
 ---
 
 # MODE - day-run vs normal

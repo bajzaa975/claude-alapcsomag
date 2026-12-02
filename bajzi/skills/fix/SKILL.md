@@ -1,6 +1,6 @@
 ---
 name: fix
-description: Fix a round-1 findings file through the bajzi fixer agent (severity-blind copy), run the gate, commit, then run the round-2 re-review and STOP. Use it when the user says "/bajzi:fix <findings-file>", "fix the findings", or /bajzi:review round 1 returned findings.
+description: Fix a round-1 findings file, run the gate, commit, then round-2 re-review. Use on "/bajzi:fix <findings-file>", "fix the findings", or a round-1 review that returned findings.
 ---
 
 # /bajzi:fix <runtime/findings/<slice-id>-r1.md>

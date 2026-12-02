@@ -1,6 +1,6 @@
 ---
 name: which
-description: Answers which installed skill or slash command fits what the owner wants to do, with the exact command to type and where it is installed. Use it on "/bajzi:which <intent>", "which skill", "which command should I use", "what was the command for", "what is the command", "which skill do I need".
+description: Answer which installed skill or slash command fits the owner's intent. Use on "/bajzi:which <intent>", "which skill", "which command should I use", "what was the command for", "what is the command", "which skill do I need".
 argument-hint: <what you want to do>
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Set up a Claude Code machine to the desired state, or only check it for drift — plugin cleanup, then marketplaces, plugins, rtk, settings, the bajzi status line and user-scope MCPs per the manifest. Use it ON A NEW MACHINE, when an existing installation needs tidying up ("set up this machine", "clean out the plugins", "make it like my other machine"), or with --check ("is this machine in sync", "setup --check").
+description: Set up a machine per the manifest, or check drift. Use on a new machine, when tidying an installation ("set up this machine", "clean out the plugins", "make it like my other machine"), or with --check ("is this machine in sync", "setup --check").
 ---
 
 # Machine setup per the manifest
