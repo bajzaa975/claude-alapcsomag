@@ -23,6 +23,7 @@ const home = () => { const h = tmp('bajzi-ph-'); fs.mkdirSync(path.join(h, '.cla
 const FULL = {
   version: 1,
   methodology: 'superpowers',
+  claude_ai_connectors: true,
   mcpServers: { 'code-review-graph': { command: 'uvx', args: ['code-review-graph', 'serve'], type: 'stdio' } },
   skills: ['tools/skills/deploy'],
   instructions: ['docs/rules.md'],
@@ -144,7 +145,7 @@ test('CLI: no profile = nothing to do (exit 0); refused profile = exit 2; --chec
   const refused = cli(r, []);
   assert.strictEqual(refused.code, 2);
   assert.match(refused.out, /REFUSED: profile version 9/);
-  fs.writeFileSync(path.join(r, '.claude', 'project-profile.json'), JSON.stringify({ version: 1, methodology: 'superpowers' }));
+  fs.writeFileSync(path.join(r, '.claude', 'project-profile.json'), JSON.stringify({ version: 1, claude_ai_connectors: true, methodology: 'superpowers' }));
   assert.deepStrictEqual(cli(r, ['--dry-run']).out.trim().split('\n'), ['WOULD methodology .claude/METHODOLOGY']);
   assert.strictEqual(cli(r, ['--check']).code, 1);
   assert.strictEqual(cli(r, []).code, 0);
@@ -160,7 +161,7 @@ function gitRepo(hooksPath) {
   if (hooksPath) spawnSync('git', ['config', 'core.hooksPath', hooksPath], { cwd: r });
   return r;
 }
-const GATE = { gate: { tools: ['gitleaks', 'ruff', 'pyright'], baseline: '.gate-baseline.json' } };
+const GATE = { claude_ai_connectors: true, gate: { tools: ['gitleaks', 'ruff', 'pyright'], baseline: '.gate-baseline.json' } };
 
 test('validate: gate key (tools from the gate list, relative baseline); bad shapes refused', () => {
   assert.deepStrictEqual(P.validate(Object.assign({ version: 1 }, GATE)), { ok: true, errors: [] });
@@ -260,7 +261,7 @@ test('kit: a profile without size/hosting plans no kit action, also in a non-git
 
 test('kit: fresh non-git folder with size S + hosting local -> git init, hooksPath, pre-push, .gitignore, kit block; check clean', () => {
   const r = repo();
-  const prof = { size: 'S', hosting: 'local' };
+  const prof = { claude_ai_connectors: true, size: 'S', hosting: 'local' };
   assert.deepStrictEqual(P.plan(prof, r, { home: home() }).map(a => `${a.kind} ${a.target}`),
     ['git-init .', 'kit .claude/CLAUDE.md', 'gitignore .gitignore', 'prepush .githooks/pre-push']);
   const res = P.apply(prof, r, { home: home(), run: () => 0 });
@@ -280,7 +281,7 @@ test('kit: S -> M upgrade only adds; owner files byte-identical, both blocks onc
   fs.mkdirSync(path.join(r, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(r, '.claude', 'CLAUDE.md'), '# Owner\r\nkeep me\r\n');
   fs.writeFileSync(path.join(r, '.gitignore'), 'node_modules\n/runtime\n*.log');
-  const S = { size: 'S', hosting: 'local', instructions: ['docs/rules.md'] };
+  const S = { claude_ai_connectors: true, size: 'S', hosting: 'local', instructions: ['docs/rules.md'] };
   P.apply(S, r, { home: home(), run: () => 0 });
   fs.appendFileSync(path.join(r, '.claude', 'CLAUDE.md'), 'owner tail\n');
   fs.writeFileSync(path.join(r, 'docs', 'DEPLOY.md'), '# my deploy\n');
@@ -327,12 +328,12 @@ test('kit: core.hooksPath pointing elsewhere is REFUSED before any write', () =>
 
 test('kit: hosting github plans no pre-push and no hookspath action', () => {
   const r = gitRepo(null);
-  assert.deepStrictEqual(P.plan({ size: 'S', hosting: 'github' }, r, { home: home() }).map(a => a.kind), ['kit', 'gitignore']);
+  assert.deepStrictEqual(P.plan({ claude_ai_connectors: true, size: 'S', hosting: 'github' }, r, { home: home() }).map(a => a.kind), ['kit', 'gitignore']);
 });
 
 test('kit: hosting alone (no size) plans only the git side', () => {
   const r = repo();
-  assert.deepStrictEqual(P.plan({ hosting: 'local' }, r, { home: home() }).map(a => a.kind), ['git-init', 'prepush']);
+  assert.deepStrictEqual(P.plan({ claude_ai_connectors: true, hosting: 'local' }, r, { home: home() }).map(a => a.kind), ['git-init', 'prepush']);
 });
 
 test('kit: a folder inside another git repo is REFUSED', () => {
@@ -345,7 +346,7 @@ test('kit: a folder inside another git repo is REFUSED', () => {
 
 test('kit: --check reports pre-push content and index-mode drift; apply repairs both', () => {
   const r = gitRepo('.githooks');
-  const prof = { size: 'S', hosting: 'local' };
+  const prof = { claude_ai_connectors: true, size: 'S', hosting: 'local' };
   const mode = () => git(r, 'ls-files', '-s', '--', '.githooks/pre-push').stdout.split(' ')[0];
   P.apply(prof, r, { home: home(), run: () => 0 });
   assert.deepStrictEqual(P.check(prof, r, { home: home() }), []);
@@ -386,7 +387,7 @@ test('kit: refuses before any write when git cannot run (not on PATH)', () => {
 
 test('kit: a non-git folder is still detected when git runs with a translated locale', () => {
   const r = repo();
-  const prof = { size: 'S', hosting: 'local' };
+  const prof = { claude_ai_connectors: true, size: 'S', hosting: 'local' };
   const keys = ['LANGUAGE', 'LC_ALL', 'LC_MESSAGES', 'LANG'];
   const saved = keys.map(k => process.env[k]);
   Object.assign(process.env, { LANGUAGE: 'de', LC_ALL: 'de_DE.UTF-8', LC_MESSAGES: 'de_DE.UTF-8', LANG: 'de_DE.UTF-8' });
@@ -434,7 +435,7 @@ test('kit: changing the instructions list keeps the kit block once and unchanged
 
 test('kit: a CRLF checkout of .claude/CLAUDE.md is not kit drift', () => {
   const r = repo();
-  const prof = { size: 'S', hosting: 'local' };
+  const prof = { claude_ai_connectors: true, size: 'S', hosting: 'local' };
   P.apply(prof, r, { home: home(), run: () => 0 });
   const f = path.join(r, '.claude', 'CLAUDE.md');
   fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/\r?\n/g, '\r\n'));
@@ -452,7 +453,7 @@ test('kit: appending to an owner .gitignore keeps its content, CRLF style and ad
   const r = repo();
   fs.writeFileSync(path.join(r, '.gitignore'), 'node_modules\r\n*.log');
   P.apply({ size: 'S', hosting: 'github' }, r, { home: home(), run: () => 0 });
-  assert.strictEqual(read(r, '.gitignore'), 'node_modules\r\n*.log\r\nruntime/\r\n');
+  assert.strictEqual(read(r, '.gitignore'), 'node_modules\r\n*.log\r\nruntime/\r\n.claude/settings.local.json\r\n');
 });
 
 test('kit-ci: L+github without a workflow is DRIFT, report-only on apply; yml clears it; others never plan it', () => {
@@ -503,4 +504,84 @@ test('validate: plan_critic_model accepts exactly the aliases critic.js criticMo
     assert.strictEqual(P.validate({ plan_critic_model: m }).ok, ok, m);
   }
   assert.deepStrictEqual(C.MODELS, ['sonnet', 'opus', 'haiku', 'fable']);
+});
+
+// ---- startup levers: .claude/settings.local.json ----
+const LS = '.claude/settings.local.json';
+const SP = 'superpowers@claude-plugins-official';
+const lsRead = r => JSON.parse(fs.readFileSync(path.join(r, LS), 'utf8'));
+const lsWrite = (r, text) => { fs.mkdirSync(path.join(r, '.claude'), { recursive: true }); fs.writeFileSync(path.join(r, LS), text); };
+
+test('local-settings: methodology none writes both keys; superpowers only the connectors key', () => {
+  const a = tmp('bajzi-ls-');
+  P.apply({ methodology: 'none' }, a, { home: home(), run: () => 0 });
+  assert.deepStrictEqual(lsRead(a), { disableClaudeAiConnectors: true, enabledPlugins: { [SP]: false } });
+  assert.ok(fs.readFileSync(path.join(a, LS), 'utf8').endsWith('\n'));
+  const b = tmp('bajzi-ls-');
+  P.apply({ methodology: 'superpowers' }, b, { home: home(), run: () => 0 });
+  assert.deepStrictEqual(lsRead(b), { disableClaudeAiConnectors: true });
+});
+
+test('local-settings: claude_ai_connectors true removes an existing true, keeps a false; superpowers removes only a false entry', () => {
+  const a = tmp('bajzi-ls-');
+  lsWrite(a, JSON.stringify({ disableClaudeAiConnectors: true, x: 1 }));
+  P.apply({ claude_ai_connectors: true }, a, { home: home(), run: () => 0 });
+  assert.deepStrictEqual(lsRead(a), { x: 1 });
+  const b = tmp('bajzi-ls-');
+  lsWrite(b, JSON.stringify({ disableClaudeAiConnectors: false }));
+  assert.deepStrictEqual(P.plan({ claude_ai_connectors: true }, b, { home: home() }), []);
+  const c = tmp('bajzi-ls-');
+  lsWrite(c, JSON.stringify({ enabledPlugins: { [SP]: false, o: true } }));
+  P.apply({ claude_ai_connectors: true, methodology: 'superpowers' }, c, { home: home(), run: () => 0 });
+  assert.deepStrictEqual(lsRead(c), { enabledPlugins: { o: true } });
+  const d = tmp('bajzi-ls-');
+  lsWrite(d, JSON.stringify({ enabledPlugins: { [SP]: true } }));
+  assert.deepStrictEqual(P.plan({ claude_ai_connectors: true, methodology: 'superpowers' }, d, { home: home() }).filter(a => a.kind === 'local-settings'), []);
+});
+
+test('local-settings: other keys keep value and order; rerun plans nothing', () => {
+  const r = tmp('bajzi-ls-');
+  lsWrite(r, JSON.stringify({ z: { b: 1, a: [2] }, a: 'x', enabledPlugins: { o: true } }));
+  P.apply({ methodology: 'gsd' }, r, { home: home(), run: () => 0 });
+  const d = lsRead(r);
+  assert.deepStrictEqual(Object.keys(d), ['z', 'a', 'enabledPlugins', 'disableClaudeAiConnectors']);
+  assert.deepStrictEqual(d.z, { b: 1, a: [2] });
+  assert.deepStrictEqual(d.enabledPlugins, { o: true, [SP]: false });
+  assert.deepStrictEqual(P.plan({ methodology: 'gsd' }, r, { home: home() }), []);
+});
+
+test('local-settings: invalid JSON is an error and the file is unchanged', () => {
+  const r = tmp('bajzi-ls-');
+  lsWrite(r, '{ nope');
+  assert.throws(() => P.apply({ methodology: 'none' }, r, { home: home(), run: () => 0 }), /settings\.local\.json is not valid JSON/);
+  assert.strictEqual(fs.readFileSync(path.join(r, LS), 'utf8'), '{ nope');
+});
+
+test('local-settings: --check reports drift and writes nothing', () => {
+  const r = tmp('bajzi-ls-');
+  assert.ok(P.check({ methodology: 'none' }, r, { home: home() }).includes('DRIFT local-settings .claude/settings.local.json'));
+  assert.ok(!fs.existsSync(path.join(r, '.claude')));
+});
+
+test('validate: claude_ai_connectors must be boolean', () => {
+  assert.ok(P.validate({ claude_ai_connectors: true }).ok);
+  const v = P.validate({ claude_ai_connectors: 'yes' });
+  assert.ok(!v.ok && v.errors.some(e => e.includes('claude_ai_connectors')));
+});
+
+test('apply gitignores .claude/settings.local.json', () => {
+  const r = repo();
+  spawnSync('git', ['init', '-q'], { cwd: r });
+  P.apply({ version: 1 }, r, { home: home() });
+  assert.ok(fs.existsSync(path.join(r, '.claude', 'settings.local.json')));
+  assert.strictEqual(spawnSync('git', ['check-ignore', '.claude/settings.local.json'], { cwd: r }).status, 0);
+  assert.deepStrictEqual(P.plan({ version: 1 }, r, { home: home() }).filter(a => a.kind === 'gitignore-local'), []);
+});
+
+test('warnings: connectors opt-in with user-level disable', () => {
+  const h = home();
+  fs.writeFileSync(path.join(h, '.claude', 'settings.json'), JSON.stringify({ disableClaudeAiConnectors: true }));
+  assert.strictEqual(P.warnings({ claude_ai_connectors: true }, { home: h }).length, 1);
+  assert.strictEqual(P.warnings({}, { home: h }).length, 0);
+  assert.strictEqual(P.warnings({ claude_ai_connectors: true }, { home: home() }).length, 0);
 });

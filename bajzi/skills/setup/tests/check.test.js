@@ -1034,3 +1034,10 @@ test('rtk hook passes state-changing git through, still rewrites read-only git',
   }
   assert.ok(hook('git status').includes('"rtk git status"'));
 });
+
+test('real manifest settings_merge has no _note keys at any depth', () => {
+  const bad = [];
+  const walk = (o, p) => { for (const [k, v] of Object.entries(o)) { if (k.endsWith('_note')) bad.push(p + k); if (v && typeof v === 'object' && !Array.isArray(v)) walk(v, p + k + '.'); } };
+  walk(JSON.parse(fs.readFileSync(REAL_MANIFEST, 'utf8')).settings_merge, '');
+  assert.deepStrictEqual(bad, []);
+});

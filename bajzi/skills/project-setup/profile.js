@@ -10,7 +10,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const SUPPORTED_VERSION = 1;
-const KEYS = new Set(['version', 'methodology', 'plugins', 'mcpServers', 'skills', 'instructions', 'gate', 'size', 'hosting', 'plan_critic_model']);
+const KEYS = new Set(['version', 'methodology', 'plugins', 'mcpServers', 'skills', 'instructions', 'gate', 'size', 'hosting', 'plan_critic_model', 'claude_ai_connectors']);
 const CRITIC_MODELS = require('../../lib/critic').MODELS;
 const METHODOLOGIES = new Set(['superpowers', 'gsd', 'none']);
 const BLOCK_BEGIN = '<!-- bajzi:project-setup instructions begin -->';
@@ -23,6 +23,7 @@ const PREPUSH_SRC = path.join(__dirname, '..', '..', 'gate', 'pre-push.js');
 const PREPUSH_DEST = path.join('.githooks', 'pre-push');
 const PREPUSH_MARKER = 'bajzi:pre-push';
 const kit = require('./kit');
+const LOCAL_IGNORES = new Set(['.claude/settings.local.json', '/.claude/settings.local.json']);
 const RUNTIME_IGNORES = new Set(['runtime', 'runtime/', '/runtime', '/runtime/']);
 
 class ProfileError extends Error {
@@ -50,6 +51,7 @@ function validate(profile) {
       errors.push(`"version" must be ${SUPPORTED_VERSION}`);
     }
   }
+  if ('claude_ai_connectors' in profile && typeof profile.claude_ai_connectors !== 'boolean') errors.push('"claude_ai_connectors" must be true or false');
   if ('methodology' in profile && !METHODOLOGIES.has(profile.methodology)) errors.push('"methodology" must be superpowers, gsd or none');
   if ('plugins' in profile) {
     if (!Array.isArray(profile.plugins)) errors.push('"plugins" must be an array');
@@ -143,6 +145,28 @@ function sameDir(a, b) {
   try { return samePath(fs.realpathSync.native(a), fs.realpathSync.native(b)); } catch { return samePath(a, b); }
 }
 
+const SP_PLUGIN = 'superpowers@claude-plugins-official';
+
+// Merge the start-up levers into <repo>/.claude/settings.local.json (personal, gitignored scope).
+function localSettings(profile, repoRoot) {
+  const file = path.join(repoRoot, '.claude', 'settings.local.json');
+  const r = readJsonFile(file);
+  if (r.error) return { error: `.claude/settings.local.json is not valid JSON (${r.error}); fix it first` };
+  if (r.exists && !isObj(r.value)) return { error: '.claude/settings.local.json is not a JSON object; fix it first' };
+  const doc = r.value || {};
+  let changed = false;
+  if (profile.claude_ai_connectors === true) {
+    if (doc.disableClaudeAiConnectors === true) { delete doc.disableClaudeAiConnectors; changed = true; }
+  } else if (doc.disableClaudeAiConnectors !== true) { doc.disableClaudeAiConnectors = true; changed = true; }
+  if (profile.methodology && profile.methodology !== 'superpowers') {
+    if (!isObj(doc.enabledPlugins)) { if (doc.enabledPlugins !== undefined) return { error: '.claude/settings.local.json: enabledPlugins is not an object; fix it first' }; doc.enabledPlugins = {}; }
+    if (doc.enabledPlugins[SP_PLUGIN] !== false) { doc.enabledPlugins[SP_PLUGIN] = false; changed = true; }
+  } else if (profile.methodology === 'superpowers' && isObj(doc.enabledPlugins) && doc.enabledPlugins[SP_PLUGIN] === false) {
+    delete doc.enabledPlugins[SP_PLUGIN]; changed = true;
+  }
+  return { doc, changed, file };
+}
+
 function plan(profile, repoRoot, { home = os.homedir() } = {}) {
   const actions = [];
   const init = Boolean(profile.size || profile.hosting) && gitTop(repoRoot) === '';
@@ -151,6 +175,12 @@ function plan(profile, repoRoot, { home = os.homedir() } = {}) {
     let cur = null;
     try { cur = fs.readFileSync(path.join(repoRoot, '.claude', 'METHODOLOGY'), 'utf8').trim(); } catch { cur = null; }
     if (cur !== profile.methodology) actions.push({ kind: 'methodology', target: '.claude/METHODOLOGY', value: profile.methodology });
+  }
+  const ls = localSettings(profile, repoRoot);
+  if (ls.error || ls.changed) actions.push({ kind: 'local-settings', target: '.claude/settings.local.json', error: ls.error });
+  if (!ls.error && ls.changed) {
+    const gl = readText(path.join(repoRoot, '.gitignore')) || '';
+    if (!gl.split(/\r?\n/).some(l => LOCAL_IGNORES.has(l.trim()))) actions.push({ kind: 'gitignore-local', target: '.gitignore' });
   }
   if (profile.mcpServers) {
     const mcp = readJsonFile(path.join(repoRoot, '.mcp.json'));
@@ -254,6 +284,7 @@ function preflight(profile, repoRoot, actions) {
     if (top === null) errors.push(`git could not run in ${repoRoot} (not on PATH, or it refused the folder); fix git first`);
     else if (top && !sameDir(top, repoRoot)) errors.push(`${repoRoot} is inside the git repo ${top}; run project-setup at the repo root`);
   }
+  for (const a of actions) if (a.kind === 'local-settings' && a.error) errors.push(a.error);
   const hp = actions.find(a => a.kind === 'hookspath');
   if (hp) errors.push(`core.hooksPath is "${hp.value}", the ${profile.gate ? 'gate needs' : 'pre-push hook needs'} ".githooks"; run: git config core.hooksPath .githooks`);
   if (actions.some(a => a.kind === 'gate')) {
@@ -298,6 +329,10 @@ function apply(profile, repoRoot, { home = os.homedir(), run = runClaude } = {})
   for (const a of actions) {
     if (a.kind === 'methodology') writeAtomic(path.join(repoRoot, '.claude', 'METHODOLOGY'), a.value + '\n');
   }
+  if (actions.some(a => a.kind === 'local-settings')) {
+    const ls = localSettings(profile, repoRoot);
+    writeAtomic(ls.file, JSON.stringify(ls.doc, null, 2) + '\n');
+  }
   const mcpActs = actions.filter(a => a.kind === 'mcp');
   if (mcpActs.length) {
     const file = path.join(repoRoot, '.mcp.json');
@@ -332,6 +367,12 @@ function apply(profile, repoRoot, { home = os.homedir(), run = runClaude } = {})
     const nl = cur.includes('\r\n') ? '\r\n' : '\n';
     writeAtomic(file, (cur && !cur.endsWith('\n') ? cur + nl : cur) + 'runtime/' + nl);
   }
+  if (actions.some(a => a.kind === 'gitignore-local')) {
+    const file = path.join(repoRoot, '.gitignore');
+    const cur = readText(file) || '';
+    const nl = cur.includes('\r\n') ? '\r\n' : '\n';
+    writeAtomic(file, (cur && !cur.endsWith('\n') ? cur + nl : cur) + '.claude/settings.local.json' + nl);
+  }
   for (const [kind, src, dest] of [['gate', GATE_SRC, GATE_DEST], ['prepush', PREPUSH_SRC, PREPUSH_DEST]]) {
     if (!actions.some(a => a.kind === kind)) continue;
     writeAtomic(path.join(repoRoot, dest), fs.readFileSync(src, 'utf8').replace(/\r\n/g, '\n'));
@@ -353,6 +394,15 @@ function apply(profile, repoRoot, { home = os.homedir(), run = runClaude } = {})
     }
   }
   return { applied: actions, todo, failures };
+}
+
+// A user-level disableClaudeAiConnectors true beats the project opt-in; we only warn, never edit user settings.
+function warnings(profile, { home = os.homedir() } = {}) {
+  const u = readJsonFile(path.join(home, '.claude', 'settings.json')).value;
+  if (profile.claude_ai_connectors === true && isObj(u) && u.disableClaudeAiConnectors === true) {
+    return ['WARN claude_ai_connectors: true has no effect: ~/.claude/settings.json sets disableClaudeAiConnectors true (user level wins); remove it there by hand'];
+  }
+  return [];
 }
 
 function check(profile, repoRoot, { home = os.homedir() } = {}) {
@@ -379,14 +429,17 @@ function main(argv = process.argv.slice(2), env = process.env) {
   if (!v.ok) { for (const e of v.errors) out('project-setup: REFUSED: ' + e); return 2; }
   if (argv.includes('--check')) {
     const lines = check(profile, repo, { home });
+    warnings(profile, { home }).forEach(out);
     lines.forEach(out);
     out(lines.length ? `project-setup --check: ${lines.length} drift item(s)` : 'project-setup --check: clean');
     return lines.length ? 1 : 0;
   }
   if (argv.includes('--dry-run')) {
+    warnings(profile, { home }).forEach(out);
     for (const a of plan(profile, repo, { home })) out(`WOULD ${a.kind} ${a.target}`);
     return 0;
   }
+  warnings(profile, { home }).forEach(out);
   try {
     const r = apply(profile, repo, { home });
     for (const a of r.applied) out(`APPLIED ${a.kind} ${a.target}`);
@@ -402,4 +455,4 @@ function main(argv = process.argv.slice(2), env = process.env) {
 
 if (require.main === module) process.exitCode = main();
 
-module.exports = { validate, plan, apply, check, main, ProfileError, SUPPORTED_VERSION };
+module.exports = { warnings, validate, plan, apply, check, main, ProfileError, SUPPORTED_VERSION };

@@ -11,6 +11,8 @@ edit the profile to make a run pass, with two exceptions: the start assessment b
 size/hosting (and gate for M/L), and an owner-approved size upgrade changes size (and adds gate).
 If the profile is otherwise wrong, tell the user.
 
+Start-up levers: unless the profile sets `claude_ai_connectors: true`, apply writes `disableClaudeAiConnectors: true` into the repo's gitignored `.claude/settings.local.json`; with a methodology other than `superpowers` it also turns the superpowers plugin off there (never committed; project-setup adds the file to `.gitignore`). If the user-level `~/.claude/settings.json` has `disableClaudeAiConnectors: true`, the opt-in has no effect and project-setup prints a WARN line; remove the key there by hand.
+
 ## `--check`
 
 Run exactly:

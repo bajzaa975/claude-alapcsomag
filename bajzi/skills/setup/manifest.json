@@ -233,6 +233,7 @@
     }
   },
   "allow_note": "Harmless reads, local folder moves, local git add/commit, test and build runners. Bash prefix rules never open shell redirects (tested: Bash(date:*) refused `date > file`). rtk rewrites many reads, so the rtk forms are listed too; never a blanket Bash(rtk:*) (rtk test/err/proxy run any command). Left out on purpose: find (-delete/-exec), env (prints secrets), sed -i, cat >, python -I, PowerShell blanket, rm, git push/merge/reset/clean/rebase/branch -D/checkout and switch entirely (a prefix rule cannot exclude --discard-changes, -f/--force or -C), checkout -- <path>, gh writes, curl/wget, ssh/scp, sudo, publish/deploy.",
+  "disableClaudeAiConnectors_note": "Not set at user level: a user-level true cannot be overridden by a project. /bajzi:project-setup disables the claude.ai connectors per repo; opt in with claude_ai_connectors: true in the profile.",
   "settings_merge": {
     "effortLevel": "xhigh",
     "advisorModel": "opus",
@@ -245,7 +246,6 @@
     "theme": "dark",
     "agentPushNotifEnabled": true,
     "remoteControlAtStartup": true,
-    "disableClaudeAiConnectors": true,
     "autoMode": {
       "allow": [
         "$defaults",
