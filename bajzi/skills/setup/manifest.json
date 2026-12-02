@@ -245,7 +245,7 @@
     "theme": "dark",
     "agentPushNotifEnabled": true,
     "remoteControlAtStartup": true,
-    "disableClaudeAiConnectors": true,
+    "disableClaudeAiConnectors_note": "Not set at user level: a user-level true cannot be overridden by a project. /bajzi:project-setup disables the claude.ai connectors per repo; opt in with claude_ai_connectors: true in the profile.",
     "autoMode": {
       "allow": [
         "$defaults",

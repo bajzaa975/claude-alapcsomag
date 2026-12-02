@@ -10,7 +10,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const SUPPORTED_VERSION = 1;
-const KEYS = new Set(['version', 'methodology', 'plugins', 'mcpServers', 'skills', 'instructions', 'gate', 'size', 'hosting', 'plan_critic_model']);
+const KEYS = new Set(['version', 'methodology', 'plugins', 'mcpServers', 'skills', 'instructions', 'gate', 'size', 'hosting', 'plan_critic_model', 'claude_ai_connectors']);
 const CRITIC_MODELS = require('../../lib/critic').MODELS;
 const METHODOLOGIES = new Set(['superpowers', 'gsd', 'none']);
 const BLOCK_BEGIN = '<!-- bajzi:project-setup instructions begin -->';
@@ -50,6 +50,7 @@ function validate(profile) {
       errors.push(`"version" must be ${SUPPORTED_VERSION}`);
     }
   }
+  if ('claude_ai_connectors' in profile && typeof profile.claude_ai_connectors !== 'boolean') errors.push('"claude_ai_connectors" must be true or false');
   if ('methodology' in profile && !METHODOLOGIES.has(profile.methodology)) errors.push('"methodology" must be superpowers, gsd or none');
   if ('plugins' in profile) {
     if (!Array.isArray(profile.plugins)) errors.push('"plugins" must be an array');
@@ -143,6 +144,28 @@ function sameDir(a, b) {
   try { return samePath(fs.realpathSync.native(a), fs.realpathSync.native(b)); } catch { return samePath(a, b); }
 }
 
+const SP_PLUGIN = 'superpowers@claude-plugins-official';
+
+// Merge the start-up levers into <repo>/.claude/settings.local.json (personal, gitignored scope).
+function localSettings(profile, repoRoot) {
+  const file = path.join(repoRoot, '.claude', 'settings.local.json');
+  const r = readJsonFile(file);
+  if (r.error) return { error: `.claude/settings.local.json is not valid JSON (${r.error}); fix it first` };
+  if (r.exists && !isObj(r.value)) return { error: '.claude/settings.local.json is not a JSON object; fix it first' };
+  const doc = r.value || {};
+  let changed = false;
+  if (profile.claude_ai_connectors === true) {
+    if (doc.disableClaudeAiConnectors === true) { delete doc.disableClaudeAiConnectors; changed = true; }
+  } else if (doc.disableClaudeAiConnectors !== true) { doc.disableClaudeAiConnectors = true; changed = true; }
+  if (profile.methodology && profile.methodology !== 'superpowers') {
+    if (!isObj(doc.enabledPlugins)) { if (doc.enabledPlugins !== undefined) return { error: '.claude/settings.local.json: enabledPlugins is not an object; fix it first' }; doc.enabledPlugins = {}; }
+    if (doc.enabledPlugins[SP_PLUGIN] !== false) { doc.enabledPlugins[SP_PLUGIN] = false; changed = true; }
+  } else if (profile.methodology === 'superpowers' && isObj(doc.enabledPlugins) && doc.enabledPlugins[SP_PLUGIN] === false) {
+    delete doc.enabledPlugins[SP_PLUGIN]; changed = true;
+  }
+  return { doc, changed, file };
+}
+
 function plan(profile, repoRoot, { home = os.homedir() } = {}) {
   const actions = [];
   const init = Boolean(profile.size || profile.hosting) && gitTop(repoRoot) === '';
@@ -152,6 +175,8 @@ function plan(profile, repoRoot, { home = os.homedir() } = {}) {
     try { cur = fs.readFileSync(path.join(repoRoot, '.claude', 'METHODOLOGY'), 'utf8').trim(); } catch { cur = null; }
     if (cur !== profile.methodology) actions.push({ kind: 'methodology', target: '.claude/METHODOLOGY', value: profile.methodology });
   }
+  const ls = localSettings(profile, repoRoot);
+  if (ls.error || ls.changed) actions.push({ kind: 'local-settings', target: '.claude/settings.local.json', error: ls.error });
   if (profile.mcpServers) {
     const mcp = readJsonFile(path.join(repoRoot, '.mcp.json'));
     const have = mcp.value && isObj(mcp.value.mcpServers) ? mcp.value.mcpServers : {};
@@ -254,6 +279,7 @@ function preflight(profile, repoRoot, actions) {
     if (top === null) errors.push(`git could not run in ${repoRoot} (not on PATH, or it refused the folder); fix git first`);
     else if (top && !sameDir(top, repoRoot)) errors.push(`${repoRoot} is inside the git repo ${top}; run project-setup at the repo root`);
   }
+  for (const a of actions) if (a.kind === 'local-settings' && a.error) errors.push(a.error);
   const hp = actions.find(a => a.kind === 'hookspath');
   if (hp) errors.push(`core.hooksPath is "${hp.value}", the ${profile.gate ? 'gate needs' : 'pre-push hook needs'} ".githooks"; run: git config core.hooksPath .githooks`);
   if (actions.some(a => a.kind === 'gate')) {
@@ -297,6 +323,10 @@ function apply(profile, repoRoot, { home = os.homedir(), run = runClaude } = {})
   }
   for (const a of actions) {
     if (a.kind === 'methodology') writeAtomic(path.join(repoRoot, '.claude', 'METHODOLOGY'), a.value + '\n');
+  }
+  if (actions.some(a => a.kind === 'local-settings')) {
+    const ls = localSettings(profile, repoRoot);
+    writeAtomic(ls.file, JSON.stringify(ls.doc, null, 2) + '\n');
   }
   const mcpActs = actions.filter(a => a.kind === 'mcp');
   if (mcpActs.length) {

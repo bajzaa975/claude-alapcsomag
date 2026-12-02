@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.60.0
+- Added: `/bajzi:project-setup` start-up levers: a per-repo `.claude/settings.local.json` with `disableClaudeAiConnectors: true` (opt in to connectors with the profile key `claude_ai_connectors: true`) and the superpowers plugin off when the methodology is not `superpowers`; measured 41.2k to 37.1k start-up tokens. Setup no longer sets `disableClaudeAiConnectors` at user level.
+
 ## 1.59.4
 - Changed: bajzi skill descriptions shortened (purpose + trigger phrases only) to trim the start-up skill listing; no behaviour change.
 
