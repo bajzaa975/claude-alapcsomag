@@ -22,7 +22,7 @@ if ($data.permissions -isnot [System.Management.Automation.PSCustomObject]) {
 }
 if ($null -eq $data.permissions.PSObject.Properties['allow']) { $data.permissions | Add-Member -NotePropertyName allow -NotePropertyValue @() }
 $have = @($data.permissions.allow)
-$added = @($want | Where-Object { $have -notcontains $_ })
+$added = @($want | Where-Object { $have -cnotcontains $_ })
 foreach ($a in $added) { Write-Output $a }
 if ($added.Count -gt 0 -and -not $DryRun) {
   New-Item -ItemType Directory -Force -Path (Split-Path $settings) | Out-Null

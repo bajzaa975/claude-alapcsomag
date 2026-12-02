@@ -8,6 +8,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const BIN = path.join(__dirname, '..');
 const MANIFEST = path.join(BIN, '..', 'skills', 'setup', 'manifest.json');
 const WANT = JSON.parse(fs.readFileSync(MANIFEST, 'utf8')).settings_merge.permissions.allow;
+const SKIP_SH = process.platform === 'win32' ? 'apply-allowlist.sh needs bash + python3; Linux/macOS/WSL only' : false;
 const HAS_PWSH = spawnSync('pwsh', ['-NoProfile', '-Command', '1'], { encoding: 'utf8' }).status === 0;
 
 function home() { return fs.mkdtempSync(path.join(os.tmpdir(), 'bajzi-al-')); }
@@ -17,8 +18,8 @@ function sh(h, ...args) { return spawnSync('bash', [path.join(BIN, 'apply-allowl
 function ps(h, ...args) { return spawnSync('pwsh', ['-NoProfile', '-File', path.join(BIN, 'apply-allowlist.ps1'), ...args], { encoding: 'utf8', env: Object.assign({}, process.env, { BAJZI_HOME: h }) }); }
 const write = (h, text) => { fs.mkdirSync(path.dirname(file(h)), { recursive: true }); fs.writeFileSync(file(h), text); };
 
-for (const [name, run, enabled] of [['sh', sh, true], ['ps1', ps, HAS_PWSH]]) {
-  test(`${name}: fresh home creates the file with all entries, rerun adds 0 and no new backup`, { skip: !enabled }, () => {
+for (const [name, run, enabled] of [['sh', sh, !SKIP_SH], ['ps1', ps, HAS_PWSH]]) {
+  test(`${name}: fresh home creates the file with all entries, rerun adds 0 and no new backup`, { skip: enabled ? false : (name === 'sh' ? SKIP_SH : 'pwsh not installed') }, () => {
     const h = home();
     try {
       const r = run(h);
@@ -36,7 +37,7 @@ for (const [name, run, enabled] of [['sh', sh, true], ['ps1', ps, HAS_PWSH]]) {
   });
 }
 
-test('existing file: other keys, deny and custom allow kept in value and order; only missing appended; backup made', () => {
+test('existing file: other keys, deny and custom allow kept in value and order; only missing appended; backup made', { skip: SKIP_SH }, () => {
   const h = home();
   try {
     const orig = { theme: 'dark', permissions: { defaultMode: 'auto', deny: ['Read(.env)'], ask: ['Bash(x:*)'], allow: ['Custom', 'Read'] }, env: { A: '1' }, list: ['only'] };
@@ -54,7 +55,7 @@ test('existing file: other keys, deny and custom allow kept in value and order; 
   } finally { fs.rmSync(h, { recursive: true, force: true }); }
 });
 
-test('permissions without allow gets allow created, deny untouched', () => {
+test('permissions without allow gets allow created, deny untouched', { skip: SKIP_SH }, () => {
   const h = home();
   try {
     write(h, '{"permissions":{"deny":["X"]}}');
@@ -64,7 +65,7 @@ test('permissions without allow gets allow created, deny untouched', () => {
   } finally { fs.rmSync(h, { recursive: true, force: true }); }
 });
 
-test('invalid JSON exits 2 and leaves the file unchanged, no backup', () => {
+test('invalid JSON exits 2 and leaves the file unchanged, no backup', { skip: SKIP_SH }, () => {
   const h = home();
   try {
     write(h, '{ not json');
@@ -75,7 +76,7 @@ test('invalid JSON exits 2 and leaves the file unchanged, no backup', () => {
   } finally { fs.rmSync(h, { recursive: true, force: true }); }
 });
 
-test('--dry-run prints the entries and writes nothing', () => {
+test('--dry-run prints the entries and writes nothing', { skip: SKIP_SH }, () => {
   const h = home();
   try {
     let r = sh(h, '--dry-run');
@@ -86,5 +87,17 @@ test('--dry-run prints the entries and writes nothing', () => {
     r = sh(h, '--dry-run');
     assert.strictEqual(fs.readFileSync(file(h), 'utf8'), '{"permissions":{"allow":["Custom"]}}');
     assert.deepStrictEqual(baks(h), []);
+  } finally { fs.rmSync(h, { recursive: true, force: true }); }
+});
+
+test('ps1: an existing entry differing only in case is not treated as present', { skip: !HAS_PWSH }, () => {
+  const h = home();
+  try {
+    write(h, '{"permissions":{"allow":["read"]}}');
+    const r = ps(h);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(r.stdout.split('\n').map((l) => l.trim()).includes('Read'));
+    const out = JSON.parse(fs.readFileSync(file(h), 'utf8'));
+    assert.ok(out.permissions.allow.includes('read') && out.permissions.allow.includes('Read'));
   } finally { fs.rmSync(h, { recursive: true, force: true }); }
 });

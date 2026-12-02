@@ -349,8 +349,6 @@ test('real manifest: new blocks present, GSD retired, no GSD permissions left', 
     'Bash(git fetch:*)',
     'Bash(git add:*)',
     'Bash(git commit:*)',
-    'Bash(git checkout -b:*)',
-    'Bash(git switch:*)',
     'Bash(git worktree add:*)',
     'Bash(git worktree list:*)',
     'Bash(git stash list:*)',
@@ -416,6 +414,11 @@ test('real manifest: new blocks present, GSD retired, no GSD permissions left', 
   assert.deepStrictEqual(allow, ['EnterWorktree', ...ALLOW]);
   for (const w of ['Bash(rtk:*)', 'Bash(find:*)', 'Bash(env:*)', 'Bash(rm:*)', 'Bash(git push:*)', 'Bash(sed -i:*)', 'Bash(python -I:*)', 'Bash(python3 -I:*)', 'Bash(git checkout:*)', 'Bash(git branch:*)']) assert.ok(!allow.includes(w), w);
   assert.strictEqual(allow.length, new Set(allow).size);
+  // no Bash allow prefix may cover the force/discard forms of switch/checkout
+  for (const cmd of ['git switch --discard-changes x', 'git switch -f x', 'git switch -C main HEAD~1', 'git checkout -b x -f', 'git switch -c x --discard-changes', 'git checkout -f x']) {
+    for (const e of allow) { const mm = /^Bash\((.*):\*\)$/.exec(e); if (mm) assert.ok(!cmd.startsWith(mm[1]), `${e} matches ${cmd}`); }
+  }
+  assert.deepStrictEqual(allow.filter((e) => e.startsWith('Bash(git checkout') || e.startsWith('Bash(git switch')), []);
   assert.strictEqual(typeof m.allow_note, 'string');
   // explicit env names keep the tracked .env.example readable; .env.[!e]* was measured inverted on Claude Code 2.1.288
   assert.deepStrictEqual(m.settings_merge.permissions.deny, ['Read(.env)', 'Read(.env.local)', 'Read(.env.*.local)',

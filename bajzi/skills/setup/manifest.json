@@ -232,7 +232,7 @@
       "why": "gate: project-wide type-error count may not rise above .gate-baseline.json"
     }
   },
-  "allow_note": "Harmless reads, local folder moves, local git add/commit/switch, test and build runners. Bash prefix rules never open shell redirects (tested: Bash(date:*) refused `date > file`). rtk rewrites many reads, so the rtk forms are listed too; never a blanket Bash(rtk:*) (rtk test/err/proxy run any command). Left out on purpose: find (-delete/-exec), env (prints secrets), sed -i, cat >, python -I, PowerShell blanket, rm, git push/merge/reset/clean/rebase/branch -D/checkout -- <path>, gh writes, curl/wget, ssh/scp, sudo, publish/deploy.",
+  "allow_note": "Harmless reads, local folder moves, local git add/commit, test and build runners. Bash prefix rules never open shell redirects (tested: Bash(date:*) refused `date > file`). rtk rewrites many reads, so the rtk forms are listed too; never a blanket Bash(rtk:*) (rtk test/err/proxy run any command). Left out on purpose: find (-delete/-exec), env (prints secrets), sed -i, cat >, python -I, PowerShell blanket, rm, git push/merge/reset/clean/rebase/branch -D/checkout and switch entirely (a prefix rule cannot exclude --discard-changes, -f/--force or -C), checkout -- <path>, gh writes, curl/wget, ssh/scp, sudo, publish/deploy.",
   "settings_merge": {
     "effortLevel": "xhigh",
     "advisorModel": "opus",
@@ -324,8 +324,6 @@
         "Bash(git fetch:*)",
         "Bash(git add:*)",
         "Bash(git commit:*)",
-        "Bash(git checkout -b:*)",
-        "Bash(git switch:*)",
         "Bash(git worktree add:*)",
         "Bash(git worktree list:*)",
         "Bash(git stash list:*)",
