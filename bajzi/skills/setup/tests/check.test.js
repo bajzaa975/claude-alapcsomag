@@ -290,7 +290,7 @@ test('real manifest: new blocks present, GSD retired, no GSD permissions left', 
   assert.deepStrictEqual(Object.keys(m.user_mcps).sort(), ['code-review-graph', 'token-savior']);
   assert.strictEqual(m.statusline.target, '~/.claude/bajzi/statusline.js');
   assert.ok(m.forbidden_leftovers.paths.includes('~/.claude/gsd-core'));
-  assert.deepStrictEqual(m.rtk.exclude_commands, ['ssh', 'scp', 'curl', 'keyring', 'deploy', 'release', 'publish', 'migrate', 'git commit', 'git push', 'git merge', 'git rebase', 'git checkout', 'git switch', 'git worktree', 'git tag', 'git reset', 'git stash', 'git add', 'git rm', 'git mv', 'git restore', 'git clean', 'git pull', 'git fetch', 'git cherry-pick', 'git revert', 'git am', 'git apply', 'git branch', 'git gc', 'git submodule', 'git config', 'git -C', 'git -c']);
+  assert.deepStrictEqual(m.rtk.exclude_commands, ['ssh', 'scp', 'curl', 'keyring', 'deploy', 'release', 'publish', 'migrate', 'git commit', 'git push', 'git merge', 'git rebase', 'git checkout', 'git switch', 'git worktree', 'git tag', 'git reset', 'git stash', 'git add', 'git rm', 'git mv', 'git restore', 'git clean', 'git pull', 'git fetch', 'git cherry-pick', 'git revert', 'git am', 'git apply', 'git branch', 'git gc', 'git submodule', 'git config', 'git -C', 'git -c', 'git remote', 'git init', 'git clone', 'git notes', 'git bisect', 'git update-ref', 'git sparse-checkout', 'git --git-dir', 'git --work-tree']);
   assert.ok(Array.isArray(m.secret_patterns));
   const sm = JSON.stringify(m.settings_merge);
   assert.ok(!sm.includes('gsd-core') && !sm.includes('.planning') && !sm.includes('STATE.md'), sm);
@@ -886,9 +886,9 @@ test('rtk hook passes state-changing git through, still rewrites read-only git',
   fs.writeFileSync(path.join(xdg, 'rtk', 'config.toml'), `[hooks]\nexclude_commands = [${list}]\n`);
   const hook = command => spawnSync('rtk', ['hook', 'claude'], {
     input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }),
-    env: Object.assign({}, process.env, { XDG_CONFIG_HOME: xdg }), encoding: 'utf8',
+    env: Object.assign({}, process.env, { XDG_CONFIG_HOME: xdg, APPDATA: xdg }), encoding: 'utf8',
   }).stdout || '';
-  for (const c of ['git commit -m x', 'git add . && git commit -m y', 'git -C /x commit -m y', 'git -c user.name=a commit', 'cd /x && git push']) {
+  for (const c of ['git commit -m x', 'git add . && git commit -m y', 'git -C /x commit -m y', 'git -c user.name=a commit', 'cd /x && git push', 'git remote set-url origin x', 'git init', 'git clone x', 'git notes add -m x', 'git --git-dir .git commit -m x', 'git --work-tree /x commit -m x']) {
     assert.ok(!hook(c).includes('updatedInput'), c);
   }
   assert.ok(hook('git status').includes('"rtk git status"'));

@@ -1509,7 +1509,7 @@ writes, creates or deletes anything (test `check.js is read-only: no file under 
   - `rtk` on PATH (`.exe/.cmd/.bat` on Windows) → `rtk-missing`; the rtk config
     (`%APPDATA%\rtk\config.toml` on Windows, `$XDG_CONFIG_HOME` or `~/.config/rtk/config.toml`
     elsewhere) → `rtk-config-missing`; each absent `rtk.exclude_commands` entry →
-    `rtk-exclude-missing`. The list holds the state-changing git subcommands plus `git -C`/`git -c`, so they reach Claude Code unrewritten (auto mode cannot classify `rtk git ...`); read-only git still compresses.
+    `rtk-exclude-missing`. The list holds the state-changing git subcommands plus `git -C`/`git -c`, so they reach Claude Code unrewritten (auto mode cannot classify `rtk git ...`). Plain `git status/log/diff/show` still compresses, but read-only forms behind an excluded prefix (`git -C <dir> status/diff/log`, branch list, `git stash list`, `git worktree list`) go uncompressed. `git --git-dir`/`--work-tree` match only in the space-separated form (rtk matches whole words, so the `=` form is still rewritten). The rtk hook test sets both `XDG_CONFIG_HOME` and `APPDATA` to a temp dir and checks a rewritten control.
   - `~/.claude/bajzi-mode` exists → `bajzi-mode-missing`.
   - `~/.claude/bajzi/config.json` through `reviewer-models.js:load` → `reviewer-models-invalid
     <why>` (missing file included); a valid list that differs from `bajzi_config.reviewer_models`

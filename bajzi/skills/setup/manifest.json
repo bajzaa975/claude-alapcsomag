@@ -183,9 +183,18 @@
       "git submodule",
       "git config",
       "git -C",
-      "git -c"
+      "git -c",
+      "git remote",
+      "git init",
+      "git clone",
+      "git notes",
+      "git bisect",
+      "git update-ref",
+      "git sparse-checkout",
+      "git --git-dir",
+      "git --work-tree"
     ],
-    "exclude_note": "State-changing git passes through unchanged because auto mode cannot classify rtk-prefixed git; `git -C`/`git -c` cover the flag-first forms; read-only git (status/log/diff/show) still goes through rtk.",
+    "exclude_note": "State-changing git passes through unchanged because auto mode cannot classify rtk-prefixed git; `git -C`/`git -c` cover the flag-first forms; read-only git (status/log/diff/show) still goes through rtk, but read-only forms behind an excluded prefix (`git -C ... status`, branch list, `git stash list`, `git worktree list`, `git remote -v`) go uncompressed.",
     "config": {
       "linux_mac": "~/.config/rtk/config.toml",
       "windows": "%APPDATA%\\rtk\\config.toml",
