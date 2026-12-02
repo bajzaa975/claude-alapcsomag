@@ -17,9 +17,11 @@ const RULE = [
   'If the tool is absent or errors, ask the way your other instructions say.',
 ].join('\n');
 
+const EDIT_RULE = 'FILE EDITS: change files with the Edit/Write tools, never with sed -i, cat > or cat >> in Bash (those wait on a permission prompt nobody answers).';
+
 function main() {
-  if (process.env.ORCH_BUS_PANE) addContext('SessionStart', RULE);
+  if (process.env.ORCH_BUS_PANE) addContext('SessionStart', RULE + '\n' + EDIT_RULE);
 }
 
 if (require.main === module) runHook('ask-owner', main);
-else module.exports = { RULE };
+else module.exports = { RULE, EDIT_RULE };

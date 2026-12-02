@@ -3,7 +3,7 @@
 const test = require('node:test'); const assert = require('node:assert/strict');
 const fs = require('node:fs'); const path = require('node:path');
 const { NODE_DIR, runScript } = require('./helpers');
-const { RULE } = require(path.join(NODE_DIR, 'ask-owner.js'));
+const { RULE, EDIT_RULE } = require(path.join(NODE_DIR, 'ask-owner.js'));
 const SCRIPT = path.join(NODE_DIR, 'ask-owner.js');
 const run = (pane) => runScript(SCRIPT, '{}', { ORCH_BUS_PANE: pane }); // undefined deletes it from the child env
 test('pane set -> RULE as SessionStart context with the key phrases', () => {
@@ -11,7 +11,7 @@ test('pane set -> RULE as SessionStart context with the key phrases', () => {
   assert.equal(r.code, 0);
   const o = JSON.parse(r.stdout).hookSpecificOutput;
   assert.equal(o.hookEventName, 'SessionStart');
-  assert.equal(o.additionalContext, RULE);
+  assert.equal(o.additionalContext, RULE + '\n' + EDIT_RULE);
   for (const s of ['mcp__orch-bus__ask_owner', 'select:mcp__orch-bus__ask_owner', 'Question for you in the panel: <title>',
     'set default_taken, carry on with it and do not wait', 'blocking=true', 'claude -p', 'never set blocking=true',
     'secret', 'Artifact checklist', 'ask the way your other instructions say', 'mcp__orch-bus__owner_answered', 'so the panel card closes',
@@ -22,6 +22,12 @@ test('pane unset or empty -> nothing', () => {
   for (const p of [undefined, '']) { const r = run(p); assert.deepEqual([r.code, r.stdout], [0, ''], String(p)); }
 });
 test('RULE is at most 2200 bytes', () => assert.ok(Buffer.byteLength(RULE) <= 2200, String(Buffer.byteLength(RULE))));
+test('EDIT_RULE: emitted right after RULE with the pane set, absent without, under 300 bytes', () => {
+  assert.ok(Buffer.byteLength(EDIT_RULE) < 300);
+  assert.ok(EDIT_RULE.startsWith('FILE EDITS:') && EDIT_RULE.includes('never with sed -i, cat > or cat >> in Bash'));
+  assert.ok(JSON.parse(run('p-1').stdout).hookSpecificOutput.additionalContext.endsWith(RULE + '\n' + EDIT_RULE));
+  assert.ok(!run(undefined).stdout.includes('FILE EDITS'));
+});
 test('hooks.json registers it once on SessionStart with the full matcher', () => {
   const h = JSON.parse(fs.readFileSync(path.join(NODE_DIR, '..', 'hooks.json'), 'utf8'));
   const e = h.hooks.SessionStart.filter((x) => x.hooks.some((c) => c.command.endsWith('hooks/node/ask-owner.js"')));
