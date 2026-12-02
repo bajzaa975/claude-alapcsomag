@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Implement one slice from runtime/slices/<id>.md through the bajzi implementer agents (Tier 1 -> implementer-risk, else implementer; both sonnet), then commit it for review. Use it when the user says "/bajzi:implement <id>", "implement slice <id>", or a plan step names a slice file.
+description: Implement one slice from runtime/slices/<id>.md and commit it. Use on "/bajzi:implement <id>", "implement slice <id>", or a plan step names a slice file.
 ---
 
 # /bajzi:implement <slice-id>

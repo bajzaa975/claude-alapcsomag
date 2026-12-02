@@ -1,6 +1,6 @@
 ---
 name: critic
-description: Run the read-only plan critic on a final execution plan and triage its failure scenarios. Use it when the user says "/bajzi:critic <plan-stem>", or before executing an M/L plan.
+description: Run the plan critic on a final plan. Use on "/bajzi:critic <plan-stem>", or before executing an M/L plan.
 ---
 
 # /bajzi:critic <plan-stem>

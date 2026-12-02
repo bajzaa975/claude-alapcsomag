@@ -1,6 +1,6 @@
 ---
 name: project-setup
-description: Apply or check this repo's project profile (.claude/project-profile.json), incl. start assessment, project size and hosting — project-scope plugins, project .mcp.json entries, .claude/METHODOLOGY, linked skills, instruction files and the bajzi pre-commit gate. Use it when the user says "project-setup", "set up this repo from its profile", "apply the project profile", or with --check ("is this repo in sync with its profile").
+description: Apply or check the repo's project profile. Use on "project-setup", "set up this repo from its profile", "apply the project profile", or with --check ("is this repo in sync with its profile").
 ---
 
 # Project setup from the repo's profile

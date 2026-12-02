@@ -1,6 +1,6 @@
 ---
 name: debt
-description: Parked review debt (runtime/findings/debt.md) - --check the cap before a slice, --drain it with one fixer pass plus one review at a milestone, --calibrate it with a blind reviewer re-rate. Use it when the user says "/bajzi:debt", "check the debt", "drain the debt", "calibrate the debt".
+description: Manage parked review debt: --check, --drain, --calibrate. Use on "/bajzi:debt", "check the debt", "drain the debt", "calibrate the debt".
 ---
 
 # /bajzi:debt --check | --drain | --calibrate

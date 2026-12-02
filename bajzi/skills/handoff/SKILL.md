@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Save session state into runtime/handoff/<task>.md + generate a suggested opening prompt for continuing after /clear. Use it when the user closes the session, asks for a handoff, is running out of context, or says "handoff", "let's save where we are", "/clear is coming".
+description: Save session state to runtime/handoff/<task>.md plus an opening prompt. Use when the user closes the session, asks for a handoff, is running out of context, or says "handoff", "let's save where we are", "/clear is coming".
 ---
 
 # HANDOFF — session handover

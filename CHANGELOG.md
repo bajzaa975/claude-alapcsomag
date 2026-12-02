@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.59.4
+- Changed: bajzi skill descriptions shortened (purpose + trigger phrases only) to trim the start-up skill listing; no behaviour change.
+
 ## 1.59.3
 - Added: owner-approved global allowlist: `settings_merge.permissions.allow` gains harmless tools, read-only commands, local git add/commit and test/build runners (rtk forms included, never a blanket `Bash(rtk:*)`), with `allow_note` giving the reasons and the excluded set; the owner applies it with `bajzi/bin/apply-allowlist.sh` or `.ps1` (backup first, appends only missing entries, `--dry-run`, invalid JSON exits 2 and writes nothing).
 - Added: `ask-owner.js` emits `EDIT_RULE` after the owner-questions rule: edit files with Edit/Write, never `sed -i`, `cat >` or `cat >>` in Bash.

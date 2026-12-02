@@ -1,6 +1,6 @@
 ---
 name: autopilot
-description: Autonomous work session — carrying several tasks or a sprint through without questions, with a decision log and a closing report. Use it when the user says "autopilot", "I'm not at the machine", "do it all without asking", "work through the list on your own".
+description: Unattended work session with a decision log and closing report. Use on "autopilot", "I'm not at the machine", "do it all without asking", "work through the list on your own".
 ---
 
 # AUTOPILOT MODE
