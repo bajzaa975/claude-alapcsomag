@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.60.1
+- Changed: the two rule texts injected at session start (day-run rules, owner-question rule) reworded shorter with every rule kept: day-run rules 4995 to 4789 bytes, owner-question rule 2137 to 1668 bytes.
+
 ## 1.60.0
 - Added: `/bajzi:project-setup` start-up levers: a per-repo `.claude/settings.local.json` with `disableClaudeAiConnectors: true` (opt in to connectors with the profile key `claude_ai_connectors: true`) and the superpowers plugin off when the methodology is not `superpowers`; measured 41.2k to 37.1k start-up tokens. Setup no longer sets `disableClaudeAiConnectors` at user level. The settings file is added to the repo's `.gitignore`; a WARN line appears when a user-level `disableClaudeAiConnectors: true` blocks the opt-in.
 

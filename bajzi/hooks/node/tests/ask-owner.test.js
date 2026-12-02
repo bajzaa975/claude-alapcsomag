@@ -21,7 +21,7 @@ test('pane set -> RULE as SessionStart context with the key phrases', () => {
 test('pane unset or empty -> nothing', () => {
   for (const p of [undefined, '']) { const r = run(p); assert.deepEqual([r.code, r.stdout], [0, ''], String(p)); }
 });
-test('RULE is at most 2200 bytes', () => assert.ok(Buffer.byteLength(RULE) <= 2200, String(Buffer.byteLength(RULE))));
+test('RULE is at most 1700 bytes', () => assert.ok(Buffer.byteLength(RULE) <= 1700, String(Buffer.byteLength(RULE))));
 test('EDIT_RULE: emitted right after RULE with the pane set, absent without, under 300 bytes', () => {
   assert.ok(Buffer.byteLength(EDIT_RULE) < 300);
   assert.ok(EDIT_RULE.startsWith('FILE EDITS:') && EDIT_RULE.includes('never with sed -i, cat > or cat >> in Bash'));
