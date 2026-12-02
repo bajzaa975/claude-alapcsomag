@@ -244,6 +244,9 @@
     },
     "permissions": {
       "defaultMode": "auto",
+      "allow": [
+        "EnterWorktree"
+      ],
       "deny": [
         "Read(.env)",
         "Read(.env.local)",

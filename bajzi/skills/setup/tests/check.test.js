@@ -278,6 +278,7 @@ test('real manifest: new blocks present, GSD retired, no GSD permissions left', 
   assert.strictEqual(m.gsd.machine_exception, undefined);
   assert.strictEqual(m.gsd.laptop_retained_hooks, undefined);
   assert.strictEqual(m.settings_merge.permissions.defaultMode, 'auto');
+  assert.ok(m.settings_merge.permissions.allow.includes('EnterWorktree'));
   // explicit env names keep the tracked .env.example readable; .env.[!e]* was measured inverted on Claude Code 2.1.288
   assert.deepStrictEqual(m.settings_merge.permissions.deny, ['Read(.env)', 'Read(.env.local)', 'Read(.env.*.local)',
     'Read(.env.production*)', 'Read(.env.development*)', 'Read(.env.test*)', 'Read(.env.staging*)', 'Read(.secrets)']);

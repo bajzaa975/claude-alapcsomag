@@ -1471,6 +1471,7 @@ writes, creates or deletes anything (test `check.js is read-only: no file under 
     (`setting-drift <key> missing <item>`); extra user keys/items are not drift. Covers
     **`permissions.defaultMode: "auto"`**. Missing file =
     `settings-missing`, bad JSON = `unreadable` (no crash, empty stderr).
+  - **EnterWorktree allow.** `settings_merge.permissions.allow` = `["EnterWorktree"]`: auto mode prompts on moving a session into an existing worktree, which stalled an unattended pane; night-run and worktree flows need it. A missing item is `setting-drift`.
   - **Auto-mode baseline.** `settings_merge` carries the public rule `autoMode.allow` =
     `["$defaults", "[bajzi] saver-mode worker: ..."]` (`$defaults` keeps Claude Code's built-in rules
     and stays first; the rule allows the GLM headless worker `glm -p`, and `bypassPermissions` only with
