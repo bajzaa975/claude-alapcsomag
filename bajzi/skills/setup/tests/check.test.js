@@ -278,6 +278,148 @@ test('real manifest: new blocks present, GSD retired, no GSD permissions left', 
   assert.strictEqual(m.gsd.machine_exception, undefined);
   assert.strictEqual(m.gsd.laptop_retained_hooks, undefined);
   assert.strictEqual(m.settings_merge.permissions.defaultMode, 'auto');
+  assert.ok(m.settings_merge.permissions.allow.includes('EnterWorktree'));
+  const allow = m.settings_merge.permissions.allow;
+  const ALLOW = [
+    'ExitWorktree',
+    'Read',
+    'Glob',
+    'Grep',
+    'LS',
+    'TodoWrite',
+    'WebSearch',
+    'WebFetch',
+    'NotebookRead',
+    'mcp__orch-bus',
+    'mcp__code-review-graph__query_graph_tool',
+    'mcp__code-review-graph__detect_changes_tool',
+    'mcp__code-review-graph__get_review_context_tool',
+    'mcp__code-review-graph__get_impact_radius_tool',
+    'mcp__code-review-graph__semantic_search_nodes_tool',
+    'mcp__code-review-graph__build_or_update_graph_tool',
+    'mcp__token-savior__find_symbol',
+    'mcp__token-savior__get_function_source',
+    'mcp__token-savior__search_codebase',
+    'Bash(cat:*)',
+    'Bash(rtk read:*)',
+    'Bash(head:*)',
+    'Bash(tail:*)',
+    'Bash(wc:*)',
+    'Bash(rtk wc:*)',
+    'Bash(grep:*)',
+    'Bash(rtk grep:*)',
+    'Bash(rg:*)',
+    'Bash(rtk rg:*)',
+    'Bash(ls:*)',
+    'Bash(rtk ls:*)',
+    'Bash(jq:*)',
+    'Bash(rtk jq:*)',
+    'Bash(diff:*)',
+    'Bash(rtk diff:*)',
+    'Bash(stat:*)',
+    'Bash(rtk stat:*)',
+    'Bash(file:*)',
+    'Bash(which:*)',
+    'Bash(ps:*)',
+    'Bash(rtk ps:*)',
+    'Bash(pgrep:*)',
+    'Bash(df:*)',
+    'Bash(rtk df:*)',
+    'Bash(du:*)',
+    'Bash(rtk du:*)',
+    'Bash(uname:*)',
+    'Bash(date:*)',
+    'Bash(sed -n:*)',
+    'Bash(mkdir -p:*)',
+    'Bash(git status:*)',
+    'Bash(rtk git status:*)',
+    'Bash(git log:*)',
+    'Bash(rtk git log:*)',
+    'Bash(git diff:*)',
+    'Bash(rtk git diff:*)',
+    'Bash(git show:*)',
+    'Bash(rtk git show:*)',
+    'Bash(git rev-parse:*)',
+    'Bash(git ls-files:*)',
+    'Bash(git branch)',
+    'Bash(git branch --list:*)',
+    'Bash(git branch -a)',
+    'Bash(git branch -vv)',
+    'Bash(git branch --show-current)',
+    'Bash(git fetch:*)',
+    'Bash(git add:*)',
+    'Bash(git commit:*)',
+    'Bash(git worktree add:*)',
+    'Bash(git worktree list:*)',
+    'Bash(git stash list:*)',
+    'Bash(git stash push:*)',
+    'Bash(pytest:*)',
+    'Bash(rtk pytest:*)',
+    'Bash(python -m pytest:*)',
+    'Bash(python3 -m pytest:*)',
+    'Bash(python -m unittest:*)',
+    'Bash(python3 -m unittest:*)',
+    'Bash(npm test:*)',
+    'Bash(npm run test:*)',
+    'Bash(npm run build:*)',
+    'Bash(npm run lint:*)',
+    'Bash(rtk npm run test:*)',
+    'Bash(rtk npm run build:*)',
+    'Bash(rtk npm run lint:*)',
+    'Bash(node --test:*)',
+    'Bash(ruff check:*)',
+    'Bash(ruff format:*)',
+    'Bash(rtk ruff:*)',
+    'Bash(pyright:*)',
+    'Bash(tsc:*)',
+    'Bash(npx tsc:*)',
+    'Bash(rtk tsc:*)',
+    'Bash(eslint:*)',
+    'Bash(npx eslint:*)',
+    'Bash(rtk lint:*)',
+    'Bash(cargo test:*)',
+    'Bash(cargo build:*)',
+    'Bash(rtk cargo test:*)',
+    'Bash(rtk cargo build:*)',
+    'Bash(go test:*)',
+    'Bash(go build:*)',
+    'Bash(rtk go test:*)',
+    'Bash(rtk go build:*)',
+    'Bash(gh pr view:*)',
+    'Bash(gh pr list:*)',
+    'Bash(gh pr diff:*)',
+    'Bash(gh pr checks:*)',
+    'Bash(gh issue view:*)',
+    'Bash(gh issue list:*)',
+    'Bash(rtk gh pr view:*)',
+    'Bash(rtk gh pr list:*)',
+    'Bash(rtk gh pr diff:*)',
+    'Bash(rtk gh pr checks:*)',
+    'Bash(rtk gh issue view:*)',
+    'Bash(rtk gh issue list:*)',
+    'Bash(tmux list-sessions:*)',
+    'Bash(tmux list-windows:*)',
+    'Bash(tmux list-panes:*)',
+    'Bash(tmux capture-pane:*)',
+    'Bash(psmux list-sessions:*)',
+    'Bash(psmux list-windows:*)',
+    'Bash(psmux list-panes:*)',
+    'Bash(psmux capture-pane:*)',
+    'Bash(brain digest:*)',
+    'Bash(brain find:*)',
+    'Bash(brain what:*)',
+    'Bash(brain predesign:*)',
+    'Bash(brain note:*)',
+  ];
+  assert.deepStrictEqual(allow, ['EnterWorktree', ...ALLOW]);
+  for (const w of ['Bash(rtk:*)', 'Bash(find:*)', 'Bash(env:*)', 'Bash(rm:*)', 'Bash(git push:*)', 'Bash(sed -i:*)', 'Bash(python -I:*)', 'Bash(python3 -I:*)', 'Bash(git checkout:*)', 'Bash(git branch:*)']) assert.ok(!allow.includes(w), w);
+  assert.strictEqual(allow.length, new Set(allow).size);
+  // no Bash allow prefix may cover the force/discard forms of switch/checkout
+  for (const cmd of ['git switch --discard-changes x', 'git switch -f x', 'git switch -C main HEAD~1', 'git checkout -b x -f', 'git switch -c x --discard-changes', 'git checkout -f x']) {
+    for (const e of allow) { const mm = /^Bash\((.*):\*\)$/.exec(e); if (mm) assert.ok(!cmd.startsWith(mm[1]), `${e} matches ${cmd}`); }
+  }
+  assert.deepStrictEqual(allow.filter((e) => e.startsWith('Bash(git checkout') || e.startsWith('Bash(git switch')), []);
+  assert.strictEqual(typeof m.allow_note, 'string');
   // explicit env names keep the tracked .env.example readable; .env.[!e]* was measured inverted on Claude Code 2.1.288
   assert.deepStrictEqual(m.settings_merge.permissions.deny, ['Read(.env)', 'Read(.env.local)', 'Read(.env.*.local)',
     'Read(.env.production*)', 'Read(.env.development*)', 'Read(.env.test*)', 'Read(.env.staging*)', 'Read(.secrets)']);
@@ -289,7 +431,7 @@ test('real manifest: new blocks present, GSD retired, no GSD permissions left', 
   assert.deepStrictEqual(Object.keys(m.user_mcps).sort(), ['code-review-graph', 'token-savior']);
   assert.strictEqual(m.statusline.target, '~/.claude/bajzi/statusline.js');
   assert.ok(m.forbidden_leftovers.paths.includes('~/.claude/gsd-core'));
-  assert.deepStrictEqual(m.rtk.exclude_commands, ['ssh', 'scp', 'curl', 'keyring', 'deploy', 'release', 'publish', 'migrate']);
+  assert.deepStrictEqual(m.rtk.exclude_commands, ['ssh', 'scp', 'curl', 'keyring', 'deploy', 'release', 'publish', 'migrate', 'git commit', 'git push', 'git merge', 'git rebase', 'git checkout', 'git switch', 'git worktree', 'git tag', 'git reset', 'git stash', 'git add', 'git rm', 'git mv', 'git restore', 'git clean', 'git pull', 'git fetch', 'git cherry-pick', 'git revert', 'git am', 'git apply', 'git branch', 'git gc', 'git submodule', 'git config', 'git -C', 'git -c', 'git remote', 'git init', 'git clone', 'git notes', 'git bisect', 'git update-ref', 'git sparse-checkout', 'git --git-dir', 'git --work-tree']);
   assert.ok(Array.isArray(m.secret_patterns));
   const sm = JSON.stringify(m.settings_merge);
   assert.ok(!sm.includes('gsd-core') && !sm.includes('.planning') && !sm.includes('STATE.md'), sm);
@@ -875,4 +1017,20 @@ test('check.js is read-only with the CLI health part on: no file under HOME chan
   assert.doesNotMatch(r.out, /claude CLI check skipped/);
   run(m, ['--json']);
   assert.deepStrictEqual(snap(), before);
+});
+
+test('rtk hook passes state-changing git through, still rewrites read-only git', t => {
+  if (spawnSync('rtk', ['--version']).status !== 0) return t.skip('rtk not on PATH');
+  const xdg = fs.mkdtempSync(path.join(os.tmpdir(), 'bajzi-rtk-'));
+  fs.mkdirSync(path.join(xdg, 'rtk'));
+  const list = JSON.parse(fs.readFileSync(REAL_MANIFEST, 'utf8')).rtk.exclude_commands.map(c => JSON.stringify(c)).join(', ');
+  fs.writeFileSync(path.join(xdg, 'rtk', 'config.toml'), `[hooks]\nexclude_commands = [${list}]\n`);
+  const hook = command => spawnSync('rtk', ['hook', 'claude'], {
+    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }),
+    env: Object.assign({}, process.env, { XDG_CONFIG_HOME: xdg, APPDATA: xdg }), encoding: 'utf8',
+  }).stdout || '';
+  for (const c of ['git commit -m x', 'git add . && git commit -m y', 'git -C /x commit -m y', 'git -c user.name=a commit', 'cd /x && git push', 'git remote set-url origin x', 'git init', 'git clone x', 'git notes add -m x', 'git --git-dir .git commit -m x', 'git --work-tree /x commit -m x']) {
+    assert.ok(!hook(c).includes('updatedInput'), c);
+  }
+  assert.ok(hook('git status').includes('"rtk git status"'));
 });

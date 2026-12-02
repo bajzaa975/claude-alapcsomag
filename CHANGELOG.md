@@ -2,6 +2,12 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.59.3
+- Added: owner-approved global allowlist: `settings_merge.permissions.allow` gains harmless tools, read-only commands, local git add/commit and test/build runners (rtk forms included, never a blanket `Bash(rtk:*)`), with `allow_note` giving the reasons and the excluded set; the owner applies it with `bajzi/bin/apply-allowlist.sh` or `.ps1` (backup first, appends only missing entries, `--dry-run`, invalid JSON exits 2 and writes nothing).
+- Added: `ask-owner.js` emits `EDIT_RULE` after the owner-questions rule: edit files with Edit/Write, never `sed -i`, `cat >` or `cat >>` in Bash.
+- Fixed: the rtk hook no longer rewrites state-changing git (`git commit`, `push`, `add`, `-C`/`-c` and the rest) to `rtk git ...`, which auto mode cannot classify and which stalled unattended panes on a permission prompt; setup adds them to the rtk `exclude_commands` and `check.js` reports missing ones. Plain read-only git (`status`, `log`, `diff`, `show`) still compresses; read-only forms behind an excluded prefix (`git -C ... status`, branch list, `git stash list`, `git worktree list`) go uncompressed.
+- Fixed: setup now allows `EnterWorktree` by default (`settings_merge.permissions.allow`); auto mode prompted on it and an unattended pane waited on the prompt.
+
 ## 1.59.2
 - Fixed: `amy-gate` resolves a git worktree to its main checkout for the bus project lookup and the 3-word home comparison, so a round-3 authorisation whose findings live in a worktree of a registered project is no longer refused; the findings folder check, per-worktree ledger and slice file still use the worktree.
 
