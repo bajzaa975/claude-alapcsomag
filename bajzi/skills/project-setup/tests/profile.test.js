@@ -453,7 +453,7 @@ test('kit: appending to an owner .gitignore keeps its content, CRLF style and ad
   const r = repo();
   fs.writeFileSync(path.join(r, '.gitignore'), 'node_modules\r\n*.log');
   P.apply({ size: 'S', hosting: 'github' }, r, { home: home(), run: () => 0 });
-  assert.strictEqual(read(r, '.gitignore'), 'node_modules\r\n*.log\r\nruntime/\r\n');
+  assert.strictEqual(read(r, '.gitignore'), 'node_modules\r\n*.log\r\nruntime/\r\n.claude/settings.local.json\r\n');
 });
 
 test('kit-ci: L+github without a workflow is DRIFT, report-only on apply; yml clears it; others never plan it', () => {
@@ -567,4 +567,21 @@ test('validate: claude_ai_connectors must be boolean', () => {
   assert.ok(P.validate({ claude_ai_connectors: true }).ok);
   const v = P.validate({ claude_ai_connectors: 'yes' });
   assert.ok(!v.ok && v.errors.some(e => e.includes('claude_ai_connectors')));
+});
+
+test('apply gitignores .claude/settings.local.json', () => {
+  const r = repo();
+  spawnSync('git', ['init', '-q'], { cwd: r });
+  P.apply({ version: 1 }, r, { home: home() });
+  assert.ok(fs.existsSync(path.join(r, '.claude', 'settings.local.json')));
+  assert.strictEqual(spawnSync('git', ['check-ignore', '.claude/settings.local.json'], { cwd: r }).status, 0);
+  assert.deepStrictEqual(P.plan({ version: 1 }, r, { home: home() }).filter(a => a.kind === 'gitignore-local'), []);
+});
+
+test('warnings: connectors opt-in with user-level disable', () => {
+  const h = home();
+  fs.writeFileSync(path.join(h, '.claude', 'settings.json'), JSON.stringify({ disableClaudeAiConnectors: true }));
+  assert.strictEqual(P.warnings({ claude_ai_connectors: true }, { home: h }).length, 1);
+  assert.strictEqual(P.warnings({}, { home: h }).length, 0);
+  assert.strictEqual(P.warnings({ claude_ai_connectors: true }, { home: home() }).length, 0);
 });

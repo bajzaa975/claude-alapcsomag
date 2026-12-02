@@ -1604,7 +1604,11 @@ mechanism. Schema v1 (`SUPPORTED_VERSION = 1`, all keys optional):
   `superpowers` (with `superpowers`, only a `false` entry is removed; no `methodology` key = untouched).
   Other keys keep value and order; the file and `.claude/` are created when missing; invalid JSON
   is a preflight error and nothing is written; write is tmp + rename with a trailing newline; a
-  rerun plans nothing. Measured with a probe: both keys drop all claude.ai connector tools (48 to 0)
+  rerun plans nothing. A `gitignore-local` action appends `.claude/settings.local.json` to the repo's
+  `.gitignore` (idempotent, like the `runtime/` action) when the file is being written.
+  `profile.js:warnings` prints a `WARN` line (plan, `--check`, apply) when the profile sets
+  `claude_ai_connectors: true` while `~/.claude/settings.json` has `disableClaudeAiConnectors: true`
+  (user level wins; never edited). Measured with a probe: both keys drop all claude.ai connector tools (48 to 0)
   and every superpowers skill (15 to 0), headless start 41.2k to 37.1k tokens. User scope is not
   used (and `settings_merge` no longer sets `disableClaudeAiConnectors`) because a user-level `true`
   cannot be overridden by a project, so a repo could never keep its connectors.
@@ -2443,7 +2447,7 @@ root.
 | `<repo>/.githooks/pre-commit` | `profile.js:apply` (`gate` action), a copy of `bajzi/gate/pre-commit.js` | git (`core.hooksPath = .githooks`) | Node script, marker `bajzi:gate` | committed; refreshed by the next `/bajzi:project-setup` after a gate change |
 | `<repo>/.githooks/pre-push` | `profile.js:apply` (`prepush` action, `hosting` `local`), a copy of `bajzi/gate/pre-push.js` | git (`core.hooksPath = .githooks`) | Node script, marker `bajzi:pre-push` | committed; refreshed by the next `/bajzi:project-setup`; never removed by code |
 | `<repo>/.claude/CLAUDE.md` kit block | `profile.js:apply` (`kit` action) | Claude Code (project instructions) | markdown between `<!-- bajzi:project-setup kit begin/end -->`, `kit.js:sizeBlock` | rewritten only between its markers when `size` or `hosting` changes |
-| `<repo>/.claude/settings.local.json` | `profile.js:apply` (`local-settings` action), merged, never committed | Claude Code (personal project scope) | merged keys only |
+| `<repo>/.claude/settings.local.json` | `profile.js:apply` (`local-settings` action), merged | Claude Code (personal project scope) | merged keys only | never committed; `profile.js:apply` (`gitignore-local` action) adds it to the repo's `.gitignore` |
 | `<cwd>/runtime/handoff/<branch-slug>.md` | `/bajzi:handoff` (`bajzi/skills/handoff/SKILL.md`) | `handoff-load.sh` (also the legacy `runtime/HANDOFF.md`); `handoffTask` (`status-parts.js`, `Task:` line in the first 4 KB); `brain-note-check.js` (reads its modification time as the previous-handoff mark) | markdown | written by the session; one file per branch |
 | `<bajzi main checkout>/runtime/requests/<YYYY-MM-DD>-<topic>.md` (the request inbox) and `runtime/requests/done/` | any session: it is the only bajzi path a non-maintainer session may write (§6.15); the maintainer session moves a handled request into `done/` | `writer-guard.js notice` (counts the top-level `*.md` files at SessionStart); the maintainer session | markdown: what, why, acceptance criteria, review focus | gitignored (`runtime/`), so local per machine; never deleted by code |
 
