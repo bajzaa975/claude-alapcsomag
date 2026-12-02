@@ -27,8 +27,8 @@ const LIMITS = [ // the owner-only limits (keys/tokens/passwords is the slice fi
   ['deletion', /\b(rm -rf|delete branch|drop table|drop database|truncate table|force-push|push --force|reset --hard|git clean -f\w*|delete (the )?(repo|data|artifact|database))\b/i],
 ];
 // A webhook mention is exempt only inside "<redact|mask|filter|scrub|strip|hide> [filler words] webhook url/secret/token(s)";
-// the gap is an allow-list of filler words, so any other word (a send verb, a comma, "to") keeps the span from matching (fail closed).
-const REDACT_WEBHOOK = /\b(?:redact|mask|filter|scrub|strip|hide)\w*\s+(?:(?:the|a|an|any|all|every|and|or|in|from|of|api|keys?|secrets?|tokens?|passwords?|credentials?)\s+)*webhook\s+(?:urls?|secrets?|tokens?)\b/gi;
+// the trigger is a whole verb (not "Stripe", "masked", or a noun after "the/log"); the gap is an allow-list of filler words, so any other word (a send verb, a comma, "to") keeps the span from matching (fail closed).
+const REDACT_WEBHOOK = /(?<!\b(?:the|a|an|this|that|log|url|secret|webhook)\s+)\b(?:redact|mask|filter|scrub|strip|hide)(?:s|ing)?\s+(?:(?:the|a|an|any|all|every|and|or|in|from|of|api|keys?|secrets?|tokens?|passwords?|credentials?)\s+)*webhook\s+(?:urls?|secrets?|tokens?)\b/gi;
 // ponytail: a hand-made .git file can point a folder at a registered repo's common dir; same ceiling class as a hand-written fixer file.
 // The bus knows only a project's main checkout, so a worktree resolves to the parent of its `.git` common dir.
 function mainRoot(dir) {

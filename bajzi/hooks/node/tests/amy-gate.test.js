@@ -238,7 +238,9 @@ test('owner-only limits: webhook in a redact/mask/filter context passes; every s
   for (const t of ['the log filter must redact API keys and webhook URLs', 'mask the webhook URL in error output', 'scrub webhook secrets from the dump'])
     assert.strictEqual((await run(t)).res, null, t);
   for (const t of ['posts to the webhook on failure', 'the webhook gets the payload', 'the webhook receives the data', 'data is sent to the webhook', 'fires the webhook',
-    'redact the key, then post to the webhook', 'redact the key and post to the webhook URL', 'redact webhook URLs and fires the webhook'])
+    'redact the key, then post to the webhook', 'redact the key and post to the webhook URL', 'redact webhook URLs and fires the webhook',
+    'the Stripe webhook URL receives the payload', 'the Stripe webhook secret is compared with plain equality', 'the masked webhook URL still receives the full payload',
+    'the hidden webhook URL receives the payload', 'the log filter webhook URL receives the payload'])
     denied(await run(t), /^owner only: .*outside party/);
 });
 
