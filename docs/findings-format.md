@@ -28,7 +28,7 @@ why_severity: minor - duplication, no behaviour change
 test: none
 ```
 
-- Title: `# Findings · <slice-id> · round <n>`, `n` is 1 or 2. The separator is ` · ` (U+00B7). The two-round cap holds across slice ids: a slice whose `range` re-covers the commits of a capped slice (its `-r2.md` exists) on the same branch line is capped too.
+- Title: `# Findings · <slice-id> · round <n>`, `n` is 1 or 2. The separator is ` · ` (U+00B7). The two-round cap holds across slice ids: a slice whose `range` contains the capped slice's last reviewed commit (its `-r2.md` exists) is capped too.
 - Header, all mandatory: `range`, `reviewer`, `verdict`, `files_reviewed`.
 - `verdict`: `CLEAN` when no finding other than a test gap is open, else `FINDINGS <n>`, where `n`
   counts the findings that are not test gaps in round 1 and the `open` ones of those in round 2.

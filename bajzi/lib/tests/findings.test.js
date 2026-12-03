@@ -1322,6 +1322,18 @@ test('FC copy fixer: a range starting exactly at the capped tip, or a parallel b
   } finally { t.rm(); }
 });
 
+test('FC copy fixer: a range wholly before the capped slice, or a capped slice merged after the tip, passes', () => {
+  const t = twinRepo();
+  try {
+    t.cap('y', `${t.c1}..${t.c2}`); t.r1('x', `${t.c0}..${t.c1}`);
+    assert.strictEqual(fixerCopy(t, 'x').status, 0);
+    t.g('checkout', '-q', '-b', 'side', t.c0); t.w('g', '1\n'); t.g('add', 'g'); t.g('commit', '-qm', 's'); const side = t.g('rev-parse', 'HEAD');
+    t.g('checkout', '-q', 'main'); t.g('merge', '-q', '--no-ff', '-m', 'm', 'side');
+    t.cap('p', `${t.c0}..${side}`); t.r1('x2', `${t.c0}..${t.c1}`); t.fs.rmSync(t.path.join(t.d, 'runtime/findings/y-r2.md'));
+    assert.strictEqual(fixerCopy(t, 'x2').status, 0);
+  } finally { t.rm(); }
+});
+
 test('FC copy fixer --amy: a twin of a slice with an Amy ledger row -> exit 3', () => {
   const t = twinRepo();
   try {
