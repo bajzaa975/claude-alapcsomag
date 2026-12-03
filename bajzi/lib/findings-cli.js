@@ -42,7 +42,7 @@
 //                                  union files, joined acceptance, distinct tests); prints `slice:` and the
 //                                  `range: <base>..<tip>` from the oldest `<stem>-t<N>: implement` commit
 //   copy fixer <findings|debt>     writes <file>.fixer.md; a round-2 file, an r1 whose slice already has an r2, or
-//                                  an r1 whose range contains a capped slice's last reviewed commit -> STOP (exit 3)
+//                                  an r1 whose range shares a commit with a capped slice's reviewed range -> STOP (exit 3)
 //   copy fixer <slice>-r2.md --amy <32 hex>   round 3 on an Amy authorisation (bus message id, checked by the
 //                                  amy-gate hook): single use, appended to runtime/findings/amy-round3.log
 //                                  (`<ISO>\t<slice>\t<id>`); an r3 file, an existing -r3.md or a used id -> exit 3
@@ -74,25 +74,27 @@ const read = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '');
 // `<ISO>\t<slice>\t<id>` per Amy-authorised round 3; lives in the folder of the findings file given (never cwd or CLAUDE_PROJECT_DIR)
 const ledgerOf = (file) => path.join(path.dirname(file), 'amy-round3.log');
 const ledgerRows = (file) => read(ledgerOf(file)).split(/\r?\n/).filter(Boolean).map((l) => l.split('\t'));
-// The round cap also holds across slice ids: a capped slice Y (its -r2.md exists) blocks a candidate file whose range contains Y's tip:
-// the range base is a strict ancestor of Y's tip and Y's tip is an ancestor of (or equal to) the range tip. Read from files + git at check
+// The round cap also holds across slice ids: a capped slice Y (its -r2.md exists) blocks a candidate file X when the commits of Y's range
+// (git rev-list Yb..Yt) and the commits of X's range (git rev-list B..T) share at least one commit. Read from files + git at check
 // time, no log. A Y with a missing/unparseable range or an unresolvable sha is skipped (stale gitignored files must not block every fix).
-// ponytail: a rebase/amend makes Y's tip unreachable and Y is skipped; history rewrite is already a forbidden zone.
+// ponytail: a rebase/amend makes Y's shas unreachable and Y is skipped; history rewrite is already a forbidden zone.
 function cappedTwin(file, doc, pred = () => true) {
   const dir = path.dirname(file);
   const ends = (t) => { const m = /^range:[ \t]*(\S+?)\.\.\.?(\S+)[ \t]*$/m.exec(t); return m ? [m[1], m[2]] : null; };
   const sha = (r) => { try { return execFileSync('git', ['rev-parse', '--verify', '--quiet', `${r}^{commit}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
-  const anc = (x, y) => { try { execFileSync('git', ['merge-base', '--is-ancestor', x, y], { stdio: 'ignore' }); return true; } catch { return false; } };
+  const commits = (b, t) => { try { return execFileSync('git', ['rev-list', `${b}..${t}`], { encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean); } catch { return []; } };
   const mine = ends(read(file));
   const b = mine && sha(mine[0]);
   const xt = mine && sha(mine[1]);
   if (!b || !xt || !fs.existsSync(dir)) return null;
+  const xs = new Set(commits(b, xt));
   for (const f of fs.readdirSync(dir).sort()) {
     const m = /^(.+)-r2\.md$/.exec(f);
     if (!m || m[1] === 'debt' || m[1] === doc.slice || !pred(m[1])) continue;
     const y = ends(read(path.join(dir, f)));
-    const tip = y && sha(y[1]);
-    if (tip && tip !== b && anc(tip, xt) && anc(b, tip)) return m[1];
+    const yb = y && sha(y[0]);
+    const yt = y && sha(y[1]);
+    if (yb && yt && commits(yb, yt).some((c) => xs.has(c))) return m[1];
   }
   return null;
 }

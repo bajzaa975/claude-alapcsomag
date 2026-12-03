@@ -1308,6 +1308,16 @@ test('FC copy fixer: a new slice id re-covering a capped slice range on the same
   } finally { t.rm(); }
 });
 
+test('FC copy fixer: a strict prefix of the capped range (shares its first commit) -> exit 3 naming it', () => {
+  const t = twinRepo();
+  try {
+    t.cap('y', `${t.c0}..${t.c2}`); t.r1('x', `${t.c0}..${t.c1}`);
+    const r = fixerCopy(t, 'x');
+    assert.strictEqual(r.status, 3, r.stderr);
+    assert.match(r.stderr, /re-covers y's range/);
+  } finally { t.rm(); }
+});
+
 test('FC copy fixer: a range starting exactly at the capped tip, or a parallel branch, or a stale sha passes', () => {
   const t = twinRepo();
   try {
