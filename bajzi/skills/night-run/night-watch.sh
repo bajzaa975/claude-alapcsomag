@@ -439,9 +439,23 @@ triage_check(){
   local new; new=$(tail -n "$((n - TRIAGE_SEEN))" "$sf")
   TRIAGE_SEEN=$n
   command -v claude >/dev/null 2>&1 || { say "TRIAGE skipped: claude not on PATH"; return 0; }
+  # Other sessions live in BASE (lib/live-sessions.js; the ticks' own ids in tick-sids are excluded).
+  # A restore in BASE is allowed only when none is live; exit 2 / any failure = -1 = treat as live.
+  local plugin_root sids live live_rc live_n sid
+  plugin_root=$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd)
+  sids=$NIGHT_DIR/tick-sids
+  live=$(node "$plugin_root/lib/live-sessions.js" "$BASE" --exclude-file "$sids" 2>/dev/null); live_rc=$?
+  case $live_rc in
+    0) live_n=0;;
+    1) live_n=$(printf '%s\n' "$live" | wc -l | tr -d ' ');;
+    *) live_n=-1; live="";;
+  esac
+  local live_line="live sessions in base: $live_n"
+  [ -z "$live" ] || live_line="$live_line $(printf '%s\n' "$live" | awk '{ printf "%s%s %s", (NR > 1 ? " " : ""), $1, $3 }')"
   local facts
-  facts=$(printf 'runner.log tail:\n%s\nstate.txt tail:\n%s\nwatch status: %s\n' \
-    "$(tail -n 15 "$NIGHT_DIR/logs/runner.log" 2>/dev/null)" "$(tail -n 10 "$sf")" "$(head -1 "$STATUS_FILE" 2>/dev/null)")
+  facts=$(printf 'runner.log tail:\n%s\nstate.txt tail:\n%s\nwatch status: %s\n%s\nplugin root: %s\ntick sids file: %s\n' \
+    "$(tail -n 15 "$NIGHT_DIR/logs/runner.log" 2>/dev/null)" "$(tail -n 10 "$sf")" "$(head -1 "$STATUS_FILE" 2>/dev/null)" \
+    "$live_line" "$plugin_root" "$sids")
   # awk, not sed: the event and the facts hold newlines and arbitrary characters.
   local prompt
   prompt=$(awk -v ev="new terminal rows in state.txt:
@@ -454,10 +468,14 @@ $new" -v fa="$facts" '{ gsub(/\{\{EVENT\}\}/, ev); gsub(/\{\{FACTS\}\}/, fa); pr
   want=$TICK_WANT
   mkdir -p "$TRIAGE_DIR" 2>/dev/null
   raw=$TRIAGE_DIR/$(date +%s)-$$.jsonl
+  # A known id per tick, recorded BEFORE the launch: its status record (a killed tick leaves a
+  # non-closed one) is never counted as another live session in BASE.
+  sid=$(uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null)
+  [ -z "$sid" ] || printf '%s\n' "$sid" >>"$sids"
   ( [ -d "$BASE" ] || { tick_say "TICK MISCONFIGURED BASE is not a directory: $BASE — claude not launched"; exit 0; }
     [ -f "$settings" ] || { tick_say "TICK MISCONFIGURED settings file missing: $settings — claude not launched"; exit 0; }
     tick_launch "$BASE" 600 "$want" "$raw" "$prompt" \
-      --model "$WATCH_TRIAGE_MODEL" --permission-mode bypassPermissions --settings "$settings"
+      --model "$WATCH_TRIAGE_MODEL" --permission-mode bypassPermissions --settings "$settings" ${sid:+--session-id "$sid"}
   ) 9>&- &
 }
 

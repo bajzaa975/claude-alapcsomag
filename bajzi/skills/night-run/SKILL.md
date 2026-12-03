@@ -773,8 +773,10 @@ Then write into `~/night-runs/<project>/`:
     holds); if any, leave the tree as it is and ESCALATE naming them. Else run `mkdir -p
     runtime/handoff` (`--output` never creates folders), then save them with `git diff HEAD --binary
     --output=runtime/handoff/night-watch-orphan-<YYYYMMDD-HHMMSS>.patch`; restore the tree
-    (`git restore --source=HEAD --staged --worktree -- :/`) only after the patch is non-empty and `git apply
-    --check -R <patch>` passes; log the recover command `git apply --index <patch>`; if any step fails,
+    (`git restore --source=HEAD --staged --worktree -- :/`) only when the facts line says `live sessions in base: 0`
+    AND, right before restoring, `node <plugin root>/lib/live-sessions.js <BASE> --exclude-file <night dir>/tick-sids`
+    exits 0 (the facts name the plugin root and the tick sids file; never restore on exit 2), and only after
+    the patch is non-empty and `git apply --check -R <patch>` passes; otherwise save the patch as above, leave the tree as it is, and ESCALATE naming the live sessions; log the recover command `git apply --index <patch>`; if any step fails,
     leave the tree as it is and ESCALATE; never stash, reset, checkout, push or touch main.
   - never: runner scripts, hooks, settings, `.git/**`, review-queue ledger, a session under 45 min.
   ```
