@@ -330,3 +330,11 @@ test('fixer pins the invariant sweep, directive and CAVEAT rules; reviewer names
   assert.match(rv, /class: lifecycle \| other/);
   assert.match(rv, /needs_decision: <the choice, one line>/);
 });
+
+test('implementer, implementer-risk and reviewer briefs require isolated tests', () => {
+  for (const f of ['implementer.md', 'implementer-risk.md', 'reviewer.md']) {
+    const b = read(f).replace(/\s+/g, ' ');
+    assert.match(b, /system journal/, f);
+    assert.match(b, /\/opt/, f);
+  }
+});

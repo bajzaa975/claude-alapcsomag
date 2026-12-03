@@ -1705,6 +1705,8 @@ the agent contract in `agents.test.js:validateAgent` (alias-only `model`, allow-
 key outside `name`/`description`/`model`/`tools` plus the optional `effort`; reviewer high, fixer medium, implementer medium, implementer-risk high). The findings file format, severity
 rubric, derived copies and close policy are `docs/findings-format.md` + `bajzi/lib/findings.js`.
 
+Test isolation: `implementer` and `implementer-risk` carry the same Rules bullet and the `reviewer` checklist rates as major a test that reads or writes live machine state (the live VM, the system journal, docs under `/opt`) instead of fixtures or a temporary folder; `agents.test.js` asserts all three bodies name it.
+
 The reviewer body carries an inline `# Checklist` (≤ 40 lines; inline because the agent prompt loads
 in every review and a separate file would be unreachable from other projects' cwd): security
 (injection into shell/SQL/path/template, secrets in code or logs, unsafe deserialization/eval, a new
@@ -2742,8 +2744,8 @@ Current versions (the `release.test.js` row reads the first line below):
 
 | Release unit | Current version | Where the version lives |
 |---|---|---|
-| bajzi plugin release | 1.60.5 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
-| `bajzi-cowork` variant | 1.60.5 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
+| bajzi plugin release | 1.60.6 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
+| `bajzi-cowork` variant | 1.60.6 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
 | `cache-timer`, `nightrun-pane` mods | 0.1.0 | each mod's own `.claude-plugin/plugin.json` and its marketplace entry |
 Skill descriptions stay short: purpose + trigger phrases only; they load into every session's start-up context.
 
