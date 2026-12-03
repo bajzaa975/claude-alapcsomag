@@ -41,8 +41,8 @@
 //   sprint <stem>                  runtime/slices/<stem>-t<N>.md -> runtime/slices/<stem>.md (lowest tier,
 //                                  union files, joined acceptance, distinct tests); prints `slice:` and the
 //                                  `range: <base>..<tip>` from the oldest `<stem>-t<N>: implement` commit
-//   copy fixer <findings|debt>     writes <file>.fixer.md; a round-2 file, or an r1 whose slice
-//                                  already has an r2 -> STOP (exit 3)
+//   copy fixer <findings|debt>     writes <file>.fixer.md; a round-2 file, an r1 whose slice already has an r2, or
+//                                  an r1 whose range shares a commit with a capped slice's reviewed range -> STOP (exit 3)
 //   copy fixer <slice>-r2.md --amy <32 hex>   round 3 on an Amy authorisation (bus message id, checked by the
 //                                  amy-gate hook): single use, appended to runtime/findings/amy-round3.log
 //                                  (`<ISO>\t<slice>\t<id>`); an r3 file, an existing -r3.md or a used id -> exit 3
@@ -74,6 +74,30 @@ const read = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '');
 // `<ISO>\t<slice>\t<id>` per Amy-authorised round 3; lives in the folder of the findings file given (never cwd or CLAUDE_PROJECT_DIR)
 const ledgerOf = (file) => path.join(path.dirname(file), 'amy-round3.log');
 const ledgerRows = (file) => read(ledgerOf(file)).split(/\r?\n/).filter(Boolean).map((l) => l.split('\t'));
+// The round cap also holds across slice ids: a capped slice Y (its -r2.md exists) blocks a candidate file X when the commits of Y's range
+// (git rev-list Yb..Yt) and the commits of X's range (git rev-list B..T) share at least one commit. Read from files + git at check
+// time, no log. A Y with a missing/unparseable range or an unresolvable sha is skipped (stale gitignored files must not block every fix).
+// ponytail: a rebase/amend makes Y's shas unreachable and Y is skipped; history rewrite is already a forbidden zone.
+function cappedTwin(file, doc, pred = () => true) {
+  const dir = path.dirname(file);
+  const ends = (t) => { const m = /^range:[ \t]*(\S+?)\.\.\.?(\S+)[ \t]*$/m.exec(t); return m ? [m[1], m[2]] : null; };
+  const sha = (r) => { try { return execFileSync('git', ['rev-parse', '--verify', '--quiet', `${r}^{commit}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
+  const commits = (b, t) => { try { return execFileSync('git', ['rev-list', `${b}..${t}`], { encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean); } catch { return []; } };
+  const mine = ends(read(file));
+  const b = mine && sha(mine[0]);
+  const xt = mine && sha(mine[1]);
+  if (!b || !xt || !fs.existsSync(dir)) return null;
+  const xs = new Set(commits(b, xt));
+  for (const f of fs.readdirSync(dir).sort()) {
+    const m = /^(.+)-r2\.md$/.exec(f);
+    if (!m || m[1] === 'debt' || m[1] === doc.slice || !pred(m[1])) continue;
+    const y = ends(read(path.join(dir, f)));
+    const yb = y && sha(y[0]);
+    const yt = y && sha(y[1]);
+    if (yb && yt && commits(yb, yt).some((c) => xs.has(c))) return m[1];
+  }
+  return null;
+}
 const today = () => new Date().toISOString().slice(0, 10);
 
 function die(code, msg) { process.stderr.write(`${msg}\n`); process.exit(code); }
@@ -404,6 +428,8 @@ acceptance: ${s.acceptance}`);
       if (fs.existsSync(path.posix.join(dir, `${doc.slice}-r3.md`))) die(3, `STOP: ${doc.slice}-r3.md exists; round 3 was already run`);
       if (ledgerRows(file).some((r) => r[2] === amyId)) die(3, 'STOP: this Amy authorisation was already used');
       if (ledgerRows(file).some((r) => r[1] === doc.slice)) die(3, `STOP: ${doc.slice} already had its Amy round 3`);
+      const amyTwin = cappedTwin(file, doc, (y) => ledgerRows(file).some((r) => r[1] === y));
+      if (amyTwin) die(3, `STOP: ${doc.slice} re-covers ${amyTwin}'s range and ${amyTwin} already had its Amy round 3; a twin gets no second one`);
       // Only OPEN findings are work for round 3 (the gate screens only open ones); resolved blocks are dropped.
       const done = new Set(doc.findings.filter((f) => f.status === 'resolved').map((f) => f.id));
       if (!doc.findings.some((f) => f.severity !== F.TEST_GAP && !done.has(f.id))) return console.log('CLEAN: nothing to fix');
@@ -416,6 +442,8 @@ acceptance: ${s.acceptance}`);
     if (doc.kind === 'findings' && (doc.round === 2 || fs.existsSync(r2))) {
       die(3, `STOP: round 2 was the last skill round${doc.round === 2 ? '' : ` (${r2} exists)`}; what is open is routed by close. Round 3 is the owner's call (or an Amy authorisation).`);
     }
+    const twin = doc.kind === 'findings' ? cappedTwin(file, doc) : null;
+    if (twin) die(3, `STOP: ${doc.slice} re-covers ${twin}'s range and ${twin} had its two rounds; a new round is the owner's call (or an Amy authorisation for ${twin})`);
     if (!doc.findings.some((f) => f.severity !== F.TEST_GAP)) return console.log('CLEAN: nothing to fix');
     const out = fwd(file).replace(/\.md$/, '.fixer.md');
     fs.writeFileSync(out, F.stripForFixer(read(file)));

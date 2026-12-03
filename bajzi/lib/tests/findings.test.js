@@ -1282,3 +1282,77 @@ test('FC slice/sprint: a harm plan (tier 1 slice) in an S repo -> exit 5 with th
     assert.match(t.run('slice', 'hp-t1').stderr, /plan-sha256 mismatch/);
   } finally { t.rm(); }
 });
+
+// ---------- the round cap across slice ids (cappedTwin) ----------
+
+function twinRepo() {
+  const t = cliRepo('twin-');
+  t.g('init', '-q', '-b', 'main');
+  const c = (n) => { t.w('f', `${n}\n`); t.g('add', 'f'); t.g('commit', '-qm', `c${n}`); return t.g('rev-parse', 'HEAD'); };
+  t.c0 = c(0); t.c1 = c(1); t.c2 = c(2);
+  const withRange = (txt, range) => txt.replace(/^range: .*$/m, `range: ${range}`);
+  t.cap = (id, range) => t.w(`runtime/findings/${id}-r2.md`, withRange(r2([['F1', 'major', 'open']]), range));
+  t.r1 = (id, range) => t.w(`runtime/findings/${id}-r1.md`, withRange(r1([['F1', 'major', 'open']]), range).replace('s42', id));
+  return t;
+}
+const fixerCopy = (t, id) => t.run('copy', 'fixer', `runtime/findings/${id}-r1.md`);
+
+test('FC copy fixer: a new slice id re-covering a capped slice range on the same line -> exit 3 naming it', () => {
+  const t = twinRepo();
+  try {
+    t.cap('y', `${t.c0}..${t.c2}`); t.r1('x', `${t.c0}..${t.c2}`);
+    const r = fixerCopy(t, 'x');
+    assert.strictEqual(r.status, 3, r.stderr);
+    assert.match(r.stderr, /re-covers y's range/);
+    assert.ok(!t.fs.existsSync(t.path.join(t.d, 'runtime/findings/x-r1.fixer.md')));
+  } finally { t.rm(); }
+});
+
+test('FC copy fixer: a strict prefix of the capped range (shares its first commit) -> exit 3 naming it', () => {
+  const t = twinRepo();
+  try {
+    t.cap('y', `${t.c0}..${t.c2}`); t.r1('x', `${t.c0}..${t.c1}`);
+    const r = fixerCopy(t, 'x');
+    assert.strictEqual(r.status, 3, r.stderr);
+    assert.match(r.stderr, /re-covers y's range/);
+  } finally { t.rm(); }
+});
+
+test('FC copy fixer: a range starting exactly at the capped tip, or a parallel branch, or a stale sha passes', () => {
+  const t = twinRepo();
+  try {
+    t.cap('y', `${t.c0}..${t.c1}`); t.r1('x', `${t.c1}..${t.c2}`);
+    assert.strictEqual(fixerCopy(t, 'x').status, 0);
+    t.g('checkout', '-q', '-b', 'side', t.c0); t.w('g', '1\n'); t.g('add', 'g'); t.g('commit', '-qm', 's'); const side = t.g('rev-parse', 'HEAD');
+    t.g('checkout', '-q', 'main');
+    t.cap('p', `${t.c0}..${side}`); t.r1('x2', `${t.c0}..${t.c2}`); t.fs.rmSync(t.path.join(t.d, 'runtime/findings/y-r2.md'));
+    assert.strictEqual(fixerCopy(t, 'x2').status, 0);
+    t.cap('z', `${t.c0}..${'e'.repeat(40)}`); t.r1('x3', `${t.c0}..${t.c2}`);
+    assert.strictEqual(fixerCopy(t, 'x3').status, 0);
+  } finally { t.rm(); }
+});
+
+test('FC copy fixer: a range wholly before the capped slice, or a capped slice merged after the tip, passes', () => {
+  const t = twinRepo();
+  try {
+    t.cap('y', `${t.c1}..${t.c2}`); t.r1('x', `${t.c0}..${t.c1}`);
+    assert.strictEqual(fixerCopy(t, 'x').status, 0);
+    t.g('checkout', '-q', '-b', 'side', t.c0); t.w('g', '1\n'); t.g('add', 'g'); t.g('commit', '-qm', 's'); const side = t.g('rev-parse', 'HEAD');
+    t.g('checkout', '-q', 'main'); t.g('merge', '-q', '--no-ff', '-m', 'm', 'side');
+    t.cap('p', `${t.c0}..${side}`); t.r1('x2', `${t.c0}..${t.c1}`); t.fs.rmSync(t.path.join(t.d, 'runtime/findings/y-r2.md'));
+    assert.strictEqual(fixerCopy(t, 'x2').status, 0);
+  } finally { t.rm(); }
+});
+
+test('FC copy fixer --amy: a twin of a slice with an Amy ledger row -> exit 3', () => {
+  const t = twinRepo();
+  try {
+    t.cap('y', `${t.c0}..${t.c2}`);
+    t.w('runtime/findings/x-r2.md', r2([['F1', 'major', 'open']]).replace(/^range: .*$/m, `range: ${t.c0}..${t.c2}`).replace('s42', 'x'));
+    t.w('runtime/findings/amy-round3.log', `2026-12-03T00:00:00.000Z\ty\t${'a'.repeat(32)}\n`);
+    const r = t.run('copy', 'fixer', 'runtime/findings/x-r2.md', '--amy', AMY);
+    assert.strictEqual(r.status, 3, r.stderr);
+    assert.match(r.stderr, /re-covers y's range/);
+    assert.ok(!t.fs.existsSync(t.path.join(t.d, 'runtime/findings/x-r2.fixer.md')));
+  } finally { t.rm(); }
+});
