@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.60.3
+- Fixed: the two-round review cap also holds across slice ids: a fixer copy is refused (exit 3) for a slice whose review range re-covers a capped slice's commits on the same branch line, and the Amy round-3 copy is refused for a twin of a slice that already had its Amy round 3 (renaming a capped slice no longer buys a third round).
+
 ## 1.60.1
 - Changed: the owner-question rule injected at session start is reworded shorter with every rule kept (2137 to 1763 bytes).
 
