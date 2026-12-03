@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.60.5
+- Fixed: the round-3 gate no longer refuses a finding as "outside party" when `webhook` appears only in a redact/mask/filter context (e.g. "redact webhook URLs"); any send mention still does.
+
 ## 1.60.3
 - Fixed: the two-round review cap also holds across slice ids: a fixer copy is refused (exit 3) for a slice whose review range shares at least one commit with a capped slice's reviewed range, and the Amy round-3 copy is refused for a twin of a slice that already had its Amy round 3 (renaming a capped slice no longer buys a third round).
 
