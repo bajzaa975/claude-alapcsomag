@@ -3,6 +3,9 @@
 // recorded in the sidecar runtime/handoff/.owners/<x>.md.json = {session_id, pane_id, ts}. Another session's write is
 // denied while the owner's status record (<statusDir>/<session_id>.event.json) is live; the same session id, or the
 // same non-empty ORCH_PANE_ID (a /clear changes the id, not the pane), always passes and takes the sidecar over.
+// runtime/handoff/night-*.md is exempt: the night runner is their single writer, and a story killed at its budget leaves
+// a non-closed owner record that no successor could ever outlive. The owner's record is the newer of its status record
+// and its per-checkout registry record (another home dir's pane writes only the latter).
 // The file name stays runtime/handoff/<slug>.md (the loader and the orchestrator read it). Fails open on any error.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -30,6 +33,7 @@ function check(input, env = process.env) {
   if (typeof fp !== 'string' || !fp) return null;
   const file = path.resolve(typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd(), fp);
   if (!TARGET.test(file.replace(/\\/g, '/'))) return null;
+  if (/^night-/i.test(path.basename(file))) return null;
   const sid = typeof input.session_id === 'string' ? input.session_id : '';
   const pane = typeof env.ORCH_PANE_ID === 'string' ? env.ORCH_PANE_ID : '';
   if (!sid && !pane) return null;                                       // cannot tell itself from a peer
@@ -39,14 +43,22 @@ function check(input, env = process.env) {
   const o = readJson(side);
   const oid = o && typeof o.session_id === 'string' ? o.session_id : '';
   if (!oid || oid === sid || (pane && o.pane_id === pane) || !SAFE_ID.test(oid)) { claim(side, mine); return null; }
-  const rec = readJson(path.join(statusDir(env), `${oid}.event.json`));
+  const recs = [readJson(path.join(statusDir(env), `${oid}.event.json`))];
+  try {
+    const { registryDir, repoOf } = require('./lib/checkout-registry');
+    const repo = repoOf(file);
+    if (repo) recs.push(readJson(path.join(registryDir(repo), `${oid}.json`)));
+  } catch { /* no registry: the status record decides */ }
+  const ts = (r) => (r && typeof r.ts === 'number' ? r.ts : -Infinity);
+  const rec = recs.filter(Boolean).reduce((a, r) => (!a || ts(r) > ts(a) ? r : a), null);
   // shortcut: a status record without a numeric ts counts as live (as in live-sessions.js), a hand-edited one needs a manual delete.
   const dead = !rec || rec.state === 'closed' || (typeof rec.ts === 'number' && Date.now() / 1000 - rec.ts > MAX_AGE_S);
   if (dead) { claim(side, mine); return null; }
   return {
     kind: 'deny', rule: RULE,
     reason: `handoff-guard: ${file} belongs to live session ${oid} (pane ${rec.pane_id || o.pane_id || '-'}, cwd ${rec.cwd || '-'}). `
-      + 'Do not write it; ask the owner. There is no alternative file: the SessionStart loader would never find it.',
+      + 'Do not write it; ask the owner. There is no alternative file: the SessionStart loader would never find it. '
+      + `If that session is dead (killed, no SessionEnd), the owner may delete its sidecar ${side}.`,
   };
 }
 

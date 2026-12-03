@@ -284,6 +284,13 @@ yes "q a sid listed in tick-sids is excluded, a cwd inside BASE counts" "$FD/std
 no "q the excluded tick sid is not listed" "$FD/stdin" "ownsid"
 if grep -qxF ownsid "$ND/tick-sids" 2>/dev/null && [ "$(wc -l <"$ND/tick-sids")" -eq 2 ]; then ok "q tick-sids is appended to, not rewritten"; else bad "q tick-sids: $(cat "$ND/tick-sids")"; fi
 
+# s. a story session (cwd BASE) killed before its SessionEnd, id appended to tick-sids by run.sh after the drain
+mkcase s
+live_rec "$ND/status" story-gone "$B" working sdk-cli
+printf 'story-gone\n' >"$ND/tick-sids"
+run_case
+yes "s a drained story's non-closed record is excluded: live sessions in base: 0" "$FD/stdin" "live sessions in base: 0"
+
 mkcase r
 : >"$ND/not-a-dir"
 STATUS_DIR=$ND/not-a-dir run_case

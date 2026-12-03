@@ -7,20 +7,20 @@
 // shell parser. Fails open: an unresolvable target, a throw or a missing session id allows. No off switch.
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const { readInput, deny, runHook } = require('./lib/hook-io');
 // Libs other than hook-io load inside runHook/check (F4): a partial install still fails open.
 let rules;
 let scan;
 let live;
+let gitIn;
 function loadLibs() {
   rules = require('./lib/secret-rules'); scan = require('./lib/shell-scan'); live = require('../../lib/live-sessions');
+  gitIn = require('./lib/checkout-registry').git;
 }
 
 const RULE = 'git-target-guard';
-const GIT_MS = 2000;
 const MAX_DEPTH = 4;
-const CHANGING = new Set(['commit', 'merge', 'reset', 'checkout', 'switch', 'rebase', 'restore', 'stash', 'cherry-pick', 'revert', 'pull', 'clean', 'am']);
+const CHANGING = new Set(['commit', 'merge', 'reset', 'checkout', 'switch', 'rebase', 'restore', 'stash', 'cherry-pick', 'revert', 'pull', 'clean', 'am', 'rm', 'mv', 'apply', 'branch', 'worktree']);
 const GIT_VARS = /^(GIT_DIR|GIT_WORK_TREE)=(.*)$/;
 // git global options that take a separate value (the `--opt=value` forms are one word).
 const VALUE_OPTS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--super-prefix', '--config-env']);
@@ -74,17 +74,20 @@ function gitTarget(args, st, vars) {
   if (!CHANGING.has(sub)) return null;
   const rest = args.slice(i + 1);
   if (sub === 'stash' && /^(list|show)$/.test(rest[0] || '')) return null;
-  if (sub === 'clean' && rest.some(a => a === '--dry-run' || /^-[a-z]*n[a-z]*$/.test(a))) return null;
+  if (/^(?:clean|rm|mv)$/.test(sub) && rest.some(a => a === '--dry-run' || /^-[a-z]*n[a-z]*$/.test(a))) return null;
+  if (sub === 'apply' && rest.some(a => /^--(check|stat|numstat|summary)$/.test(a))) return null;
+  // shortcut: only the forced/delete forms of `branch` are checked (-d and -m/-c/-C of an unchecked name pass), see spec 6.7b.
+  if (sub === 'branch' && !rest.some(a => /^-[a-zA-Z]*[fDM][a-zA-Z]*$/.test(a) || a === '--force' || a === '--delete')) return null;
+  if (sub === 'worktree') {                                     // remove/move change the worktree named by the path argument
+    if (!/^(?:remove|move)$/.test(rest[0] || '')) return null;
+    const p = rest.slice(1).find(a => !a.startsWith('-'));
+    return p ? { sub: `worktree ${rest[0]}`, dir: abs(dir, p), gitDir: null, workTree: null } : null;
+  }
   return { sub, dir, gitDir: gitDir && abs(dir, gitDir), workTree: workTree && abs(dir, workTree) };
 }
 
-// `git rev-parse --show-toplevel` of dir with the GIT_* variables dropped; null when it is no checkout.
-function toplevel(dir) {
-  const env = { ...process.env };
-  for (const k of Object.keys(env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR)$/.test(k)) delete env[k];
-  const r = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: dir, env, encoding: 'utf8', timeout: GIT_MS, windowsHide: true });
-  return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
-}
+// `git rev-parse --show-toplevel` of dir with the GIT_* variables dropped (checkout-registry's git()); null when it is no checkout.
+const toplevel = dir => gitIn(dir, ['rev-parse', '--show-toplevel']) || null;
 
 // The checkouts one invocation changes: the work tree (explicit, else the cwd) and, for a given git dir, the repo owning it.
 function targets(g) {
@@ -118,7 +121,10 @@ function check(input, env = process.env) {
   for (const g of invocations(ti.command, { cwd, vars })) {
     for (const top of targets(g)) {
       let peers = [];
-      try { peers = live.liveSessions(top, { exclude: [input.session_id], env }); } catch { continue; }   // unreadable: fail open
+      // A glm/worker child runs under the parent's id (BAJZI_LOCK_OWNER); the night's ticks are listed in BAJZI_TICK_SIDS.
+      const exclude = [input.session_id, ...(typeof env.BAJZI_LOCK_OWNER === 'string' && env.BAJZI_LOCK_OWNER ? [env.BAJZI_LOCK_OWNER] : [])];
+      const excludeFiles = typeof env.BAJZI_TICK_SIDS === 'string' && env.BAJZI_TICK_SIDS ? [env.BAJZI_TICK_SIDS] : [];
+      try { peers = live.liveSessions(top, { exclude, excludeFiles, env }); } catch { continue; }   // unreadable: fail open
       if (peers.length) return { kind: 'deny', rule: RULE, reason: reasonFor(g.sub, top, peers) };
     }
   }

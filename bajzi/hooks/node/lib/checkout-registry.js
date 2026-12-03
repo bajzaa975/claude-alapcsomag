@@ -66,4 +66,4 @@ function pruneDir(dir, maxAgeMs, nowMs) {
   return n;
 }
 
-module.exports = { normPath, within, registryDir, hostName, writeRecord, pruneDir, repoOf };
+module.exports = { normPath, within, registryDir, hostName, git, writeRecord, pruneDir, repoOf };

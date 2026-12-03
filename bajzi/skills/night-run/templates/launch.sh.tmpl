@@ -28,8 +28,11 @@ flock -u 9; exec 9>&-
 # Step 1: install the night allowlist, backing up the existing settings first.
 DEST="$BASE/.claude/settings.local.json"
 # $ND/settings-restore (line 1 = backup path or "none", line 2 = DEST) is what run.sh's last act undoes. A relaunch
-# while the night copy is already installed keeps the first record: backing up the night copy would lose the original.
-if [ -f "$ND/settings-restore" ] && cmp -s "$DEST" "$ND/settings.local.json"; then
+# while a night copy is already installed keeps the first record: backing up the night copy would lose the original.
+# $ND/settings-installed is the copy THIS record installed: a re-rendered night copy (a run that never finished) differs
+# from DEST but DEST still equals it, so the record is kept and the new copy goes over it.
+INST="$ND/settings-installed"
+if [ -f "$ND/settings-restore" ] && [ -f "$INST" ] && cmp -s "$DEST" "$INST"; then
   echo "night settings already installed - keeping $ND/settings-restore"
 else
   bak=none
@@ -38,8 +41,8 @@ else
     cp -a "$DEST" "$bak" || { echo "BACKUP FAILED — nothing was overwritten"; exit 1; }
   fi
   printf '%s\n%s\n' "$bak" "$DEST" >"$ND/settings-restore" || { echo "cannot write $ND/settings-restore"; exit 1; }
-  cp "$ND/settings.local.json" "$DEST" || { echo "cannot install $ND/settings.local.json"; exit 1; }
 fi
+cp "$ND/settings.local.json" "$DEST" && cp "$ND/settings.local.json" "$INST" || { echo "cannot install $ND/settings.local.json"; exit 1; }
 ls -l "$BASE/.claude/"
 # Step 2: start the runner, detached (setsid: the launching session's process group dying must not kill it).
 export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=3600000

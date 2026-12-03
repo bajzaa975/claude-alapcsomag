@@ -429,6 +429,7 @@ TRIAGE_SEEN=0
 TICK_LABEL=TICK
 TICK_LOG=$TRIAGE_LOG
 TICK_RESULT_LOG=$TRIAGE_LOG
+TICK_ENV=(env "BAJZI_TICK_SIDS=$NIGHT_DIR/tick-sids")   # git-target-guard: the night's ticks are not peers of each other
 
 triage_check(){
   [ "$WATCH_TRIAGE" = "1" ] || return 0

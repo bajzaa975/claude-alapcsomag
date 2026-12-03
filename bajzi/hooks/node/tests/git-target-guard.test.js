@@ -139,3 +139,49 @@ test('wiring: pre-tool.js denies with the [bajzi:git-target-guard] envelope; fai
     { BAJZI_STATUS_DIR: st, GIT_DIR: undefined, GIT_WORK_TREE: undefined });
   assert.strictEqual(ok.stdout, '');
 });
+
+test('a different id whose BAJZI_LOCK_OWNER is the live parent in the same checkout is no peer (glm/worker child)', () => {
+  const a = repo();
+  register(a, PEER);
+  const env = { ...ENV(), BAJZI_LOCK_OWNER: PEER };
+  assert.strictEqual(check(inp('git switch x', a, 'child-session'), env), null);
+  assert.strictEqual(check(inp('git switch x', a, 'child-session'), ENV()).kind, 'deny');
+});
+
+test('a sibling id listed in the file BAJZI_TICK_SIDS names does not deny a tick commit', () => {
+  const a = repo();
+  register(a, PEER);
+  const sids = path.join(tmpDir('bajzi-ggt-sids-'), 'tick-sids');
+  fs.writeFileSync(sids, `${PEER}\n`);
+  assert.strictEqual(check(inp('git commit -m x', a), { ...ENV(), BAJZI_TICK_SIDS: sids }), null);
+  assert.strictEqual(check(inp('git commit -m x', a), { ...ENV(), BAJZI_TICK_SIDS: path.join(path.dirname(sids), 'none') }).kind, 'deny');
+});
+
+test('a peer in a linked worktree nested inside the checkout does not block the main checkout', () => {
+  const a = repo();
+  const c = spawnSync('git', ['-C', a, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '--allow-empty', '-qm', 'i'], { encoding: 'utf8' });
+  assert.strictEqual(c.status, 0, c.stderr);
+  const wt = path.join(a, 'wt-x');
+  assert.strictEqual(spawnSync('git', ['-C', a, 'worktree', 'add', '-q', wt, '-b', 'wt-x'], { encoding: 'utf8' }).status, 0);
+  register(a, PEER, { cwd: wt, toplevel: wt });
+  assert.strictEqual(run('git commit -m x', a), null);
+  assert.strictEqual(run('git commit -m x', wt).kind, 'deny');
+});
+
+test('rm, mv, apply, forced branch changes and worktree remove/move against a live peer -> deny; dry runs and checks pass', () => {
+  const mine = repo();
+  const peer = repo();
+  register(peer, PEER);
+  for (const c of [`git -C ${peer} rm -f x`, `git -C ${peer} mv a b`, `git -C ${peer} apply -R p`, `git -C ${peer} branch -f x HEAD`,
+    `git -C ${peer} branch -D x`, `git -C ${peer} branch -M y`, `git -C ${peer} branch --force x`, `git -C ${peer} branch --delete x`]) {
+    assert.strictEqual(run(c, mine).kind, 'deny', c);
+  }
+  for (const c of [`git -C ${peer} rm -n x`, `git -C ${peer} apply --check p`, `git -C ${peer} apply --stat p`, `git -C ${peer} branch`,
+    `git -C ${peer} branch -d x`]) {
+    assert.strictEqual(run(c, mine), null, c);
+  }
+  assert.strictEqual(run(`git worktree remove --force ${peer}`, mine).kind, 'deny');
+  assert.strictEqual(run(`git worktree move ${peer} ${peer}-2`, mine).kind, 'deny');
+  assert.strictEqual(run(`git worktree list`, mine), null);
+  assert.strictEqual(run(`git worktree remove ${mine}-nothere`, mine), null);
+});

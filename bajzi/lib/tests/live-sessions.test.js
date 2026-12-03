@@ -158,3 +158,17 @@ test('within compares across spellings and respects the path boundary', () => {
   assert.ok(within('/mnt/d/a', 'D:\\a\\sub')); assert.ok(within('D:/a', '/mnt/d/a')); assert.ok(within('D:\\a', 'd:/a/b/c'));
   assert.ok(!within('/mnt/d/a', 'D:\\ab')); assert.ok(!within('D:/a', '/mnt/e/a/b')); assert.ok(within('/', '/x')); assert.ok(!within('/x', '/'));
 });
+
+test('a record whose cwd and toplevel are a linked worktree nested inside the checkout is not live for it', () => {
+  const f = regfx();
+  const nested = path.join(f.repo, 'wt-x');
+  fs.mkdirSync(nested);
+  fs.writeFileSync(path.join(nested, '.git'), `gitdir: ${path.join(f.repo, '.git', 'worktrees', 'wt-x')}\n`);
+  fs.mkdirSync(path.join(f.repo, '.git', 'worktrees', 'wt-x'), { recursive: true });
+  fs.writeFileSync(path.join(f.repo, '.git', 'worktrees', 'wt-x', 'commondir'), '../..\n');
+  f.reg('nested', { cwd: nested, toplevel: fs.realpathSync(nested) });
+  f.rec('nested-status', { cwd: nested });                       // no toplevel: the cwd's own repo decides
+  f.reg('main', {});
+  assert.deepStrictEqual(ids(liveSessions(f.repo, opts(f))), ['main']);
+  assert.deepStrictEqual(ids(liveSessions(nested, opts(f))), ['nested', 'nested-status']);
+});

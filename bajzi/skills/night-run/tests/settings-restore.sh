@@ -52,6 +52,12 @@ fresh d 'ORIGINAL'
 install; install
 restore; [ "$(cat "$DEST")" = ORIGINAL ]; t $? "d: relaunch does not lose the original"
 
+# 4b. a run that never finished (no restore), the night copy re-rendered, launch again: the ORIGINAL is still restored
+fresh g 'ORIGINAL'
+install; printf 'NIGHT2\n' >"$ND/settings.local.json"; install
+cmp -s "$DEST" "$ND/settings.local.json"; t $? "g: new night copy installed"
+restore; [ "$(cat "$DEST")" = ORIGINAL ]; t $? "g: re-render after an unfinished run keeps the original"
+
 # 5. no record: nothing happens, never fails
 fresh e 'KEEP'
 restore; rc=$?; [ "$rc" -eq 0 ] && [ "$(cat "$DEST")" = KEEP ]; t $? "e: no record = no-op, rc 0"

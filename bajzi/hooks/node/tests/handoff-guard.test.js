@@ -79,7 +79,8 @@ test('live other session -> deny with the exact text; the sidecar is left alone'
   assert.strictEqual(r.kind, 'deny');
   assert.strictEqual(r.rule, 'handoff-guard');
   assert.strictEqual(r.reason, `handoff-guard: ${file(p)} belongs to live session ${PEER} (pane pane-9, cwd /work/peer). `
-    + 'Do not write it; ask the owner. There is no alternative file: the SessionStart loader would never find it.');
+    + 'Do not write it; ask the owner. There is no alternative file: the SessionStart loader would never find it. '
+    + `If that session is dead (killed, no SessionEnd), the owner may delete its sidecar ${sidecar(p)}.`);
   assert.strictEqual(sc(p).session_id, PEER);
 });
 
@@ -143,4 +144,30 @@ test('wiring: pre-tool.js denies with the [bajzi:handoff-guard] envelope; the ow
   assert.match(o.permissionDecisionReason, /^\[bajzi:handoff-guard\] handoff-guard: /);
   const ok = runScript(path.join(NODE_DIR, 'pre-tool.js'), JSON.stringify(inp(p, file(p), PEER)), env);
   assert.strictEqual(ok.stdout, '');
+});
+
+test('an owner with no status record here but a live registry record in the checkout git dir -> deny; a closed one -> allow', () => {
+  const p = proj();
+  const env = ENV();
+  fs.mkdirSync(path.join(p, '.git', 'bajzi', 'sessions'), { recursive: true });
+  const reg = (rec) => fs.writeFileSync(path.join(p, '.git', 'bajzi', 'sessions', `${PEER}.json`),
+    JSON.stringify({ v: 1, session_id: PEER, state: 'working', cwd: p, pane_id: 'pane-w', host: 'win', ts: now(), ...rec }));
+  owner(p, { session_id: PEER, pane_id: 'pane-w', ts: now() });
+  reg({});
+  const r = check(inp(p, file(p)), env);
+  assert.strictEqual(r.kind, 'deny');
+  assert.ok(r.reason.includes(sidecar(p)), 'the deny text names the sidecar path');
+  reg({ state: 'closed' });
+  assert.strictEqual(check(inp(p, file(p)), env), null);
+});
+
+test('runtime/handoff/night-*.md is exempt: a successor with no pane rewrites a killed story owner\'s file, no sidecar claimed', () => {
+  const p = proj();
+  const env = ENV();
+  for (const name of ['night-s1.md', 'night-latest.md']) {
+    owner(p, { session_id: PEER, pane_id: '', ts: now() }, name);
+    status(env, PEER, { state: 'working', entrypoint: 'sdk-cli' });
+    assert.strictEqual(check(inp(p, file(p, name)), env), null, name);
+    assert.strictEqual(JSON.parse(fs.readFileSync(sidecar(p, name), 'utf8')).session_id, PEER, 'sidecar untouched');
+  }
 });

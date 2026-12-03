@@ -26,6 +26,11 @@ function records(dir, suffix) {
   return out;
 }
 
+// The repo root holding dir when dir exists here, else null (a foreign-OS spelling).
+function localTop(dir) {
+  try { if (!fs.existsSync(dir)) return null; const r = repoOf(path.join(dir, 'x')); return r ? real(r.root) : null; } catch { return null; }
+}
+
 function readExcluded(file) {
   try { return fs.readFileSync(file, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean); }
   catch (e) { if (e.code === 'ENOENT') return []; throw e; }   // a missing file = no tick launched yet
@@ -57,7 +62,9 @@ function liveSessions(checkout, opts = {}) {
     // shortcut: a record without a numeric ts counts as live (fail closed), a hand-edited one needs a manual delete.
     if (typeof r.ts === 'number' && now - r.ts > maxAge) continue;
     const cwd = real(r.cwd);
-    if (!within(real(root), cwd) && !(top && typeof r.toplevel === 'string' && r.toplevel && real(r.toplevel) === top)) continue;
+    // The session's own checkout decides when known: a linked worktree nested inside the checkout is another checkout.
+    const own = typeof r.toplevel === 'string' && r.toplevel ? real(r.toplevel) : localTop(r.cwd);
+    if (top && own ? own !== top : !within(real(root), cwd)) continue;
     out.push({ session_id: sid, state: r.state, entrypoint: r.entrypoint || '', pane_id: r.pane_id || '', host: r.host || '', branch: r.branch || '', cwd });
   }
   return out;
