@@ -1393,8 +1393,9 @@ shows the first `runner.log` lines. A plain `cp` of the settings would replace t
 project settings silently, which is why the backup comes first.
 
 > **Success:** `ls` lists `settings.local.json`, plus a `settings.local.json.pre-night-<stamp>`
-> if you had one before — that backup is what you move back in the morning, instead of just
-> deleting the file. If you see `BACKUP FAILED`, STOP: nothing was overwritten and nothing
+> if you had one before. The runner restores it (or removes the night copy when there was none)
+> when the run finishes, unless the file was changed during the night; then it logs that and
+> leaves both for you. If you see `BACKUP FAILED`, STOP: nothing was overwritten and nothing
 > was launched. `A runner is ALREADY running` also means nothing was launched: read the
 > `run.lock` pgid it printed, and do not start another.
 
