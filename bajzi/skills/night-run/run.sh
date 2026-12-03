@@ -1408,6 +1408,24 @@ write_report(){ # the deterministic report FIRST, then one fresh session for the
   return 0
 }
 
+# Undo launch.sh's settings install (record: line 1 backup path or "none", line 2 DEST), only while DEST is
+# still the night copy. Never fails the run; the record is removed only after a successful restore.
+restore_night_settings(){
+  local rec=$NIGHT_DIR/settings-restore bak dest
+  [ -f "$rec" ] || return 0
+  bak=$(sed -n 1p "$rec" 2>/dev/null); dest=$(sed -n 2p "$rec" 2>/dev/null)
+  if [ -z "$bak" ] || [ -z "$dest" ]; then log "SETTINGS restore skipped — $rec is malformed"; return 0; fi
+  if [ ! -e "$dest" ] && [ "$bak" = none ]; then rm -f "$rec"; return 0; fi
+  if ! cmp -s "$dest" "$NIGHT_DIR/settings.local.json"; then
+    log "SETTINGS not restored — $dest changed during the night; left as is, backup kept: $bak (restore by hand)"
+    return 0
+  fi
+  if [ "$bak" = none ]; then rm -f "$dest"
+  else mv -f "$bak" "$dest" 2>/dev/null || { log "SETTINGS restore failed — cannot move $bak back to $dest"; return 0; }
+  fi && rm -f "$rec" && log "SETTINGS restored ($dest)" || log "SETTINGS restore failed for $dest"
+  return 0
+}
+
 finish(){
   lock_retry_recorded
   log "RUN end — state ($STATE):"
@@ -1418,6 +1436,7 @@ finish(){
     # heartbeat is what tells the watcher the run died rather than ended.
     date +%s >"$FINISHED" 2>/dev/null || log "WARNING: could not write $FINISHED"
     log "FINISHED $(cat "$FINISHED" 2>/dev/null)"
+    restore_night_settings
   fi
   exit 0
 }
