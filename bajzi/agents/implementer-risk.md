@@ -20,6 +20,8 @@ A slice spec (`docs/slice-format.md`): id, files it may touch, acceptance criter
 - Write the test first when the slice changes behaviour.
 - Run the test command before reporting DONE, unless it is `none` (nothing to test).
 - Keep the diff minimal: no refactors, renames or formatting outside the slice.
+- Tests stay isolated: no test reads or writes the live VM, the system journal or docs under
+  /opt; use fixtures or a temporary folder.
 - This slice is Tier 1 (locks, concurrency, quotas, auth, money, migrations, destructive
   scripts). Add a failing test for every branch you change before changing it.
 # Never

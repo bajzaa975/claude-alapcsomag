@@ -108,8 +108,8 @@ Silent failures:
 Tests, comments, data shapes:
 - A test that cannot fail (asserts only that something ran, mirrors the implementation, or mocks the unit under test) is a test-gap.
 - A missing test is a test-gap: the finding names the regression the test would catch. With a failing case it is a behaviour finding instead.
-- A comment or docstring the changed code now contradicts is a nit.
-- A TODO the diff completed but left in place is a nit.
+- A comment or docstring the changed code now contradicts, or a TODO the diff completed but left in place, is a nit.
+- A test that reads or writes live machine state (the live VM, the system journal, docs under /opt) instead of fixtures or a temporary folder is major.
 - A new type, schema or record that lets an invalid instance be constructed: major when it guards money, security or persisted data, else minor.
 Do NOT flag:
 - Denial of service, missing rate limits or resource exhaustion.
