@@ -49,13 +49,16 @@ fi
 
 ## Do not overwrite a live peer
 
-Before writing, if the target file already exists, read its `Owner-session:` line.
+A PreToolUse guard (`handoff-guard`) enforces this on every Write/Edit/MultiEdit of a
+`runtime/handoff/*.md` file. It records the writer in `runtime/handoff/.owners/<file>.json`
+(session id, pane id, time; already inside the ignored `runtime/handoff/`, never write or delete it
+yourself). Your own session, or any session in the same orchestrator pane (the pane survives
+`/clear`, the session id does not), always writes. Another session's file is overwritten without a
+question when that session has ended or has been silent for 24 hours.
 
-- Same session as yours → overwrite, no question.
-- **Different** session AND the file is **under 2 hours old** → STOP. Another session is
-  working this same task right now. Show the user its `Owner-session` and `Updated` values and
-  ask whether to overwrite, merge, or write elsewhere. Do not decide this alone.
-- Different session but older than 2 hours → overwrite, and say so in your closing report.
+If the guard denies the write, a live session owns the file. STOP: show the owner the deny text
+(session id, pane, cwd) and ask. Do not write another file name: the SessionStart loader only reads
+`runtime/handoff/<slug>.md` and would never find it. Do not delete the sidecar to get around it.
 
 ## Structure
 
@@ -127,9 +130,8 @@ else (no code block, no `/clear` sentence, no stale-files line):
 
 `Handoff saved: runtime/handoff/<slug>.md`
 
-Never fully silent. If the peer-overwrite check stops you (different session, under 2 hours old),
-ask as usual instead. If it overwrites a different session's handover older than 2 hours, keep the
-one line and append the notice to it:
+Never fully silent. If the guard denies the write (a live session owns the file), ask as usual
+instead. If it overwrites a different session's handover older than 2 hours, keep the one line and append the notice to it:
 `Handoff saved: runtime/handoff/<slug>.md (replaced an older handover from <its Owner-session>)`. If nothing but the
 `Updated:` line would change, you may just bump `Updated:`.
 
