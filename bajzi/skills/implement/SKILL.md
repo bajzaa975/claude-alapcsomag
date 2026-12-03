@@ -23,8 +23,9 @@ You orchestrate; the agent writes the code. `FC` = `node "${CLAUDE_PLUGIN_ROOT}/
 5. `SLICE <id> BLOCKED: ...` -> print it, STOP. `SLICE <id> DONE` -> every file in its list, and every
    path in `git status --porcelain --untracked-files=no`, must be in `files:`; else STOP, commit nothing.
 6. Run the `test:` command, unless it is `test: skip` (the slice says `test: none`: print
-   "no test", run nothing; the gate below still runs). Red -> STOP and report. Green or skip -> `git add -- <each listed file>`
-   (never `-A`), `git commit -m "<slice-id>: implement"`. The commit runs the bajzi gate where
+   "no test", run nothing; the gate below still runs). Red -> STOP and report. Green or skip -> run `git diff --cached --name-only`: a staged path that is not one of this slice's own paths ->
+   STOP and report "a peer has staged files: <paths>"; never unstage, stash or reset them. Else `git add -- <each listed file>`
+   (never `-A`), `git commit -m "<slice-id>: implement" -- <the same paths>` (path-limited, so only the slice's paths are committed). The commit runs the bajzi gate where
    installed (`.githooks/pre-commit`); refused -> STOP and report. Never `--no-verify`.
 7. `tip=$(git rev-parse HEAD)`; print `range: <base>..<tip>` (both full SHAs). Next: the sprint's next slice;
    after its last slice `FC sprint "<stem>"` (writes `runtime/slices/<stem>.md`, prints the sprint range), then
