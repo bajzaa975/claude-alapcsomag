@@ -71,6 +71,7 @@ the findings; Tier 3 = the gate only, e.g. docs).
 | Secret patterns (protected paths) | `bajzi/hooks/node/lib/secret-rules.js` `matchProtected` `commandReadsProtected`; `manifest.json` `secret_patterns` (runs from `pre-tool.js`) | `node --test bajzi/hooks/node/tests/secret-guard.test.js` | 1 | Globs, brace lists, PowerShell comma arrays and `rtk` wrappers must all stay covered (§6.7). The pipe-into-reader rule must fire only when a downstream pipeline stage (any, not just the next) reads paths from stdin (§6.7). |
 | Kill guard (by-name process kills) | `bajzi/hooks/node/kill-guard.js` `decide` `check` `reasonFor` (reuses `segments` and `baseName` from `bajzi/hooks/node/lib/secret-rules.js` and the shared tokenizer helpers `head` `nestedInner` `substitutions` in `bajzi/hooks/node/lib/shell-scan.js`, of which `kill-guard.js` re-exports `head` and `nestedInner`; runs from `pre-tool.js`) | `node --test bajzi/hooks/node/tests/kill-guard.test.js bajzi/hooks/node/tests/tool-hooks.test.js` | 1 | Every deny shape must stay covered for both Bash and PowerShell; kills by PID and mere mentions must keep passing; matching is on the command word heading each segment, never on substrings of the whole command (§6.7a). No off switch: it runs for every session and sub-agent. |
 | Find-root guard (whole-disk `find`, Windows sessions only) | `bajzi/hooks/node/find-root-guard.js` `decide` `check` `reasonFor` (reuses `segments` from `bajzi/hooks/node/lib/secret-rules.js` and `head` `nestedInner` `substitutions` from `bajzi/hooks/node/lib/shell-scan.js`; never requires `kill-guard.js`; runs from `pre-tool.js`) | `node --test bajzi/hooks/node/tests/find-root-guard.test.js bajzi/hooks/node/tests/tool-hooks.test.js` | 1 | Denies a `find` whose starting point is a whole disk (`/`, `/c`, `/mnt/c`, `C:\`) only when `process.platform` is `win32`; on Git Bash it never finishes and leaks kernel handles. Scans `$(...)`/backtick bodies, `bash -c` text and the body of every heredoc, whichever command reads it (shell, `cat`, `tee`, an assignment, inside a quoted or unquoted substitution; quoted or unquoted delimiter); a write-only heredoc (`cat > x.sh <<'EOF'` holding `find /`) is over-blocked, a known limit like `cd / && find ./Users/x` and `(cd /); find .`. The deny reason says heredoc bodies are always checked. A `cd`/`pushd` to a disk root earlier in the command makes a following `find` with a relative (`.`, `./x`) or missing start count as whole-disk; a `cd` elsewhere resets it. Under the PowerShell tool and inside `cmd /c`, bare `find` is Windows FIND and passes; only a path to Git's `usr/bin/find(.exe)` counts there. Fails open on its own error; a broken sibling check never disables it. |
+| Git target guard (state-changing git on a worktree another live session works in) | `bajzi/hooks/node/git-target-guard.js` `check` `invocations` `reasonFor` (reuses `segments` from `bajzi/hooks/node/lib/secret-rules.js`, `head` `nestedInner` `substitutions` from `bajzi/hooks/node/lib/shell-scan.js` and `liveSessions` from `bajzi/lib/live-sessions.js`; runs from `pre-tool.js` after find-root-guard) | `node --test bajzi/hooks/node/tests/git-target-guard.test.js bajzi/hooks/node/tests/tool-hooks.test.js` | 1 | The target comes from `-C`, `--git-dir`/`--work-tree`, `GIT_DIR`/`GIT_WORK_TREE` and `cd`, never from the cwd alone; the current `session_id` is always excluded (sub-agents share it) and a missing one allows; every failure to resolve or read allows (§6.7b). No off switch. |
 | Injection-scanner rules | `bajzi/hooks/node/lib/injection-rules.js` `REGEX_RULES` `scan` `RULE_IDS` (17 ids) `sanitize`; `bajzi/hooks/node/injection-scan.js` `decide` (runs from `post-tool.js`) | `node --test bajzi/hooks/node/tests/injection-scan.test.js` | 2 | Warn-only by design — `addContext` only, never `deny()`; never wire it to block. Every rule regex avoids the `\s*X?\s*` quadratic shape (§6.8); excerpts/source run through `sanitize()`. |
 | Security-pattern reminders | `bajzi/hooks/node/lib/security-rules.js` `RULES` `scanText`; `bajzi/hooks/node/security-patterns.js` `decide` (runs from `post-tool.js`) | `node --test bajzi/hooks/node/tests/security-patterns.test.js` | 2 | Remind-only, never `deny()`, no LLM call; scans NEW text only; bounded regexes (§6.19). |
 | Read nudge | `bajzi/hooks/node/read-nudge.js` `decide` (runs from `post-tool.js`; reuses `readSeen`/`writeSeen` from `security-patterns.js`) | `node --test bajzi/hooks/node/tests/read-nudge.test.js` | 2 | Remind-only, never `deny()`; once per file per session; exempt `runtime/briefs/`, non-code files, Reads with offset/limit (§6.20). |
@@ -364,6 +365,7 @@ PreToolUse
       every tool                        -> context-guard.js  check (reads the bridge; >=50% deny)
       Read|Grep|Glob|Bash|PowerShell    -> secret-guard.js   check (secret-read deny)
       Bash|PowerShell                   -> kill-guard.js     check (by-name process kill deny, §6.7a)
+      Bash|PowerShell                   -> git-target-guard.js check (git on a live peer's worktree deny, §6.7b)
       Edit|Write|MultiEdit|NotebookEdit -> writer-guard.js   check (bajzi-writer deny, §6.15)
       ...|Agent|Task|Bash|PowerShell    -> saver-guard.js    check (L2/L3-on-Claude write deny, §6.16)
       Edit|Write|MultiEdit|NotebookEdit -> file-lock.js      check (cross-session same-file deny, §6.21)
@@ -1431,6 +1433,40 @@ are denied (a false positive in the safe direction).
 
 **Tests**: `node --test bajzi/hooks/node/tests/kill-guard.test.js` pins every deny and allow shape
 for both tools and the deny text; `tool-hooks.test.js` pins the wiring, check order and fail-open.
+
+### 6.7b Git target guard — technical
+
+`bajzi/hooks/node/git-target-guard.js`. Run in-process by `pre-tool.js` (`CHECKS` row `git-target-guard`, after
+`find-root-guard`; §5.3), on `Bash` and `PowerShell`. No config, no off switch: every session and sub-agent.
+
+**Why**: a cwd-keyed check misses a pane that commits into another repo's worktree through `GIT_DIR`/`GIT_WORK_TREE`
+or runs `git merge --ff-only` inside a live peer's worktree. The guard keys on the TARGET worktree of the command.
+
+**Logic**: the command is split with `segments` (`lib/secret-rules.js`); `head` (`lib/shell-scan.js`) finds the command
+word past `sudo`/`env`/`VAR=1`/`rtk`. A `git` segment whose subcommand (after the global options `-C <dir>`,
+`-c k=v`, `--git-dir`, `--work-tree`, `--no-pager`, ...) is one of `commit merge reset checkout switch rebase restore
+stash cherry-pick revert pull clean am` is a state-changing invocation; `stash list|show` and `clean -n|--dry-run`
+are read-only, and every other subcommand (status, diff, log, show, fetch, rev-parse, branch, worktree, add, ...) is
+never checked. Target: `-C` is cumulative and relative to the cwd (`input.cwd`, moved by a `cd`/`pushd` earlier in the
+command); `--git-dir`/`--work-tree` options win over `GIT_DIR`/`GIT_WORK_TREE`, which come from the same segment
+(`GIT_DIR=x git ...`), an earlier bare assignment or `export` of the command, or the hook process env; relative paths
+resolve against the directory after `-C`. The checkout is the explicit work tree, else the cwd, and the repo owning a
+`<x>/.git` git dir; each is resolved with `git rev-parse --show-toplevel` (2 s timeout, `GIT_*` variables dropped).
+`bash -c`/`sh -c` bodies and `$(...)`/backtick bodies are scanned too (depth 4). `liveSessions(toplevel,
+{exclude: [input.session_id]})` (`bajzi/lib/live-sessions.js`) then decides: any live peer denies. Rule id
+`git-target-guard`; the reason names the git subcommand, the target path and up to three peers (session id short,
+pane, host, branch) and says: use your own worktree (`git worktree add`) or ask the owner.
+
+**Failure modes**: fails open on a throw, an unresolvable target (no such dir, not a checkout), an unreadable
+registry, a missing `session_id` (the session cannot be told from a peer) and any other tool. The current session
+and its sub-agents (same `session_id`) are never a peer; closed and stale records are not live (live-sessions rules).
+
+**Accepted limits**: a pattern guard, not a shell parser: variable/command indirection (`g=git; $g commit`,
+`cd "$X"`), a `cd` through `~` or a variable, `git` called through an alias or a script, and `GIT_*` set by an `env -S`
+string pass. A work tree that is not itself a checkout is a target only through its explicit path.
+
+**Tests**: `node --test bajzi/hooks/node/tests/git-target-guard.test.js` (temp git repos and registry records; no test
+reads `~/.claude` or the live registry); `tool-hooks.test.js` pins the wiring.
 
 ### 6.8 Injection scanner — technical
 
@@ -2754,7 +2790,7 @@ written, so that run leaves no trace.
 - The handoff-path regexes of the context guard are not anchored to the repo root against an
   absolute path, `~`, a drive letter or `git -C` reaching another repo's `runtime/handoff/`,
   and the Bash glob-dotdot forms are safe only under Bash ≥ 5.2's `globskipdots`.
-- The secret guard's accepted limits: §6.7. The kill guard's: §6.7a. The dispatch guard's: §6.4.
+- The secret guard's accepted limits: §6.7. The kill guard's: §6.7a. The git target guard's: §6.7b. The dispatch guard's: §6.4.
 - The reviewer allow-list (`~/.claude/bajzi/config.json`) is **session-writable**: an interactive session, or a night-run session, can edit it. Mitigation: only `claude-` ids are valid (a GLM id voids the list). `BAJZI_HOME` is honoured by every reader, so a persistent user env var set by a session would point later readers at a session-chosen file: the same limit, the same mitigation.
 
 ## 10. Glossary
