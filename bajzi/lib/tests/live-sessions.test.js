@@ -8,6 +8,7 @@ const { spawnSync } = require('node:child_process');
 
 const HELPER = path.join(__dirname, '..', 'live-sessions.js');
 const { liveSessions } = require(HELPER);
+const { normPath, within } = require('../../hooks/node/lib/checkout-registry');
 const NOW = 2000000000;
 
 function fx() {
@@ -87,7 +88,7 @@ test('CLI exit codes and output line', () => {
   f.rec('s1', { ts: t, pane_id: undefined });
   const r = cli(f, [f.repo]);
   assert.strictEqual(r.status, 1);
-  assert.strictEqual(r.stdout, `s1 working cli - ${fs.realpathSync(f.repo)}\n`);
+  assert.strictEqual(r.stdout, `s1 working cli - - - ${fs.realpathSync(f.repo)}\n`);
   assert.strictEqual(cli(f, [f.repo, '--exclude', 's1']).status, 0);
   const ex = path.join(f.root, 'sids'); fs.writeFileSync(ex, 's1\n');
   assert.strictEqual(cli(f, [f.repo, '--exclude-file', ex]).status, 0);
@@ -95,4 +96,65 @@ test('CLI exit codes and output line', () => {
   assert.strictEqual(cli(f, []).status, 2);
   assert.strictEqual(cli(f, [f.repo, '--bogus']).status, 2);
   assert.strictEqual(cli(f, [f.repo, '--exclude-file', f.root]).status, 2);   // unreadable (a directory)
+});
+
+test('normPath maps every spelling of a path to one form', () => {
+  for (const p of ['/mnt/d/a', 'D:/a', 'D:\\a', 'd:\\a\\', 'D:/a/', '\\\\wsl$\\Ubuntu\\mnt\\d\\a', '//wsl.localhost/Ubuntu/mnt/d/a/']) assert.strictEqual(normPath(p), 'd:/a', p);
+  assert.strictEqual(normPath('D:\\'), 'd:'); assert.strictEqual(normPath('/mnt/d'), 'd:');
+  assert.strictEqual(normPath('/home/u/x/'), '/home/u/x'); assert.strictEqual(normPath('/'), '/');
+  assert.strictEqual(normPath('\\\\wsl$\\Ubuntu\\home\\u'), '/home/u');
+  assert.notStrictEqual(normPath('/mnt/d/a'), normPath('/mnt/d/ab'));
+});
+
+// the per-checkout registry: <git common dir>/bajzi/sessions/<sid>.json, written by panes with other homes
+function regfx() {
+  const f = fx();
+  const dir = path.join(f.repo, '.git', 'bajzi', 'sessions');
+  fs.mkdirSync(dir, { recursive: true });
+  const top = fs.realpathSync(f.repo);
+  const reg = (sid, o) => fs.writeFileSync(path.join(dir, `${sid}.json`), JSON.stringify({ v: 1, session_id: sid, state: 'working',
+    host: 'wsl:Ubuntu', toplevel: top, branch: 'feat/x', cwd: top, pane_id: 'p9', entrypoint: 'cli', ts: NOW - 10, ...o }));
+  return { ...f, reg, top };
+}
+const emptyStatus = (f, extra) => ({ env: { BAJZI_STATUS_DIR: path.join(f.root, 'no-status') }, now: NOW * 1000, ...extra });
+
+test('registry-only record (another home) is live, with host and branch', () => {
+  const f = regfx();
+  f.reg('other', {});
+  const r = liveSessions(f.repo, emptyStatus(f));
+  assert.deepStrictEqual(r, [{ session_id: 'other', state: 'working', entrypoint: 'cli', pane_id: 'p9', host: 'wsl:Ubuntu', branch: 'feat/x', cwd: f.top }]);
+});
+
+test('registry: toplevel forms, closed, stale, excluded, foreign toplevel', () => {
+  const f = regfx();
+  f.reg('slash', { toplevel: f.top + '/', cwd: '/elsewhere' });
+  f.reg('closed', { state: 'closed' }); f.reg('stale', { ts: NOW - 25 * 3600 }); f.reg('ex', {});
+  f.reg('foreign', { toplevel: path.join(f.root, 'a', 'bc'), cwd: path.join(f.root, 'a', 'bc') });
+  f.reg('wt', { toplevel: path.join(f.root, 'a', 'wt'), cwd: path.join(f.root, 'a', 'wt') });   // another worktree of the repo
+  assert.deepStrictEqual(ids(liveSessions(f.repo, emptyStatus(f, { exclude: ['ex'] }))), ['slash']);
+});
+
+test('registry and status records merge by session id, newest ts wins', () => {
+  const f = regfx();
+  f.rec('both-closed-newer', { ts: NOW - 50 }); f.reg('both-closed-newer', { state: 'closed', ts: NOW - 5 });
+  f.rec('both-live-newer', { state: 'closed', ts: NOW - 50 }); f.reg('both-live-newer', { ts: NOW - 5 });
+  f.rec('status-newer', { state: 'closed', ts: NOW - 5 }); f.reg('status-newer', { ts: NOW - 50 });
+  f.rec('only-status', {});
+  const r = liveSessions(f.repo, opts(f));
+  assert.deepStrictEqual(ids(r), ['both-live-newer', 'only-status']);
+  assert.strictEqual(r.find((x) => x.session_id === 'both-live-newer').host, 'wsl:Ubuntu');
+});
+
+test('a non-git checkout reads the status dir only; unparseable registry records are skipped', () => {
+  const f = regfx();
+  fs.writeFileSync(path.join(f.repo, '.git', 'bajzi', 'sessions', 'junk.json'), '{no');
+  f.reg('ok', {});
+  assert.deepStrictEqual(ids(liveSessions(f.repo, emptyStatus(f))), ['ok']);
+  f.rec('plain', { cwd: path.join(f.root, 'a', 'bc') });
+  assert.deepStrictEqual(ids(liveSessions(path.join(f.root, 'a', 'bc'), opts(f))), ['plain']);
+});
+
+test('within compares across spellings and respects the path boundary', () => {
+  assert.ok(within('/mnt/d/a', 'D:\\a\\sub')); assert.ok(within('D:/a', '/mnt/d/a')); assert.ok(within('D:\\a', 'd:/a/b/c'));
+  assert.ok(!within('/mnt/d/a', 'D:\\ab')); assert.ok(!within('D:/a', '/mnt/e/a/b')); assert.ok(within('/', '/x')); assert.ok(!within('/x', '/'));
 });

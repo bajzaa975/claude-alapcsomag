@@ -1,16 +1,30 @@
 'use strict';
-// Which Claude sessions are live in a checkout, from the status records session-signal.js writes
-// (<statusDir>/<session_id>.event.json). Used by the night watcher before it restores or removes
+// Which Claude sessions are live in a checkout, from the per-checkout registry (<git common dir>/bajzi/sessions/<sid>.json)
+// and the status records (<statusDir>/<session_id>.event.json) session-signal.js writes. Used by the night watcher before it restores or removes
 // anything: a live session there means the changes may be its own work.
 // CLI: node live-sessions.js <checkout> [--exclude <sid>]... [--exclude-file <path>]... [--max-age-h N]
-// prints `<sid> <state> <entrypoint> <pane_id|-> <cwd>` per live session; exit 0 none live, 1 some
+// prints `<sid> <state> <entrypoint> <pane_id|-> <host|-> <branch|-> <cwd>` per live session; exit 0 none live, 1 some
 // live, 2 error (callers treat 2 as live). pid liveness is never used: the recorded ppid is a transient shell.
 const fs = require('node:fs');
 const path = require('node:path');
 const { statusDir } = require('../hooks/node/lib/session-status');
+const { normPath, within, registryDir, repoOf } = require('../hooks/node/lib/checkout-registry');
 
-const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
-const inside = (root, p) => { const r = path.relative(root, p); return r === '' || (r !== '..' && !r.startsWith('..' + path.sep) && !path.isAbsolute(r)); };
+// realpath when the path exists here (symlinks), else the path as written (a foreign-OS spelling); always normPath'd.
+const real = (p) => { try { return normPath(fs.realpathSync(p)); } catch { return normPath(path.isAbsolute(p) || /^[A-Za-z]:|^\\\\/.test(p) ? p : path.resolve(p)); } };
+const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+// The *.<suffix> JSON records of a dir as [fileSid, record]; a missing dir = none.
+function records(dir, suffix) {
+  let names;
+  try { names = fs.readdirSync(dir); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  const out = [];
+  for (const n of names) {
+    if (!n.endsWith(suffix)) continue;
+    const r = readJson(path.join(dir, n));
+    if (r && typeof r === 'object' && typeof r.cwd === 'string' && r.cwd) out.push([n.slice(0, -suffix.length), r]);
+  }
+  return out;
+}
 
 function readExcluded(file) {
   try { return fs.readFileSync(file, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean); }
@@ -24,22 +38,27 @@ function liveSessions(checkout, opts = {}) {
   const now = (opts.now == null ? Date.now() : opts.now) / 1000;
   const skip = new Set([...(opts.exclude || [])]);
   for (const f of opts.excludeFiles || []) for (const s of readExcluded(f)) skip.add(s);
-  const dir = statusDir(env);
-  let names;
-  try { names = fs.readdirSync(dir); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  const repo = repoOf(path.join(root, 'x'));
+  const top = repo ? real(repo.root) : null;
+  // Both sources, one record per session id (newest ts wins, the registry on a tie), then the live rule on the winner.
+  const best = new Map();
+  const take = (fileSid, r) => {
+    const sid = typeof r.session_id === 'string' && r.session_id ? r.session_id : fileSid;
+    const ts = typeof r.ts === 'number' ? r.ts : -Infinity;
+    const cur = best.get(sid);
+    if (!cur || ts >= cur.ts) best.set(sid, { sid, fileSid, ts, r });
+  };
+  for (const [n, r] of records(statusDir(env), '.event.json')) take(n, r);
+  if (repo) for (const [n, r] of records(registryDir(repo), '.json')) take(n, r);
   const out = [];
-  for (const n of names) {
-    if (!n.endsWith('.event.json')) continue;
-    let r;
-    try { r = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')); } catch { continue; }
-    if (!r || typeof r !== 'object' || typeof r.cwd !== 'string' || !r.cwd) continue;
-    const sid = typeof r.session_id === 'string' && r.session_id ? r.session_id : n.slice(0, -'.event.json'.length);
-    if (skip.has(sid) || skip.has(n.slice(0, -'.event.json'.length))) continue;
+  for (const { sid, fileSid, r } of best.values()) {
+    if (skip.has(sid) || skip.has(fileSid)) continue;
     if (r.state === 'closed') continue;
     // shortcut: a record without a numeric ts counts as live (fail closed), a hand-edited one needs a manual delete.
     if (typeof r.ts === 'number' && now - r.ts > maxAge) continue;
-    if (!inside(root, real(r.cwd))) continue;
-    out.push({ session_id: sid, state: r.state, entrypoint: r.entrypoint || '', pane_id: r.pane_id || '', cwd: real(r.cwd) });
+    const cwd = real(r.cwd);
+    if (!within(real(root), cwd) && !(top && typeof r.toplevel === 'string' && r.toplevel && real(r.toplevel) === top)) continue;
+    out.push({ session_id: sid, state: r.state, entrypoint: r.entrypoint || '', pane_id: r.pane_id || '', host: r.host || '', branch: r.branch || '', cwd });
   }
   return out;
 }
@@ -60,7 +79,7 @@ function main(argv) {
   }
   if (checkout === null) throw new Error('usage: live-sessions.js <checkout> [--exclude <sid>]... [--exclude-file <path>]... [--max-age-h N]');
   const live = liveSessions(checkout, o);
-  for (const s of live) console.log([s.session_id, s.state, s.entrypoint || '-', s.pane_id || '-', s.cwd].join(' '));
+  for (const s of live) console.log([s.session_id, s.state, s.entrypoint || '-', s.pane_id || '-', s.host || '-', s.branch || '-', s.cwd].join(' '));
   return live.length ? 1 : 0;
 }
 

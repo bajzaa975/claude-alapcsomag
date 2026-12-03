@@ -169,6 +169,9 @@ pair "a argv --permission-mode bypassPermissions" "$A" --permission-mode bypassP
 pair "a argv --settings <NIGHT_DIR>/supervise.settings.json (the night deny list minus the state-file deny)" "$A" --settings "$ND/supervise.settings.json"
 pair "a argv --setting-sources user,project (BASE's settings.local.json, which keeps the state deny, not loaded)" "$A" --setting-sources user,project
 pair "a argv --output-format stream-json" "$A" --output-format stream-json
+SID=$(sed -n '/^--session-id$/{n;p;q}' "$A")
+if [ -n "$SID" ] && grep -qxF "$SID" "$ND/tick-sids" 2>/dev/null; then ok "a tick launched with --session-id, id appended to tick-sids"
+else bad "a --session-id '$SID' not in tick-sids: $(cat "$ND/tick-sids" 2>/dev/null)"; fi
 if grep -qxF -- --verbose "$A" 2>/dev/null; then ok "a argv has --verbose"; else bad "a argv has no --verbose"; fi
 GOT=$(cat "$FD/cwd" 2>/dev/null); WANT=$(cd "$ND/base" && pwd -P)
 if [ "$GOT" = "$WANT" ]; then ok "a tick cwd == BASE (repo-relative denies anchored at the checkout)"; else bad "a tick cwd '$GOT', wanted BASE '$WANT'"; fi

@@ -512,9 +512,13 @@ tick(){
   # Backgrounded and waited for, like the sleep: a foreground tick would hold a trapped TERM/INT
   # until it ended (up to SUPERVISE_TICK_TIMEOUT); on_signal kills it instead.
   TICK_PIDF=${raw%.jsonl}.pid
+  # A known id per tick, recorded BEFORE the launch (as night-watch.sh does): its status record is never
+  # counted as another live session in BASE.
+  local sid; sid=$(uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null)
+  [ -z "$sid" ] || printf '%s\n' "$sid" >>"$NIGHT_DIR/tick-sids"
   ( TICK_RC=""
     tick_launch "$BASE" "$SUPERVISE_TICK_TIMEOUT" "$TICK_WANT" "$raw" "$(cat "$PROMPT")" \
-      --model "$model" --permission-mode bypassPermissions --setting-sources user,project --settings "$settings"
+      --model "$model" --permission-mode bypassPermissions --setting-sources user,project --settings "$settings" ${sid:+--session-id "$sid"}
     exit "${TICK_RC:-1}" ) 9>&- &
   TICK_BG=$!
   wait "$TICK_BG"

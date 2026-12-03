@@ -323,3 +323,72 @@ test('Stop, StopFailure and SessionEnd release the session file locks; a headles
     assert.equal(n(), 0, ev)
   }
 })
+
+// Per-checkout liveness registry (spec §6.5): <git common dir>/bajzi/sessions/<id>.json.
+{
+  const { spawnSync } = require('node:child_process')
+  const git = (cwd, ...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8' })
+  const mkrepo = () => {
+    const repo = fs.realpathSync(tmp())
+    assert.equal(git(repo, 'init', '-q').status, 0)
+    git(repo, 'symbolic-ref', 'HEAD', 'refs/heads/feat/x')
+    return repo
+  }
+  const regDir = repo => path.join(repo, '.git', 'bajzi', 'sessions')
+  const reg = (repo, id = 's1') => JSON.parse(fs.readFileSync(path.join(regDir(repo), `${id}.json`), 'utf8'))
+  const fire = (repo, name, env = {}, extra = {}) =>
+    sig.handle({ session_id: 's1', hook_event_name: name, cwd: repo, ...extra }, env, 1759340000000, tmp())
+
+  test('registry record on the five events, exact format', () => {
+    const repo = mkrepo()
+    const env = { WSL_DISTRO_NAME: 'Ubuntu', ORCH_PANE_ID: 'p-1', CLAUDE_CODE_ENTRYPOINT: 'cli' }
+    const want = { SessionStart: 'appears', UserPromptSubmit: 'working', Stop: 'done', StopFailure: 'problem', SessionEnd: 'closed' }
+    for (const [name, state] of Object.entries(want)) {
+      fs.rmSync(regDir(repo), { recursive: true, force: true })
+      fire(repo, name, env, { prompt: 'go' })
+      assert.deepEqual(reg(repo), { v: 1, session_id: 's1', state, host: 'wsl:Ubuntu', toplevel: repo, branch: 'feat/x',
+        cwd: repo, pane_id: 'p-1', entrypoint: 'cli', ts: 1759340000 }, name)
+    }
+  })
+  test('no registry write on PostToolUse or Notification', () => {
+    const repo = mkrepo()
+    fire(repo, 'PostToolUse', {}, { tool_name: 'Bash', tool_input: {}, tool_response: {} })
+    fire(repo, 'Notification', {}, { notification_type: 'permission_prompt', message: 'x' })
+    assert.equal(fs.existsSync(path.join(repo, '.git', 'bajzi')), false)
+  })
+  test('host is os.hostname() without WSL_DISTRO_NAME; empty pane_id and detached branch', () => {
+    const repo = mkrepo()
+    fs.writeFileSync(path.join(repo, '.git', 'HEAD'), '0'.repeat(40) + '\n')
+    fire(repo, 'Stop')
+    const r = reg(repo)
+    assert.equal(r.host, require('node:os').hostname()); assert.equal(r.branch, ''); assert.equal(r.pane_id, '')
+  })
+  test('cwd outside a git repo or empty: no registry write, status record unaffected', () => {
+    const d = tmp()
+    sig.handle({ session_id: 's1', hook_event_name: 'Stop', cwd: d }, {}, 1, d)
+    assert.deepEqual(fs.readdirSync(d), ['s1.event.json'])
+    sig.handle({ session_id: 's1', hook_event_name: 'Stop' }, {}, 1, d)
+    assert.deepEqual(fs.readdirSync(d), ['s1.event.json'])
+  })
+  test('a linked worktree writes into the common git dir with its own toplevel', () => {
+    const repo = mkrepo()
+    assert.equal(git(repo, 'commit', '--allow-empty', '-qm', 'x').status, 0)
+    const wt = path.join(fs.realpathSync(tmp()), 'wt')
+    assert.equal(git(repo, 'worktree', 'add', '-q', '-b', 'other', wt).status, 0)
+    fire(wt, 'UserPromptSubmit', {}, { prompt: 'go' })
+    const r = reg(repo)
+    assert.equal(r.toplevel, wt); assert.equal(r.branch, 'other'); assert.equal(r.state, 'working')
+  })
+  test('SessionStart prunes registry records older than 7 days, keeps fresh ones and foreign files', () => {
+    const repo = mkrepo()
+    fire(repo, 'Stop')
+    const dir = regDir(repo)
+    fs.copyFileSync(path.join(dir, 's1.json'), path.join(dir, 'old.json'))
+    fs.copyFileSync(path.join(dir, 's1.json'), path.join(dir, 'fresh.json'))
+    fs.writeFileSync(path.join(dir, 'notes.txt'), '')
+    const old = new Date(Date.now() - 8 * 86400e3)
+    fs.utimesSync(path.join(dir, 'old.json'), old, old); fs.utimesSync(path.join(dir, 'notes.txt'), old, old)
+    sig.handle({ session_id: 's2', hook_event_name: 'SessionStart', cwd: repo }, {}, Date.now(), tmp())
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['fresh.json', 'notes.txt', 's1.json', 's2.json'])
+  })
+}

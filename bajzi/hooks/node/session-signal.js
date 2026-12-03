@@ -63,9 +63,18 @@ function handle(input, env, nowMs, dir) {
   const file = `${id}.event.json`;
   const prev = () => { const j = readJson(dir, file); return j && typeof j === 'object' ? j : {}; };
   const state = () => prev().state;
-  const put = (st, msg) => { ss.writeJson(dir, file, record(input, e, nowMs, st, msg)); };
+  // reg = also write the per-checkout registry record (spec §6.5): only on the five lifecycle events, never per tool call.
+  const put = (st, msg, reg) => {
+    ss.writeJson(dir, file, record(input, e, nowMs, st, msg));
+    if (!reg) return;
+    try {
+      const cr = require('./lib/checkout-registry');
+      cr.writeRecord(ss, { id, state: st, cwd: str(input.cwd), env: e, nowMs,
+        prune: input.hook_event_name === 'SessionStart' ? (d, n) => cr.pruneDir(d, WEEK_MS, n) : null });
+    } catch { /* fail-open */ }
+  };
   switch (input.hook_event_name) {
-    case 'SessionStart': ss.prune(dir, WEEK_MS, nowMs); put('appears', 'started'); return;
+    case 'SessionStart': ss.prune(dir, WEEK_MS, nowMs); put('appears', 'started', true); return;
     case 'UserPromptSubmit': {
       // Tired mode: the typed command only records state; tired.js re-injects after a compaction.
       const t = /^\/bajzi:tired(\s+off)?$/i.exec(str(input.prompt).trim());
@@ -77,7 +86,7 @@ function handle(input, env, nowMs, dir) {
       }
       // /bajzi:level is blocked by level.js (no model turn follows), so nothing would clear 'working': leave the state alone.
       if (require('./level').MATCH.test(str(input.prompt))) return;
-      put('working', cut(str(input.prompt), 120)); return;
+      put('working', cut(str(input.prompt), 120), true); return;
     }
     case 'Notification':
       if (!NEEDS_YOU.has(input.notification_type)) return;
@@ -85,12 +94,12 @@ function handle(input, env, nowMs, dir) {
       if (input.notification_type === 'idle_prompt' && ['done', 'appears', 'problem'].includes(state())) return;
       put('needs_you', cut(str(input.message), 500));
       return;
-    case 'Stop': put('done', ''); release(input, e); return;
+    case 'Stop': put('done', '', true); release(input, e); return;
     case 'StopFailure':
-      put('problem', cut(str(input.last_assistant_message) || str(input.error_details) || str(input.error), 500));
+      put('problem', cut(str(input.last_assistant_message) || str(input.error_details) || str(input.error), 500), true);
       release(input, e);
       return;
-    case 'SessionEnd': put('closed', str(input.reason)); release(input, e); return;
+    case 'SessionEnd': put('closed', str(input.reason), true); release(input, e); return;
     case 'PostToolUse':
       if (input.tool_name === 'Artifact') artifact(ss, input, nowMs, dir, id);
       // Resume rule: a tool ran in the thread that asked (same agent_id, '' = main thread), so the
