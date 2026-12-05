@@ -81,7 +81,11 @@ test('pane guard: AskUserQuestion denied in a pane toward ask_owner, regardless 
   });
   mark('pq2');
   withEnv({ BAJZI_STATUS_DIR: dir, ORCH_BUS_PANE: 'pq2' }, () => {
-    assert.strictEqual(G.check(ask('AskUserQuestion', {}, 'pq2')).kind, 'deny');
+    const r = G.check(ask('AskUserQuestion', {}, 'pq2'));
+    assert.strictEqual(r.kind, 'deny');
+    assert.strictEqual(r.rule, 'autopilot-guard');
+    assert.match(r.reason, /Take the default .*continue/);
+    assert.doesNotMatch(r.reason, /plain text/);
   });
   for (const v of ['', '   ']) withEnv({ BAJZI_STATUS_DIR: dir, ORCH_BUS_PANE: v }, () => {
     assert.strictEqual(G.check(ask('AskUserQuestion', {}, 'nomark')), null);
