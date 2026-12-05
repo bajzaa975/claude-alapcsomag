@@ -103,7 +103,18 @@ test('duty 6 summary lists every watcher fix for review', () => {
 
 test('duty 4 restores the tree on every exit without a commit', () => {
   const d = duty4();
-  has(d, 'Every exit of duty 4 that ends without a commit restores the changed paths (`git checkout -- <paths>`, remove any new files) and verifies `git status --porcelain` is clean for them.');
+  has(d, 'Every exit of duty 4 that ends without a commit restores the changed paths (`git checkout -- <paths>`, remove this fp\'s own untracked FIXING-line paths) and verifies `git status --porcelain` is clean for them, under the live-session rule above.');
+});
+
+test('duty 4 never restores or removes under a live session', () => {
+  const d = duty4();
+  has(d, 'a. HEAD is not main and not detached (the main session runs on the workspace branch); no runner or sprint session is alive (re-list the processes) and the facts line says `live sessions in base: 0`. Else no edit, ESCALATE.');
+  const helper = '`node <plugin root>/lib/live-sessions.js <BASE> --exclude-file <night dir>/tick-sids`';
+  has(d, 'Live-session rule: before ANY restore or removal (the cut-off tick in (d) and the exit-without-commit rule below) re-run ' + helper);
+  has(d, 'If any session is live (exit 1 or 2), do NOT restore or remove anything: save `git diff HEAD --binary --output=runtime/handoff/night-watch-fix-<fp>-<YYYYMMDD-HHMMSS>.patch -- <paths>` (`mkdir -p runtime/handoff` first) and ESCALATE naming the sessions and the patch');
+  has(d, '"remove new files" means only paths listed on this fp\'s own `FIXING` line that are untracked, never any other untracked file');
+  assert.ok(!d.includes('remove any new files') && !d.includes('remove new files)'), 'no unscoped file removal left');
+  assert.strictEqual((d.match(/live-sessions\.js/g) || []).length, 1, 'helper named once, the rule is shared');
 });
 
 test('duty 4 commit rules: staged paths, no push/amend', () => {
@@ -199,16 +210,20 @@ test('SKILL.md ALLOWLIST block: four bullets, orphan patch (no stash), no comman
   const diff = always.indexOf('git diff HEAD --binary');
   assert.ok(guard >= 0 && guard < mkdir && mkdir < diff, 'staged-content guard -> mkdir -> diff');
   has(always, 'if any, leave the tree as it is and ESCALATE naming them');
-  has(always, 'restore the tree (`git restore --source=HEAD --staged --worktree -- :/`) only after the patch is non-empty and `git apply --check -R <patch>` passes');
+  has(always, 'restore the tree (`git restore --source=HEAD --staged --worktree -- :/`) only when the facts line says');
+  has(always, 'and only after the patch is non-empty and `git apply --check -R <patch>` passes');
   assert.strictEqual(always.split('git restore').length, 2, 'git restore named exactly once');
   has(always, 'if any step fails, leave the tree as it is and ESCALATE');
   has(always, 'log the recover command `git apply --index <patch>`');
+  has(always, 'only when the facts line says `live sessions in base: 0` AND, right before restoring, `node <plugin root>/lib/live-sessions.js <BASE> --exclude-file <night dir>/tick-sids` exits 0');
+  has(always, 'never restore on exit 2');
+  has(always, 'save the patch as above, leave the tree as it is, and ESCALATE naming the live sessions');
   const tmpl = fs.readFileSync(path.join(__dirname, '..', 'templates', 'settings.local.json.tmpl'), 'utf8');
   const denies = [...tmpl.slice(tmpl.indexOf('"deny"')).matchAll(/"Bash\((.*?)\)"/g)].map((m) => m[1]);
   const re = (g) => new RegExp('^' + g.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$');
   const cmds = ['git diff HEAD --binary --output=runtime/handoff/x.patch', 'git apply --check -R runtime/handoff/x.patch',
     'git restore --source=HEAD --staged --worktree -- :/', 'git apply --index runtime/handoff/x.patch', 'mkdir -p runtime/handoff',
-    'git diff --cached --name-only', 'git diff --name-only'];
+    'git diff --cached --name-only', 'git diff --name-only', 'node /p/lib/live-sessions.js /b --exclude-file /n/tick-sids'];
   for (const c of cmds) for (const d of denies) assert.ok(!re(d).test(c), `${c} hits deny ${d}`);
 });
 

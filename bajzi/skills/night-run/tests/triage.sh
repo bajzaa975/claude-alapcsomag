@@ -111,7 +111,7 @@ EOS
 run_case(){ # run ONE watcher tick from the scratch root, then wait for the tick's verdict line
   ( cd "$WT" && printf '%s\n' "$BASHPID" >"$ND/wpid" && PATH="$WT/bin:$PATH" FAKE_DIR="$FD" \
       FAKE_RESULT="$WT/result.jsonl" REAL_DATE="$REAL_DATE" WPID_FILE="$ND/wpid" BLOCK_DIR="${BLOCK_DIR:-}" \
-      exec bash "$WATCH" --config "$ND/config.env" --once >"$ND/watch.out" 2>&1 )
+      BAJZI_STATUS_DIR="${STATUS_DIR:-$ND/status}" exec bash "$WATCH" --config "$ND/config.env" --once >"$ND/watch.out" 2>&1 )
   local end=$((SECONDS + 20))      # wall-clock bound: process spawns are slow on Git Bash
   while ! grep -Eq 'TICK (CONFIG OK|MISCONFIGURED|FAILED)' "$ND/triage.log" 2>/dev/null && [ "$SECONDS" -lt "$end" ]; do
     sleep 0.1
@@ -248,6 +248,53 @@ yes "n TICK FAILED no result line" "$ND/triage.log" "TICK FAILED no result line"
 yes "n TICK FAILED names the exit code" "$ND/triage.log" "TICK FAILED exit 3"
 yes "n triage.log names the .err file" "$ND/triage.log" ".err"
 no "n no plain TICK CONFIG OK" "$ND/triage.log" "TICK CONFIG OK"
+
+# ---------- o. live sessions in BASE: facts line, tick id, plugin root, exclude file ---
+# The status dir is always a fixture (run_case defaults it to $ND/status): the real one is never read.
+now=$(date +%s)
+live_rec(){ # dir sid cwd [state] [entrypoint]
+  mkdir -p "$1"
+  printf '{"session_id":"%s","state":"%s","cwd":"%s","entrypoint":"%s","ts":%s}\n' "$2" "${4:-working}" "$3" "${5:-cli}" "$now" >"$1/$2.event.json"
+}
+mkcase o
+live_rec "$ND/status" live1 "$B"
+live_rec "$ND/status" closed1 "$B" closed
+live_rec "$ND/status" other1 "$ND"
+run_case
+yes "o facts say one live session with its entrypoint" "$FD/stdin" "live sessions in base: 1 live1 cli"
+no "o closed and outside-BASE sessions are not listed" "$FD/stdin" "closed1"
+yes "o facts name the plugin root" "$FD/stdin" "plugin root: $(cd "$HERE/../../.." && pwd)"
+yes "o facts name the tick sids file" "$FD/stdin" "tick sids file: $ND/tick-sids"
+SID=$(awk 'p == "--session-id" { print; exit } { p = $0 }' "$FD/argv" 2>/dev/null)
+if [ -n "$SID" ] && grep -qxF "$SID" "$ND/tick-sids" 2>/dev/null; then ok "o tick launched with --session-id, id appended to tick-sids"
+else bad "o --session-id '$SID' not in tick-sids: $(cat "$ND/tick-sids" 2>/dev/null)"; fi
+
+mkcase p
+run_case
+yes "p no records: live sessions in base: 0" "$FD/stdin" "live sessions in base: 0"
+SIDP=$(awk 'p == "--session-id" { print; exit } { p = $0 }' "$FD/argv" 2>/dev/null)
+if [ -n "$SIDP" ] && [ "$SIDP" != "$SID" ]; then ok "p every tick gets its own session id"; else bad "p session id '$SIDP' (previous '$SID')"; fi
+
+mkcase q
+live_rec "$ND/status" ownsid "$B" working sdk-cli
+live_rec "$ND/status" cli1 "$B/.claude"
+printf 'ownsid\n' >"$ND/tick-sids"
+run_case
+yes "q a sid listed in tick-sids is excluded, a cwd inside BASE counts" "$FD/stdin" "live sessions in base: 1 cli1 cli"
+no "q the excluded tick sid is not listed" "$FD/stdin" "ownsid"
+if grep -qxF ownsid "$ND/tick-sids" 2>/dev/null && [ "$(wc -l <"$ND/tick-sids")" -eq 2 ]; then ok "q tick-sids is appended to, not rewritten"; else bad "q tick-sids: $(cat "$ND/tick-sids")"; fi
+
+# s. a story session (cwd BASE) killed before its SessionEnd, id appended to tick-sids by run.sh after the drain
+mkcase s
+live_rec "$ND/status" story-gone "$B" working sdk-cli
+printf 'story-gone\n' >"$ND/tick-sids"
+run_case
+yes "s a drained story's non-closed record is excluded: live sessions in base: 0" "$FD/stdin" "live sessions in base: 0"
+
+mkcase r
+: >"$ND/not-a-dir"
+STATUS_DIR=$ND/not-a-dir run_case
+yes "r unreadable status dir (helper exit 2): live sessions in base: -1" "$FD/stdin" "live sessions in base: -1"
 
 # ------------------------------------------------------------- teardown -----
 # Only a pid whose command line still names THIS scratch tree is ever signalled (pids get reused).

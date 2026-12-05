@@ -29,8 +29,9 @@ Every fix goes through `bajzi:fixer`; you never fix the findings yourself. `FC` 
    step 5 still runs). Red -> STOP and report; no commit, no round 2.
 5. A path in `git status --porcelain --untracked-files=no` outside `files:` (ignore `runtime/**`,
    which the skills write) -> STOP and report; untracked files do not block, as in
-   /bajzi:implement. Else `git add -- <each changed tracked file, and each files: path the fixer
-   created>` (never `-A`), `git commit -m "<slice-id>: fix r1 findings"`. Where /bajzi:project-setup installed the bajzi
+   /bajzi:implement. Run `git diff --cached --name-only`: a staged path that is not one of this fix's own paths -> STOP and report
+   "a peer has staged files: <paths>"; never unstage, stash or reset them. Else `git add -- <each changed tracked file, and each files: path the fixer
+   created>` (never `-A`), `git commit -m "<slice-id>: fix r1 findings" -- <the same paths>` (path-limited). Where /bajzi:project-setup installed the bajzi
    gate (`.githooks/pre-commit`), the commit runs it on the staged files; a refused commit (non-zero
    exit) -> STOP and report, no round 2. Never `--no-verify`.
 6. `tip=$(git rev-parse HEAD)`, then run `/bajzi:review <slice-id> <base>..<tip> --round 2`.

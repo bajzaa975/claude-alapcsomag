@@ -1250,12 +1250,15 @@ run_story(){ # id slug note
   # not fork here, so the pid we record is the sid every later check uses.
   # `exec 9>&-` first: fd 9 is the run lock, and an orphaned claude session
   # that inherited it would keep the whole project locked after we are gone.
-  ( exec 9>&-; cd "$BASE" && exec env -u CLAUDECODE \
+  # A known --session-id per story: once the session is drained its (possibly non-closed) status record is listed in
+  # tick-sids, so the watcher does not count a killed story as a live session in BASE.
+  story_uuid=$(uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null)
+  ( exec 9>&-; cd "$BASE" && exec env -u CLAUDECODE BAJZI_NIGHT_STORY=1 \
       STORY_DEADLINE_EPOCH="$epoch" STORY_FINALIZE_EPOCH="$finalize" CI_WAIT_MINUTES="$CI_WAIT_MINUTES" \
       GIT_USER_NAME="$GIT_USER_NAME" GIT_USER_EMAIL="$GIT_USER_EMAIL" \
       GIT_AUTHOR_NAME="$GIT_USER_NAME" GIT_AUTHOR_EMAIL="$GIT_USER_EMAIL" \
       GIT_COMMITTER_NAME="$GIT_USER_NAME" GIT_COMMITTER_EMAIL="$GIT_USER_EMAIL" \
-      "$SETSID" timeout -k 60 "$budget" "$CLAUDE_BIN" -p "$prompt" \
+      "$SETSID" timeout -k 60 "$budget" "$CLAUDE_BIN" -p "$prompt" ${story_uuid:+--session-id "$story_uuid"} \
       --permission-mode "$PERM_MODE" "${EXTRA[@]}" --output-format text </dev/null ) >"$LOGS/$id.log" 2>&1 &
   STORY_PID=$!
   STORY_SID=$STORY_PID
@@ -1271,6 +1274,7 @@ run_story(){ # id slug note
   # The wrapper is gone; the SESSION may not be. A claude that survived its own
   # timeout would otherwise keep working in the worktree the next story uses.
   stop_session "$STORY_SID" "DRAIN $id"
+  [ -z "$story_uuid" ] || printf '%s\n' "$story_uuid" >>"$NIGHT_DIR/tick-sids" 2>/dev/null
   STORY_PID=""; STORY_ID=""; STORY_SID=""
   lock_release   # any rc, after the drain: the session can no longer touch the branch
   classify_result "$id" "$rc" "$LOGS/$id.log"
@@ -1408,6 +1412,25 @@ write_report(){ # the deterministic report FIRST, then one fresh session for the
   return 0
 }
 
+# Undo launch.sh's settings install (record: line 1 backup path or "none", line 2 DEST), only while DEST is
+# still the night copy. Never fails the run; the record is removed only after a successful restore.
+restore_night_settings(){
+  local rec=$NIGHT_DIR/settings-restore bak dest inst
+  [ -f "$rec" ] || return 0
+  bak=$(sed -n 1p "$rec" 2>/dev/null); dest=$(sed -n 2p "$rec" 2>/dev/null)
+  if [ -z "$bak" ] || [ -z "$dest" ]; then log "SETTINGS restore skipped — $rec is malformed"; return 0; fi
+  if [ ! -e "$dest" ] && [ "$bak" = none ]; then rm -f "$rec"; return 0; fi
+  inst=$NIGHT_DIR/settings-installed; [ -f "$inst" ] || inst=$NIGHT_DIR/settings.local.json
+  if ! cmp -s "$dest" "$inst"; then
+    log "SETTINGS not restored — $dest changed during the night; left as is, backup kept: $bak (restore by hand)"
+    return 0
+  fi
+  if [ "$bak" = none ]; then rm -f "$dest"
+  else mv -f "$bak" "$dest" 2>/dev/null || { log "SETTINGS restore failed — cannot move $bak back to $dest"; return 0; }
+  fi && rm -f "$rec" "$NIGHT_DIR/settings-installed" && log "SETTINGS restored ($dest)" || log "SETTINGS restore failed for $dest"
+  return 0
+}
+
 finish(){
   lock_retry_recorded
   log "RUN end — state ($STATE):"
@@ -1418,6 +1441,7 @@ finish(){
     # heartbeat is what tells the watcher the run died rather than ended.
     date +%s >"$FINISHED" 2>/dev/null || log "WARNING: could not write $FINISHED"
     log "FINISHED $(cat "$FINISHED" 2>/dev/null)"
+    restore_night_settings
   fi
   exit 0
 }
