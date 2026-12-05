@@ -177,10 +177,10 @@ Check the install with `claude plugin list`.
   heuristic (not a shell parser: variable indirection, `python -c` and git writes pass).
 - **Pre-push guard** (hosting `local`) — refuses pushes to GitHub remotes. Limits: `git push --no-verify`
   bypasses it, and a fresh clone runs no hook until you run `git config core.hooksPath .githooks` in it.
-- Hooks fail open: an internal error allows the call and logs it. Three exceptions fail closed: the
-  pre-commit gate, the pre-push guard (an internal error or a host it cannot verify refuses the push) and
-  `day-run-mode.sh` when a non-Anthropic session lacks the L3 text. A fourth, narrower one is the writer
-  guard's Bash/PowerShell path: an internal error refuses a foreign session's command that names a bajzi tree. Separately, on Claude Code 2.1.295+ the `pre-tool.js` guard hook (secret,
+- Hooks fail open: an internal error allows the call and logs it. Four exceptions fail closed: the
+  pre-commit gate, the pre-push guard (an internal error or a host it cannot verify refuses the push),
+  `day-run-mode.sh` when a non-Anthropic session lacks the L3 text, and the writer guard's Bash/PowerShell
+  path (an internal error refuses a foreign session's command that names a bajzi tree). Separately, on Claude Code 2.1.295+ the `pre-tool.js` guard hook (secret,
   writer, saver and context guards) is wired with `onFailure: block`: if it cannot start, times
   out or exits with a code other than 0 or 2, the tool call is blocked. The dispatch guard stays
   fail-open.

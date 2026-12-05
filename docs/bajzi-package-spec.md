@@ -182,12 +182,12 @@ from PowerShell: always launch bash suites from **Git Bash itself**, not from th
    `pre-tool.js`/`post-tool.js` entries also fail open **per check**: `hook-io.js:runChecks` catches and logs
    each check's throw under the check's own name, and the other checks' denies/warnings still go out),
    `dispatch-guard.sh` (explicitly "a discipline guard, not a security boundary", header comment),
-   `day-run-mode.sh`, `routing-counter.sh`. Three things are the deliberate exception and fail
+   `day-run-mode.sh`, `routing-counter.sh`. Four things are the deliberate exception and fail
    **closed**: the bajzi pre-commit gate (`bajzi/gate/pre-commit.js`, a git hook, not a Claude
    Code hook; Invariant 11), the bajzi pre-push guard (`bajzi/gate/pre-push.js`, a git hook too: an
-   internal error or a host it cannot verify refuses the push, §6.13a) and `day-run-mode.sh`'s non-Anthropic-without-L3-text path (top-level block under the
+   internal error or a host it cannot verify refuses the push, §6.13a), `day-run-mode.sh`'s non-Anthropic-without-L3-text path (top-level block under the
    `# FAIL CLOSED:` comment, no function; warns instead of
-   silently handing a GLM session the Opus-review table). A fourth, narrower exception is the writer guard's Bash/PowerShell
+   silently handing a GLM session the Opus-review table) and the writer guard's Bash/PowerShell
    path: for a foreign session's command that names a bajzi tree an internal error is a deny (§6.15; like amy-gate). Separately, Claude Code itself blocks
    the tool call when the `pre-tool.js` process cannot start, times out or
    exits other than 0/2 (`"onFailure": "block"` on that hooks.json entry, CC 2.1.295+,
@@ -2289,7 +2289,7 @@ worktree's own `runtime/requests/` is not the inbox.
   `home`; on win32 a Git-Bash drive form `/c/Users/...` becomes `c:/Users/...`. A backslash-newline is joined
   first, for the parser and the passes alike. An absolute token is judged once, a relative one against each base directory; every
   resolution goes through `classify`, and the first deny is kept.
-- **Verb-aware, a pass of its own**, matched only where a command starts (the text, or after `;` `&` `|` `(` `{` or a newline, optionally behind `sudo`/`xargs`/`time`-style prefixes), so a search word such as `grep -rn install <tree>` is no write: `rm`, `rmdir`, `unlink`, `truncate`, `shred`, `mv`,
+- **Verb-aware, a pass of its own**, matched only where a command starts (the text, or after `;` `&` `|` `(` `{` or a newline, or after find's `-exec`/`-execdir`/`-ok`/`-okdir`, behind any assignment words (`FOO=1`), `if`/`elif`/`while`/`until`/`then`/`do`/`else`/`!`, and prefix commands with their options, one operand per option and numbers (`sudo -u x`, `env`, `timeout 5`, `nice -n 5`, `xargs -n 1`, `time`, `command`, `exec`, `nohup`, `stdbuf`); find's start paths (after `-H`/`-L`/`-P`/`-O<n>`, default `.`) stand in for its `{}`, for this pass and for the parser, so a search word such as `grep -rn install <tree>` is no write: `rm`, `rmdir`, `unlink`, `truncate`, `shred`, `tee` (saver-guard's own `tee` pass sees no prefix), `mv`,
   `Remove-Item` (`ri`), `del`, `erase`, `Move-Item` (`mi`, `move`), `Rename-Item` (`rni`, `ren`),
   `Clear-Content` (`clc`): every non-option operand is a target (`mv`: the source too, and the
   tree root itself for `rm -rf <tree>`). `cp`, `ln`, `install`, `Copy-Item` (`cpi`, `copy`): only
@@ -2347,7 +2347,8 @@ from hiding another check's deny.
 **Known ceiling** (the `ponytail:` comment in `writer-guard.js`; §9.1): Bash/PowerShell writes
 are caught by the token heuristic above, not by a shell parser. Still not caught: git writes
 (`commit`, `checkout --`, `restore`, `reset`, `worktree add`, also `git -C <tree>`), variable
-indirection (`$D/x`), `python -c` / `node -e` / `git apply` and other creative writes. Also,
+indirection (`$D/x`), `python -c` / `node -e` / `git apply`, `find -delete`, a verb behind a prefix
+command outside the list (`ionice`, `chroot`, `doas`) and other creative writes. Also,
 when the host sets no `CLAUDE_PROJECT_DIR`, the maintainer test uses the current `cwd`, so a `cd`
 can move ownership.
 
@@ -2871,7 +2872,8 @@ written, so that run leaves no trace.
   - **Not blocked** (the known ceiling):
     - Bash/PowerShell writes the token heuristic misses: git writes (`git commit`, `git checkout
       --`, `git restore`, `git reset`, `git worktree add`, also `git -C <tree>`), variable
-      indirection (`$D/x`), `python -c` / `node -e` / `git apply` and other creative writes.
+      indirection (`$D/x`), `python -c` / `node -e` / `git apply`, `find -delete`, a verb behind a
+      prefix command outside the list (`ionice`, `chroot`, `doas`) and other creative writes.
     - A path that reaches the repo through a symlink or junction.
     - A bajzi tree whose `marketplace.json` is unreadable.
     - Ownership when the host sets no `CLAUDE_PROJECT_DIR`: the guard then uses the current `cwd`,

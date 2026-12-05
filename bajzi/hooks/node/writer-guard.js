@@ -12,7 +12,8 @@
 // refused on an internal error: an exception to Invariant 1, like amy-gate.
 // ponytail: a token heuristic over the command text, not a shell parser. Still not caught: git
 // writes (commit, checkout --, restore, reset, worktree add, also `git -C <tree>`), variable
-// indirection (`$D/x`), python -c / node -e / git apply and other creative writes. A real shell
+// indirection (`$D/x`), python -c / node -e / git apply, find -delete, a verb behind a prefix command
+// not in PC (e.g. `ionice`, `chroot`, `doas`) and other creative writes. A real shell
 // parser if Claude starts routing around it.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -27,11 +28,20 @@ const INSTALLED_REASON = "Installed bajzi copies change only through a release a
 const INTERNAL_REASON = 'writer-guard could not check this command (internal error, logged to ~/.claude/bajzi/hook-errors.log); it touches a bajzi tree, so it is refused. Use Edit/Write, or send the request to the bajzi main checkout session.';
 // a command word starts the text or follows a space/separator (saver-guard's SEP)
 const SEP = String.raw`(?:^|[\s;&|(])`;
-// a command start: the text, a separator or a block brace, then optional prefix words (`sudo`, `xargs -0`); a search word after `grep` is not one
-const CMD = String.raw`(?:^|[;&|(\n{])[ \t]*(?:(?:sudo|command|exec|nohup|time|xargs|then|do|else|env)[ \t]+(?:-\S+[ \t]+)*)*`;
+// a prefix word: an assignment, a compound keyword, or a prefix command with its options (an option may take one operand: `sudo -u x`) and numbers (`timeout 5`).
+// An operand is never a digit or another prefix word, so each token parses one way (no exponential backtracking).
+const KW = 'if|elif|while|until|then|do|else';
+const PC = 'sudo|env|timeout|nice|xargs|time|command|exec|nohup|stdbuf';
+const HEAD = String.raw`(?:[A-Za-z_]\w*=|(?:${KW}|${PC})(?!\S))`;
+const PRE = String.raw`(?:[A-Za-z_]\w*=\S*|(?:${KW}|!)(?!\S)|(?:${PC})(?:[ \t]+(?:-\S+(?:[ \t]+(?!${HEAD})[^-\d\s!]\S*)?|\d\S*))*)`;
+// a command start: the text, a separator, a block brace or find's -exec/-execdir/-ok/-okdir, then prefix words; a search word after `grep` is not one
+const CMD = String.raw`(?:(?:^|[;&|(\n{])[ \t]*|[ \t]-(?:exec|execdir|ok|okdir)[ \t]+)(?:${PRE}[ \t]+)*`;
+// find's start paths (after -H/-L/-P/-O<n>, before the first -option, `!` or `(`, default `.`) stand in for `{}` in the rest of that find
+const FIND = /(^|[\s;&|(])find((?:[ \t]+-(?:[HLP]|O\d))*)((?:[ \t]+(?![-!(])[^\s;&|]+)*)([^\n;&|]*)/g;
+const findSub = t => t.replace(FIND, (_, a, o, p, rest) => `${a}find${o}${p}${rest.replace(/(^|\s)\{\}(?=\s|$)/g, (__, b) => b + (p.trim() || '.'))}`);
 const CD = new RegExp(String.raw`${SEP}(cd|pushd|Set-Location|sl)([^\n;&|]*)`, 'gi');
-// the writer guard's own pass: every operand of a destructive verb is a target, a copy/link takes only its destination
-const REMOVE = new RegExp(String.raw`${CMD}(?:rm|rmdir|unlink|truncate|shred|mv|Remove-Item|ri|del|erase|Move-Item|mi|move|Rename-Item|rni|ren|Clear-Content|clc)(?=\s)([^\n;&|]*)`, 'gi');
+// the writer guard's own pass: every operand of a destructive verb (and of tee, whose parser pass sees no prefixes) is a target, a copy/link takes only its destination
+const REMOVE = new RegExp(String.raw`${CMD}(?:rm|rmdir|unlink|truncate|shred|tee|mv|Remove-Item|ri|del|erase|Move-Item|mi|move|Rename-Item|rni|ren|Clear-Content|clc)(?=\s)([^\n;&|]*)`, 'gi');
 const COPY = new RegExp(String.raw`${CMD}(?:cp|ln|install|Copy-Item|cpi|copy)(?=\s)([^\n;&|]*)`, 'gi');
 const TO = /^(?:-t|--target-directory|-(?:[Dd][Ee][Ss][Tt][Ii][Nn][Aa][Tt][Ii][Oo][Nn]))$/;
 
@@ -117,6 +127,8 @@ function shellDeny(cmd, cwd, ctx, parse) {
     return ctx.platform === 'win32' ? q.replace(/^\/([a-zA-Z])(?=$|\/)/, '$1:') : q;
   };
   const bases = baseDirs(s, cwd, ex);
+  const f = findSub(s);
+  const op = a => a && !a.startsWith('-') && a !== '+' && a !== '\\';   // `+` and the `\` of `\;` end a find -exec
   let first = null;
   // A raw token: HOME-expanded, judged once when absolute, against every base dir when relative.
   const guarded = t => {
@@ -132,12 +144,12 @@ function shellDeny(cmd, cwd, ctx, parse) {
   };
   // saver-guard reports sed/perl -i files, redirects, tee and PowerShell writes here. Its DESTRUCT operands
   // (2nd argument true) are judged below instead: there every operand is a write, not only a protected one.
-  parse(joined, () => true, (t, destruct) => !destruct && guarded(t));
-  for (const m of s.matchAll(REMOVE)) for (const a of m[1].split(/[\s,]+/)) if (a && !a.startsWith('-')) guarded(a);
-  for (const m of s.matchAll(COPY)) {
+  parse(findSub(joined), () => true, (t, destruct) => !destruct && guarded(t));
+  for (const m of f.matchAll(REMOVE)) for (const a of m[1].split(/[\s,]+/)) if (op(a)) guarded(a);
+  for (const m of f.matchAll(COPY)) {
     const tk = m[1].trim().split(/[\s,]+/).filter(Boolean);
     const i = tk.findIndex(a => TO.test(a));
-    guarded(i >= 0 ? tk[i + 1] : tk.filter(a => !a.startsWith('-')).pop());
+    guarded(i >= 0 ? tk[i + 1] : tk.filter(op).pop());
   }
   return first;
 }

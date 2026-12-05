@@ -285,6 +285,30 @@ test('a continuation line, cp -T and PowerShell -Destination: judged like the sa
   }
 });
 
+test('rm/cp behind assignments, prefix commands with operands, if/!, and find -exec: deny, the Edit reason', () => {
+  const m = mainRepo();
+  const cwd = tmpDir('bajzi-wgf-');
+  for (const c of [`sudo -u x rm ${X(m)}`, `FOO=1 rm ${X(m)}`, `env FOO=1 rm ${X(m)}`, `if rm ${X(m)}; then :; fi`, `! rm ${X(m)}`,
+    `timeout 5 rm ${X(m)}`, `nice rm ${X(m)}`, `nice -n 5 rm ${X(m)}`, `ls | xargs -n 1 rm ${X(m)}`, `while rm ${X(m)}; do :; done`,
+    `find /tmp -exec cp /tmp/y ${X(m)} \\;`, `find ${m}/bajzi -exec rm {} +`, `find ${m} -name x -execdir rm '{}' \\;`,
+    `find -L ${m}/bajzi -exec rm {} +`, `find ${m}/bajzi -exec sed -i s/a/b/ {} +`, `find ${m}/bajzi -exec tee {} \\;`, `sudo -u x sed -i s/a/b/ ${X(m)}`,
+    `echo x | sudo tee ${X(m)}`, `echo x | sudo -u y tee -a ${X(m)}`]) {
+    sameAsEdit(check(sh(cwd, c), opts), cwd, X(m));
+  }
+});
+
+test('reads of the tree behind the same prefixes stay allowed', () => {
+  const m = mainRepo();
+  const cwd = tmpDir('bajzi-wgf-');
+  for (const c of [`grep -rn rm ${m}`, `cat ${X(m)}`, `ls ${m}`, `cd ${m} && git status`, `git -C ${m} log`, `git -C ${m} diff`, `cd ${m} && npm install`,
+    `sudo -u x cat ${X(m)}`, `FOO=1 grep rm ${m}`, `if grep -q rm ${X(m)}; then :; fi`, `timeout 5 ls ${m}`, `find ${m} -exec grep rm {} +`,
+    `find ${m} -exec cp {} /tmp/bk \\;`, `find /tmp -exec rm {} +`, `xargs -n 1 grep install < /tmp/l`, `time npm install`]) {
+    assert.strictEqual(check(sh(cwd, c), opts), null, c);
+  }
+  // a foreign session sitting inside the tree: find elsewhere stays allowed
+  assert.strictEqual(check(sh(m, 'find /tmp -exec rm {} +'), { home: HOME, projectDir: cwd }), null);
+});
+
 test('the installed-copy dir itself is refused to every session (rm -rf, mv)', () => {
   const m = mainRepo();
   const dir = path.join(HOME, '.claude', 'plugins', 'cache', 'bajzi-plugins');
