@@ -264,12 +264,44 @@ test('a foreign session only reads a repo, or writes elsewhere: allow', () => {
   const cwd = tmpDir('bajzi-wgf-');
   for (const c of [`cat ${X(m)}`, `grep -r foo ${m}`, 'echo x > /tmp/y', `git -C ${m} log`, `cp ${X(m)} /tmp/y`, `cp -r ${m} /tmp/bk`, `ln -s ${m}/x /tmp/l`,
     `cd ${m} && cat x.js`, `echo x > ${path.join(m, 'runtime', 'requests', '2026-01-01-x.md')}`, `cat ${X(m)} > /tmp/y`, `cat ${X(m)} | tee /tmp/y`,
-    'cd', 'cd - && echo x > x.js', `rm /tmp/y /tmp/z`, `cp -r ${m} /tmp/bk`]) {
+    'cd', 'cd - && echo x > x.js', `rm /tmp/y /tmp/z`,
+    // a verb as a search word or operand of a read
+    `grep -rn install ${m}`, `grep -rn del ${m}/bajzi`, `cd ${m} && grep -rn rm .`, `grep -rn copy ${HOME}/.claude/plugins/marketplaces/bajzi-plugins`,
+    // cp -T is no destination option; PowerShell -Destination names the destination
+    `Copy-Item -Destination /tmp/y -Path ${X(m)}`]) {
     assert.strictEqual(check(sh(cwd, c), opts), null, c);
   }
   // a non-string command
   assert.strictEqual(check({ tool_name: 'Bash', cwd, tool_input: { command: 7 } }, opts), null);
   assert.strictEqual(check({ tool_name: 'Bash', cwd, tool_input: { command: '' } }, opts), null);
+});
+
+test('a continuation line, cp -T and PowerShell -Destination: judged like the same write on one line', () => {
+  const m = mainRepo();
+  const cwd = tmpDir('bajzi-wgf-');
+  for (const [c, t] of [[`sed -i s/a/b/ \\\n${X(m)}`, 'Bash'], [`echo x | tee \\\n${X(m)}`, 'Bash'], [`echo x > \\\n${X(m)}`, 'Bash'],
+    [`cp -T /tmp/y ${X(m)}`, 'Bash'], [`Copy-Item -Destination ${X(m)} -Path /tmp/y`, 'PowerShell'], [`sudo rm ${X(m)}`, 'Bash'], [`ls | xargs rm ${X(m)}`, 'Bash']]) {
+    sameAsEdit(check(sh(cwd, c, t), opts), cwd, X(m));
+  }
+});
+
+test('the installed-copy dir itself is refused to every session (rm -rf, mv)', () => {
+  const m = mainRepo();
+  const dir = path.join(HOME, '.claude', 'plugins', 'cache', 'bajzi-plugins');
+  for (const cwd of [tmpDir('bajzi-wgf-'), m]) {
+    for (const c of ['rm -rf ~/.claude/plugins/cache/bajzi-plugins', `mv ${dir}/ /tmp/gone`]) {
+      const d = check(sh(cwd, c), { home: HOME, projectDir: m });
+      isDeny(d);
+      assert.strictEqual(d.reason, check(edit(cwd, path.join(dir, 'x')), opts).reason, c);
+    }
+  }
+});
+
+test('win32 only: the Git-Bash drive form of an installed copy is refused', { skip: process.platform !== 'win32' }, () => {
+  const home = HOME.replace(/^([a-zA-Z]):/, '/$1').replace(/\\/g, '/');
+  const d = check(sh(tmpDir('bajzi-wgf-'), `echo x > ${home}/.claude/plugins/marketplaces/bajzi-plugins/x`), opts);
+  isDeny(d);
+  assert.strictEqual(d.reason, check(edit(tmpDir('bajzi-wgf-'), path.join(HOME, '.claude', 'plugins', 'marketplaces', 'bajzi-plugins', 'x')), opts).reason);
 });
 
 test('the maintainer session writes its own tree through Bash: allow', () => {

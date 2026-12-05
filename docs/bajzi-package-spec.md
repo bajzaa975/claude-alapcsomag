@@ -34,7 +34,8 @@ source, installs it with a skill and reports drift with a read-only check.
 **What the package gives any user:**
 - A status line with the saver level, git state, context tokens, rate-limit use and GLM share (§6.5).
 - Guards: context (§6.6), secret (§6.7), prompt-injection (§6.8), dispatch (§6.4), writer (§6.15)
-  and saver (§6.16) hooks, which fail open, and a pre-commit gate and a pre-push guard that fail closed (§6.13, §6.13a).
+  and saver (§6.16) hooks, which fail open (the writer guard fails closed for a foreign session's
+  Bash/PowerShell command that names a bajzi tree), and a pre-commit gate and a pre-push guard that fail closed (§6.13, §6.13a).
 - Saver levels L0-L3 (§6.1) and the per-process shims that apply them (§6.2). There is no daemon
   and no global proxy: `cc-router.js` runs once per launch.
 - `/bajzi:setup` (machine state and drift check, §6.9, §8.2) and `/bajzi:project-setup` (per-repo
@@ -61,7 +62,7 @@ the findings; Tier 3 = the gate only, e.g. docs).
 | Interview skills (`bajzi:grilling`, `/bajzi:grill-me`, `/bajzi:respec-cards`) | `bajzi/skills/grilling/SKILL.md`, `bajzi/skills/grilling/NOTICE.md`, `bajzi/skills/grill-me/SKILL.md`, `bajzi/skills/respec-cards/SKILL.md`, `bajzi/skills/respec-cards/prep-prompt.md` | `node --test bajzi/skills/grilling/tests/grilling.test.js` | 3 | The `Grilled:` and `NEVER RE-ASK` line formats are machine-checked markers; do not change them. |
 | Explain / tired mode (`/bajzi:explain`, `/bajzi:tired`, `tired.js`, the `.tired` marker in `session-signal.js`) | `bajzi/skills/explain/SKILL.md`, `bajzi/skills/explain/lang.js`, `bajzi/skills/tired/SKILL.md`, `bajzi/hooks/node/tired.js`, `bajzi/hooks/node/session-signal.js`, `tools/build-cowork.js` `SKILLS` | `node --test bajzi/skills/explain/tests/lang.test.js bajzi/hooks/node/tests/tired.test.js bajzi/hooks/node/tests/session-signal.test.js tools/tests/cowork-variant.test.js` | 2 | `explain` ships in bajzi-cowork (no `/bajzi:` text in it); `tired` does not. No per-turn injection. |
 | Owner questions rule for orchestrator panes (`ask-owner.js`) | `bajzi/hooks/node/ask-owner.js` `RULE`, `bajzi/hooks/hooks.json` | `node --test bajzi/hooks/node/tests/ask-owner.test.js` | 2 | Injected only when `ORCH_BUS_PANE` is set; the rule's own first clause re-checks that the tool is really available, so an older orchestrator without the tool keeps today's behaviour. The rule also tells the session to call `owner_answered` (when that tool is available) when the owner answers a panel question in chat, so the card closes. `EDIT_RULE` (file edits through Edit/Write, not Bash redirects) follows `RULE` in the same context. Keep the quoted phrases identical to the tool's own description (`default_taken`, `blocking=true`, the one chat line: the line the tool reply gives after "Now write only:", else by kind `Question for you in the panel: <title>`, `Step for you in the panel (Your steps): <title>` or `Info for you in the panel: <title>`). |
-| Which Node check runs on which tool (the two combined tool-hook entries) | `bajzi/hooks/node/pre-tool.js` `CHECKS` (context-guard on every tool, secret-guard on `Read\|Grep\|Glob\|Bash\|PowerShell`, kill-guard on `Bash\|PowerShell`, find-root-guard on `Bash\|PowerShell`, autopilot-guard on the owner-question tools (`bajzi/hooks/node/autopilot-guard.js`), writer-guard on `Edit\|Write\|MultiEdit\|NotebookEdit`, saver-guard on `Edit\|Write\|MultiEdit\|NotebookEdit\|Agent\|Task\|Bash\|PowerShell`, critic-gate on `Skill` (`bajzi/hooks/node/critic-gate.js`: in an M/L repo `superpowers:subagent-driven-development` and `superpowers:executing-plans` need a `docs/superpowers/plans/<stem>.md` or `runtime/plans/<stem>.md` path in the args and a ready critic file, else deny; Tier 1, `node --test bajzi/hooks/node/tests/critic-gate.test.js`), file-lock last, on `Edit\|Write\|MultiEdit\|NotebookEdit`, §6.21); `bajzi/hooks/node/post-tool.js` `CHECKS` (context-guard on every tool, injection-scan on `Read\|WebFetch\|WebSearch\|mcp__*`, session-signal on every tool, never any output, §6.5); each check's `check(input)` export; the shared `runChecks` in `bajzi/hooks/node/lib/hook-io.js` (neither entry loads the other) | `node --test bajzi/hooks/node/tests/tool-hooks.test.js` | 1 | One node process per hook event (§5.3). A `CHECKS` row's matcher is the old `hooks.json` matcher, moved into code; `CHECKS` order is the order denies/warnings are joined (context first). Every check fails open on its own: `runChecks` catches and logs each one, so one check's throw never hides another's deny (Invariant 1). |
+| Which Node check runs on which tool (the two combined tool-hook entries) | `bajzi/hooks/node/pre-tool.js` `CHECKS` (context-guard on every tool, secret-guard on `Read\|Grep\|Glob\|Bash\|PowerShell`, kill-guard on `Bash\|PowerShell`, find-root-guard on `Bash\|PowerShell`, autopilot-guard on the owner-question tools (`bajzi/hooks/node/autopilot-guard.js`), writer-guard on `Edit\|Write\|MultiEdit\|NotebookEdit\|Bash\|PowerShell`, saver-guard on `Edit\|Write\|MultiEdit\|NotebookEdit\|Agent\|Task\|Bash\|PowerShell`, critic-gate on `Skill` (`bajzi/hooks/node/critic-gate.js`: in an M/L repo `superpowers:subagent-driven-development` and `superpowers:executing-plans` need a `docs/superpowers/plans/<stem>.md` or `runtime/plans/<stem>.md` path in the args and a ready critic file, else deny; Tier 1, `node --test bajzi/hooks/node/tests/critic-gate.test.js`), file-lock last, on `Edit\|Write\|MultiEdit\|NotebookEdit`, §6.21); `bajzi/hooks/node/post-tool.js` `CHECKS` (context-guard on every tool, injection-scan on `Read\|WebFetch\|WebSearch\|mcp__*`, session-signal on every tool, never any output, §6.5); each check's `check(input)` export; the shared `runChecks` in `bajzi/hooks/node/lib/hook-io.js` (neither entry loads the other) | `node --test bajzi/hooks/node/tests/tool-hooks.test.js` | 1 | One node process per hook event (§5.3). A `CHECKS` row's matcher is the old `hooks.json` matcher, moved into code; `CHECKS` order is the order denies/warnings are joined (context first). Every check fails open on its own: `runChecks` catches and logs each one, so one check's throw never hides another's deny (Invariant 1). |
 | Autopilot marker and guard (`autopilot-guard` pre-tool check; marker written by `autopilot-state.js on\|off\|status`) | `bajzi/hooks/node/autopilot-guard.js`, `bajzi/hooks/node/lib/autopilot.js`, `bajzi/hooks/node/pre-tool.js` `CHECKS`, `bajzi/skills/autopilot/autopilot-state.js`, `bajzi/skills/autopilot/SKILL.md` | `node --test bajzi/hooks/node/tests/autopilot-guard.test.js bajzi/skills/autopilot/tests/autopilot-state.test.js bajzi/skills/autopilot/tests/autopilot.test.js` | 2 | Under autopilot the guard refuses `blocking=true` owner questions and AskUserQuestion (take the default, log it). Marker contract in §6.5. |
 | Which hooks fail closed (`"onFailure": "block"`) | `bajzi/hooks/hooks.json`: only the PreToolUse `.*` -> `pre-tool.js` entry (timeout 10); `dispatch-guard.sh` stays fail-open (timeout 5) | `node --test bajzi/hooks/node/tests/hooks-onfailure.test.js` (also pins the `pre-tool.js` exit codes); mode.sh 13m pins the dispatch-guard wiring | 1 | §5.3 "Fail-closed wiring". Every normal path of `pre-tool.js` must exit 0 (or 2), else every tool call blocks. Never add the key to a non-guard entry. |
 | Context warn/block thresholds (token limits; 200k warn default) | `bajzi/hooks/node/context-guard.js` `DEFAULT_WARN_TOKENS`/`WARN_EVERY`, `limitFrom` (env `ORCH_CTX_LIMIT_TOKENS`, `ORCH_CTX_HARD_TOKENS`), `bajzi/hooks/node/lib/bridge.js` (`used_tokens`), `bajzi/hooks/node/statusline.js` `usedTokens` (runs from `pre-tool.js`/`post-tool.js`) | `node --test bajzi/hooks/node/tests/context-guard.test.js bajzi/hooks/node/tests/bridge.test.js bajzi/hooks/node/tests/statusline.test.js` | 1 | Also stated in §6.6: keep the doc in sync. |
@@ -186,7 +187,8 @@ from PowerShell: always launch bash suites from **Git Bash itself**, not from th
    Code hook; Invariant 11), the bajzi pre-push guard (`bajzi/gate/pre-push.js`, a git hook too: an
    internal error or a host it cannot verify refuses the push, §6.13a) and `day-run-mode.sh`'s non-Anthropic-without-L3-text path (top-level block under the
    `# FAIL CLOSED:` comment, no function; warns instead of
-   silently handing a GLM session the Opus-review table). Separately, Claude Code itself blocks
+   silently handing a GLM session the Opus-review table). A fourth, narrower exception is the writer guard's Bash/PowerShell
+   path: for a foreign session's command that names a bajzi tree an internal error is a deny (§6.15; like amy-gate). Separately, Claude Code itself blocks
    the tool call when the `pre-tool.js` process cannot start, times out or
    exits other than 0/2 (`"onFailure": "block"` on that hooks.json entry, CC 2.1.295+,
    §5.3 "Fail-closed wiring"); their internal errors still exit 0 as above.
@@ -2229,8 +2231,9 @@ and, through its `claude plugin marketplace update` pre-step, the marketplace cl
 bajzi plugin change is made only by the session started in the bajzi-plugins repo's main
 checkout, and every other session sends a request. It runs in-process in the combined
 `PreToolUse` entry `pre-tool.js` (`CHECKS` row `writer-guard`, after the secret guard; §5.3).
-Run directly, it still works as its own hook. Stdlib only (`node:fs`/`node:os`/`node:path`); it
-never calls git.
+Run directly, it still works as its own hook. The file-edit path uses only `node:fs`/`node:os`/`node:path`;
+the Bash/PowerShell path loads saver-guard's parser on demand inside `check` (so a broken saver-guard chain
+cannot disable the Edit/Write checks or the notice). It never calls git.
 
 **Trigger + matcher**: `PreToolUse` on `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Bash` and
 `PowerShell`, through the `pre-tool.js` matcher `/^(?:Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell)$/`.
@@ -2240,12 +2243,12 @@ never calls git.
 NotebookEdit, `command` for Bash/PowerShell). A relative target is resolved against `cwd`.
 `check(input, {home, platform, projectDir, parse})`: `home` defaults to `os.homedir()`,
 `platform` to `process.platform`, `projectDir` to `CLAUDE_PROJECT_DIR` (the session's start
-directory) and `parse` to saver-guard's `shellWrites` (injectable for the fail-mode tests); the
+directory) and `parse` to saver-guard's `shellWrites`, loaded on demand (injectable for the fail-mode tests); the
 first three are injectable for tests.
 
 **Classification** of one resolved path (`classify(target, cwd, {home, platform, projectDir})`,
 the same for every tool), in this order:
-- **(a) Installed copies.** A target under `<home>/.claude/plugins/cache/bajzi-plugins/` or
+- **(a) Installed copies.** A target that is, or lies under, `<home>/.claude/plugins/cache/bajzi-plugins/` or
   `<home>/.claude/plugins/marketplaces/bajzi-plugins/` is denied to every session, the
   maintainer session included: installed copies change only through a release and `claude plugin update` (§8.3).
   This runs first because the marketplace clone is itself a main checkout of a bajzi tree.
@@ -2283,13 +2286,14 @@ worktree's own `runtime/requests/` is not the inbox.
 - **Base directories**: `cwd`, plus every `cd`, `pushd`, `Set-Location` (`sl`) argument in the
   preprocessed text, each HOME-expanded and resolved against `cwd` (`cd -` and a bare `cd` add nothing).
 - **A raw token**: a leading `~`, `$HOME`, `${HOME}` or `$env:HOME`/`$env:USERPROFILE` expands to
-  `home`. An absolute token is judged once, a relative one against each base directory; every
+  `home`; on win32 a Git-Bash drive form `/c/Users/...` becomes `c:/Users/...`. A backslash-newline is joined
+  first, for the parser and the passes alike. An absolute token is judged once, a relative one against each base directory; every
   resolution goes through `classify`, and the first deny is kept.
-- **Verb-aware, a pass of its own**: `rm`, `rmdir`, `unlink`, `truncate`, `shred`, `mv`,
+- **Verb-aware, a pass of its own**, matched only where a command starts (the text, or after `;` `&` `|` `(` `{` or a newline, optionally behind `sudo`/`xargs`/`time`-style prefixes), so a search word such as `grep -rn install <tree>` is no write: `rm`, `rmdir`, `unlink`, `truncate`, `shred`, `mv`,
   `Remove-Item` (`ri`), `del`, `erase`, `Move-Item` (`mi`, `move`), `Rename-Item` (`rni`, `ren`),
   `Clear-Content` (`clc`): every non-option operand is a target (`mv`: the source too, and the
   tree root itself for `rm -rf <tree>`). `cp`, `ln`, `install`, `Copy-Item` (`cpi`, `copy`): only
-  the last non-option operand, or the value after `-t`, `--target-directory`, `-Destination`.
+  the last non-option operand, or the value after `-t`, `--target-directory`, `-Destination` (`-T` is no such option).
   `shellWrites`' own `rm`/`mv`/`cp`/`ln` pass is not relied on (its `protectedPath` answers only
   when its second argument is not `true`).
 - **Result**: any guarded target is the deny `classify` gave for the first one (the reason text

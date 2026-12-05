@@ -366,3 +366,18 @@ test('pre-tool: a broken find-root-guard fails open (load and run) and kill-guar
     assert.match(out(runWin(fr, pre('Bash', { command: 'pkill node' }))).permissionDecisionReason, /^\[bajzi:kill-guard\] /);
   }
 });
+
+test('writer-guard: a broken saver-guard chain (lib/peak) leaves the file-edit deny and the notice working', () => {
+  const dir = brokenCopy('peak', true);
+  const cwd = tmpDir('bajzi-thw-');
+  const m = tmpDir('bajzi-thw-');
+  fs.mkdirSync(path.join(m, '.claude-plugin'));
+  fs.mkdirSync(path.join(m, '.git'));
+  fs.writeFileSync(path.join(m, '.claude-plugin', 'marketplace.json'), JSON.stringify({ name: 'bajzi-plugins' }));
+  const input = Object.assign(pre('Edit', { file_path: path.join(m, 'bajzi', 'x.js'), content: 'x' }), { cwd });
+  const r = runScript(path.join(dir, 'pre-tool.js'), JSON.stringify(input), { TMPDIR: tmpDir('bajzi-th-') });
+  assert.strictEqual(r.code, 0);
+  assert.match(out(r).permissionDecisionReason, /^\[bajzi:bajzi-writer\] bajzi plugin changes are made only by/);
+  const n = require('node:child_process').spawnSync(process.execPath, [path.join(dir, 'writer-guard.js'), 'notice'], { input: JSON.stringify({ hook_event_name: 'SessionStart', cwd }), encoding: 'utf8', timeout: 15000 });
+  assert.strictEqual(n.status, 0);
+});

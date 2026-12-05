@@ -98,7 +98,8 @@ A token-efficient working method for Claude Code and Cowork.
 - **Writer guard** — `hooks/node/writer-guard.js`, PreToolUse. bajzi plugin files are edited only
   by a session started in the bajzi repo's main checkout; any other session is denied
   Edit/Write and sends a request instead. Installed plugin copies are denied to every session.
-  Bash/PowerShell writes are not blocked.
+  Bash/PowerShell writes to a bajzi tree are refused too, by a token heuristic (not a shell parser);
+  for a foreign session's command that names a bajzi tree an internal error refuses it (fail closed).
 - **Session signal** — `hooks/node/session-signal.js`, SessionStart, UserPromptSubmit, Notification,
   Stop, StopFailure, SessionEnd, plus PostToolUse (via post-tool.js). Writes the session status
   records for an optional external orchestrator (not part of this package): `<status dir>/<id>.event.json` and
