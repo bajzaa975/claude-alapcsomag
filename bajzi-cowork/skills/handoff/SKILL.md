@@ -55,7 +55,9 @@ Write/Edit/MultiEdit of a `runtime/handoff/*.md` file. It records the writer in
 `runtime/handoff/`, never write it yourself). Your own session, or any session in the same
 orchestrator pane (the pane survives `/clear`, the session id does not), always writes. Another
 session's file is overwritten without a question when that session has ended or has been silent for
-24 hours. `runtime/handoff/night-*.md` is exempt (the night runner is their single writer).
+24 hours. `runtime/handoff/night-latest.md` is exempt; any other `night-*.md` is exempt only for a
+night-run story session (the runner sets `BAJZI_NIGHT_STORY=1` on its launch), so a session on a
+night-named branch is guarded like any other.
 
 If the guard denies the write, a live session owns the file. STOP: show the owner the deny text
 (session id, pane, cwd) and ask. Do not write another file name: the SessionStart loader only reads
