@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { NODE_DIR, tmpDir, runScript, p95 } = require('./helpers');
 const parts = require('../lib/status-parts');
-const { render, usedPct, writeLine } = require('../statusline');
+const { render, usedPct, writeLine, windowSize } = require('../statusline');
 
 const SCRIPT = path.join(NODE_DIR, 'statusline.js');
 const NIGHT = Date.UTC(2026, 8, 23, 0, 0);          // 6 h before the peak window: no peak part
@@ -289,7 +289,7 @@ test('line file: the contract fields from a full fixture; the rendered line is b
   const f = lineFile(d);
   assert.ok(f.ts >= t0 && f.ts <= Math.floor(Date.now() / 1000), String(f.ts));
   assert.deepStrictEqual(f, { v: 1, session_id: 's1', session_name: 'night', cwd, project_dir: cwd, git_worktree: 'wt-1',
-    branch: 'feat/x', model: 'Opus 5.5', ctx_pct: 42.5, cost_usd: 1.23, five_hour_pct: 42, seven_day_pct: 33.6, bajzi_level: 'L0', ts: f.ts });
+    branch: 'feat/x', model: 'Opus 5.5', ctx_pct: 42.5, ctx_window: null, cost_usd: 1.23, five_hour_pct: 42, seven_day_pct: 33.6, bajzi_level: 'L0', ts: f.ts });
   assert.deepStrictEqual(fs.readdirSync(d), ['s1.line.json']);
 });
 
@@ -303,7 +303,7 @@ test('line file: missing data = the key is omitted; GLM share and level come fro
     { HOME: home, BAJZI_STATUS_DIR: d, CC_WORKER_MODE: 'glm', NO_COLOR: '1' }, { cwd });
   assert.match(r.stdout, /^L2 \(Opt\.\) \u00b7 \u2593\u2591{9} 10% \u00b7 GLM 64%( \u00b7 peak [^\u00b7\n]+)?\n$/);
   const f = lineFile(d, 's2');
-  assert.deepStrictEqual(f, { v: 1, session_id: 's2', cwd, glm_share: 64, bajzi_level: 'L2', ts: f.ts });
+  assert.deepStrictEqual(f, { v: 1, session_id: 's2', cwd, ctx_window: null, glm_share: 64, bajzi_level: 'L2', ts: f.ts });
 });
 
 test('line file: an unwritable status dir, an unsafe id or a missing lib/session-status.js still renders the same line', () => {
@@ -340,7 +340,7 @@ test('line file: rewritten only when the content changed or 30 s passed since it
   const facts = { level: 1, branch: 'main', glm: 50 };
   assert.strictEqual(writeLine(inp(1), facts, 1000000, env), true);
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(p, 'utf8')),
-    { v: 1, session_id: 's1', cwd: 'D:/a', branch: 'main', cost_usd: 1, glm_share: 50, bajzi_level: 'L1', ts: 1000 });
+    { v: 1, session_id: 's1', cwd: 'D:/a', branch: 'main', ctx_window: null, cost_usd: 1, glm_share: 50, bajzi_level: 'L1', ts: 1000 });
   const step = (cost, nowMs, f = facts) => { writeLine(inp(cost), f, nowMs, env); return JSON.parse(fs.readFileSync(p, 'utf8')); };
   assert.strictEqual(step(1, 1029999).ts, 1000);                     // same content, 29.999 s: skipped
   assert.deepStrictEqual([step(2, 1010000).ts, step(2, 1010000).cost_usd], [1010, 2]);   // content changed: written
@@ -500,4 +500,25 @@ test('GLM share boundary: exactly 60 at L2 shows no ! marker', () => {
   fs.writeFileSync(path.join(home, '.claude', 'bajzi', 'glm-share.json'), JSON.stringify({ ts: NIGHT - 1000, pct: 60 }));
   const cwd = tmpDir('bajzi-nr-');
   assert.strictEqual(strip(render({ workspace: { current_dir: cwd } }, { env: { CC_WORKER_MODE: 'glm' }, home, nowMs: NIGHT })), 'L2 (Opt.) \u00b7 GLM 60%');
+});
+
+test('window size suffix: explicit, derived, absent; record keeps ctx_pct and adds ctx_window', () => {
+  const cwd = fixtureRepo();
+  const ln = cw => strip(render({ context_window: cw, workspace: { current_dir: cwd } },
+    { env: {}, home: tmpDir('bajzi-h-'), nowMs: NIGHT, color: false }));
+  assert.match(ln({ remaining_percentage: 73, context_window_size: 400000 }), /27% \/400k/);
+  assert.match(ln({ remaining_percentage: 94, context_window_size: 1000000 }), /6% \/1M/);
+  assert.match(ln({ remaining_percentage: 94, used_percentage: 6, total_input_tokens: 60000 }), /6% \/1M/);
+  assert.strictEqual(windowSize({ context_window: { used_percentage: 14, current_usage:
+    { input_tokens: 1000, cache_creation_input_tokens: 4000, cache_read_input_tokens: 51000 } } }), 400000);
+  const none = ln({ remaining_percentage: 73 });
+  assert.match(none, /27%/);
+  assert.doesNotMatch(none, /\/\d|undefined|NaN/);
+  assert.strictEqual(windowSize({}), null);
+  const d = tmpDir('bajzi-ln-');
+  writeLine({ session_id: 's9', context_window: { used_percentage: 27, context_window_size: 400000 } },
+    { level: 0 }, NIGHT, { BAJZI_STATUS_DIR: d });
+  const f = lineFile(d, 's9');
+  assert.strictEqual(f.ctx_pct, 27);
+  assert.strictEqual(f.ctx_window, 400000);
 });

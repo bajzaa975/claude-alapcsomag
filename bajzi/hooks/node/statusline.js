@@ -1,6 +1,6 @@
 'use strict';
 // Claude Code statusLine command. Installed by /bajzi:setup to ~/.claude/bajzi/statusline.js
-// (+ lib/). Line: model (effort) · Lx · branch* · task · ◎ goal N evals Xm · ▓▓░░ NN% · 5h NN% · 7d NN% · GLM NN% · Qn · peak ...
+// (+ lib/). Line: model (effort) · Lx · branch* · task · ◎ goal N evals Xm · ▓▓░░ NN% /400k · 5h NN% · 7d NN% · GLM NN% · Qn · peak ...
 // Missing data = that field is omitted; never an error text. Side effects: writes the ctx
 // bridge <tmpdir>/bajzi-ctx-<session_id>.json ({used_pct, used_tokens, ts}) that hooks/node/context-guard.js reads, and AFTER the
 // line is out, <status dir>/<session_id>.line.json for an external orchestrator (spec §6.5, writeLine).
@@ -37,9 +37,27 @@ function usedTokens(input) {
     .reduce((a, k) => a + (typeof u[k] === 'number' && Number.isFinite(u[k]) ? u[k] : 0), 0)));
 }
 
-function bar(used, color) {
+const pos = v => typeof v === 'number' && Number.isFinite(v) && v > 0;
+
+// Window size: context_window_size, else used tokens / (used_percentage / 100), else null.
+function windowSize(input) {
+  const cw = input && typeof input.context_window === 'object' && input.context_window ? input.context_window : null;
+  if (!cw) return null;
+  if (pos(cw.context_window_size)) return cw.context_window_size;
+  const u = cw.current_usage && typeof cw.current_usage === 'object' ? cw.current_usage : null;
+  const sum = u ? ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens']
+    .reduce((a, k) => a + (typeof u[k] === 'number' && Number.isFinite(u[k]) ? u[k] : 0), 0) : 0;
+  const tokens = sum > 0 ? sum : cw.total_input_tokens;
+  return pos(tokens) && pos(cw.used_percentage) ? Math.round(tokens / (cw.used_percentage / 100)) : null;
+}
+
+function fmtWindow(n) {
+  return n >= 1e6 ? `${Math.round(n / 1e6 * 10) / 10}M` : `${Math.round(n / 1000)}k`;
+}
+
+function bar(used, color, win) {
   const filled = Math.round(used / 10);
-  const text = '\u2593'.repeat(filled) + '\u2591'.repeat(10 - filled) + ' ' + used + '%';
+  const text = '\u2593'.repeat(filled) + '\u2591'.repeat(10 - filled) + ' ' + used + '%' + (win ? ' /' + fmtWindow(win) : '');
   if (!color) return text;
   const c = used >= 50 ? C.red : used >= 40 ? C.yellow : C.green;
   return c + text + C.reset;
@@ -85,7 +103,7 @@ function render(input, opts = {}) {
   const goal = parts.goalStatus({ transcriptPath: inp.transcript_path, sessionId: inp.session_id, nowMs });
   if (goal) out.push(`\u25ce goal ${goal.evals} eval${goal.evals === 1 ? '' : 's'} ${fmtMins(goal.setAt === null ? 0 : Math.max(0, Math.floor((nowMs - goal.setAt) / 60000)))}`);
   const used = usedPct(inp);
-  if (used !== null) out.push(bar(used, color));
+  if (used !== null) out.push(bar(used, color, windowSize(inp)));
   const lim = obj(inp.rate_limits);
   const h5 = numOr(obj(lim.five_hour).used_percentage);
   if (h5 !== undefined) out.push(`5h ${Math.round(h5)}%`);
@@ -124,7 +142,7 @@ function writeLine(input, facts, nowMs, env = process.env) {
     v: 1, session_id: inp.session_id, session_name: strOr(inp.session_name), cwd: cwdOf(inp),
     project_dir: strOr(ws.project_dir), git_worktree: strOr(ws.git_worktree), branch: facts.branch,
     model: typeof model === 'string' ? strOr(model.trim()) : undefined,
-    ctx_pct: numOr(obj(inp.context_window).used_percentage), cost_usd: numOr(obj(inp.cost).total_cost_usd),
+    ctx_pct: numOr(obj(inp.context_window).used_percentage), ctx_window: windowSize(inp), cost_usd: numOr(obj(inp.cost).total_cost_usd),
     five_hour_pct: numOr(obj(obj(inp.rate_limits).five_hour).used_percentage),
     seven_day_pct: numOr(obj(obj(inp.rate_limits).seven_day).used_percentage),
     glm_share: facts.glm, bajzi_level: 'L' + facts.level,
@@ -154,4 +172,4 @@ function main() {
 
 if (require.main === module) main(); else loadLibs();
 
-module.exports = { render, usedPct, writeLine, usedTokens };
+module.exports = { render, usedPct, writeLine, usedTokens, windowSize };
