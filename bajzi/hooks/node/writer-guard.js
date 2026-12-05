@@ -1,21 +1,37 @@
 'use strict';
-// PreToolUse writer guard for Edit, Write, MultiEdit and NotebookEdit: a
-// bajzi plugin change is made only by the session started in the bajzi repo's main checkout.
-// Installed copies (plugin cache, marketplace clone) are denied to every session; a bajzi repo
-// tree is open only to that owner session, except main(R)/runtime/requests/ (the inbox, open to
-// all). Known ceiling: without CLAUDE_PROJECT_DIR the owner test falls back to the current cwd, so
-// a `cd` can move ownership. `node writer-guard.js notice` is the SessionStart inbox count. Fs only; fails open.
-// ponytail: Bash/PowerShell writes (sed -i, a git commit made by a foreign session) are not
-// blocked: Bash commands are not parsed. A Bash parser if it matters.
+// PreToolUse writer guard for Edit, Write, MultiEdit and NotebookEdit, and for the writes a
+// Bash/PowerShell command spells out: a bajzi plugin change is made only by the session started
+// in the bajzi repo's main checkout. Installed copies (plugin cache, marketplace clone) are
+// denied to every session; a bajzi repo tree is open only to that owner session, except
+// main(R)/runtime/requests/ (the inbox, open to all). Known ceiling: without CLAUDE_PROJECT_DIR
+// the owner test falls back to the current cwd, so a `cd` can move ownership. `node
+// writer-guard.js notice` is the SessionStart inbox count. Fs only.
+// Fail mode: the file-edit tools fail open. A Bash/PowerShell command fails open too, except
+// that a foreign session's command naming a bajzi tree (cmd or cwd contains `bajzi-plugins`) is
+// refused on an internal error: an exception to Invariant 1, like amy-gate.
+// ponytail: a token heuristic over the command text, not a shell parser. Still not caught: git
+// writes (commit, checkout --, restore, reset, worktree add, also `git -C <tree>`), variable
+// indirection (`$D/x`), python -c / node -e / git apply and other creative writes. A real shell
+// parser if Claude starts routing around it.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { readInput, deny, runHook, writeAll } = require('./lib/hook-io');
+const { readInput, deny, logError, runHook, writeAll } = require('./lib/hook-io');
+const { shellWrites, inert, stripHeredoc, HOME_VAR } = require('./saver-guard');
 
-const COVERED = /^(?:Edit|Write|MultiEdit|NotebookEdit)$/;
+const COVERED = /^(?:Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell)$/;
+const SHELL = /^(?:Bash|PowerShell)$/;
 const RULE = 'bajzi-writer';
 const MAX_UP = 40;
 const INSTALLED_REASON = "Installed bajzi copies change only through a release and `claude plugin update`. Send the request to the session started in the bajzi repo main checkout.";
+const INTERNAL_REASON = 'writer-guard could not check this command (internal error, logged to ~/.claude/bajzi/hook-errors.log); it touches a bajzi tree, so it is refused. Use Edit/Write, or send the request to the bajzi main checkout session.';
+// a command word starts the text or follows a space/separator (saver-guard's SEP)
+const SEP = String.raw`(?:^|[\s;&|(])`;
+const CD = new RegExp(String.raw`${SEP}(cd|pushd|Set-Location|sl)([^\n;&|]*)`, 'gi');
+// the writer guard's own pass: every operand of a destructive verb is a target, a copy/link takes only its destination
+const REMOVE = new RegExp(String.raw`${SEP}(?:rm|rmdir|unlink|truncate|shred|mv|Remove-Item|ri|del|erase|Move-Item|mi|move|Rename-Item|rni|ren|Clear-Content|clc)(?=\s)([^\n;&|]*)`, 'gi');
+const COPY = new RegExp(String.raw`${SEP}(?:cp|ln|install|Copy-Item|cpi|copy)(?=\s)([^\n;&|]*)`, 'gi');
+const TO = /^-(?:t|-target-directory|-Destination)$/i;
 
 // Comparison key: forward slashes, no trailing slash, lower-case on win32. Never shown to the user.
 function key(p, platform) {
@@ -63,18 +79,86 @@ function denied(reason) {
   return { kind: 'deny', rule: RULE, reason };
 }
 
-// The whole check, as main() and pre-tool.js run it: null or {kind:'deny', rule, reason}. Any
-// internal error is null (fail open).
-function check(input, { home = os.homedir(), platform = process.platform, projectDir = process.env.CLAUDE_PROJECT_DIR } = {}) {
+// The owner test, for the fail mode only: true when the session's start directory is a bajzi main
+// checkout. A throw counts as "not maintainer".
+function maintainer(cwd, projectDir) {
+  try {
+    const r0 = findTree(path.resolve(projectDir || cwd));
+    return !!(r0 && mainOf(r0).isMain);
+  } catch {
+    return false;
+  }
+}
+
+// Base directories of a command: cwd plus every `cd`/`pushd`/`Set-Location`/`sl` argument in the
+// preprocessed text. `cd -`, a bare cd and an option-only form add nothing.
+function baseDirs(s, cwd, home) {
+  const dirs = [cwd];
+  for (const m of s.matchAll(CD)) {
+    const tk = m[2].trim().split(/\s+/).filter(Boolean);
+    let d = /^Set-Location$/i.test(m[1]) ? tk[tk.findIndex(a => /^-(?:Path|LiteralPath)$/i.test(a)) + 1] : tk.find(a => !a.startsWith('-'));
+    if (!d || d === '-') continue;
+    d = d.replace(HOME_VAR, () => home);
+    dirs.push(path.resolve(cwd, d));
+  }
+  return [...new Set(dirs)];
+}
+
+// null (allow) or the deny for the first guarded target of a shell command.
+function shellDeny(cmd, cwd, ctx, parse) {
+  const s = inert(stripHeredoc(cmd.replace(/\\\r?\n/g, ' ')));   // bash joins a backslash-newline
+  const bases = baseDirs(s, cwd, ctx.home);
+  let first = null;
+  // A raw token: HOME-expanded, judged once when absolute, against every base dir when relative.
+  const guarded = t => {
+    if (typeof t !== 'string' || !t) return false;
+    const q = t.replace(HOME_VAR, () => ctx.home);
+    let hit = false;
+    for (const b of path.isAbsolute(q) ? [cwd] : bases) {
+      const p = path.resolve(b, q);
+      const d = classify(isBajziRoot(p) ? path.join(p, 'x') : p, cwd, ctx);   // the tree root itself (rm -rf <tree>)
+      if (d) { hit = true; if (!first) first = d; }
+    }
+    return hit;
+  };
+  // saver-guard reports sed/perl -i files, redirects, tee and PowerShell writes here. Its DESTRUCT operands
+  // (2nd argument true) are judged below instead: there every operand is a write, not only a protected one.
+  parse(cmd, () => true, (t, destruct) => !destruct && guarded(t));
+  for (const m of s.matchAll(REMOVE)) for (const a of m[1].split(/[\s,]+/)) if (a && !a.startsWith('-')) guarded(a);
+  for (const m of s.matchAll(COPY)) {
+    const tk = m[1].trim().split(/[\s,]+/).filter(Boolean);
+    const i = tk.findIndex(a => TO.test(a));
+    guarded(i >= 0 ? tk[i + 1] : tk.filter(a => !a.startsWith('-')).pop());
+  }
+  return first;
+}
+
+// The whole check, as main() and pre-tool.js run it: null or {kind:'deny', rule, reason}. An
+// internal error is null (fail open) for the file-edit tools; for Bash/PowerShell see the header.
+function check(input, { home = os.homedir(), platform = process.platform, projectDir = process.env.CLAUDE_PROJECT_DIR, parse = shellWrites } = {}) {
+  const shell = !!(input && typeof input === 'object') && SHELL.test(input.tool_name);
   try {
     if (!input || typeof input !== 'object' || !COVERED.test(input.tool_name)) return null;
     const ti = input.tool_input;
     const cwd = input.cwd;
     if (!ti || typeof ti !== 'object' || typeof cwd !== 'string' || !cwd) return null;
-    const raw = input.tool_name === 'NotebookEdit' ? ti.notebook_path : ti.file_path;
+    const raw = shell ? ti.command : input.tool_name === 'NotebookEdit' ? ti.notebook_path : ti.file_path;
     if (typeof raw !== 'string' || !raw) return null;
-    const target = path.resolve(cwd, raw);
-    for (const kind of ['cache', 'marketplaces']) {
+    const ctx = { home, platform, projectDir };
+    return shell ? shellDeny(raw, cwd, ctx, parse) : classify(path.resolve(cwd, raw), cwd, ctx);
+  } catch (err) {
+    if (!shell) return null;
+    logError('writer-guard', err, home);
+    const cwd = String((input && input.cwd) || '');
+    if (maintainer(cwd, projectDir)) return null;
+    const cmd = String((input && input.tool_input && input.tool_input.command) || '');
+    return `${cmd}\n${cwd}`.toLowerCase().includes('bajzi-plugins') ? denied(INTERNAL_REASON) : null;
+  }
+}
+
+// The judgement of one resolved path: null, or the deny with its reason.
+function classify(target, cwd, { home, platform, projectDir }) {
+  for (const kind of ['cache', 'marketplaces']) {
       if (under(target, path.join(home, '.claude', 'plugins', kind, 'bajzi-plugins'), platform)) return denied(INSTALLED_REASON);
     }
     const r = findTree(path.dirname(target));
@@ -88,9 +172,7 @@ function check(input, { home = os.homedir(), platform = process.platform, projec
     const to = `write it to ${path.join(inbox, '<YYYY-MM-DD>-<topic>.md')}`;
     if (!owned) return denied(`${main} is a bajzi tree with no main checkout (no .git directory, not a linked worktree), so no session can own it and nothing here is for you to change. Tell the user to open a session in the real bajzi repo main checkout.`);
     return denied(`bajzi plugin changes are made only by a session started in ${main} (the bajzi repo main checkout). Send the request with SendMessage to that session, or ${to}.`);
-  } catch {
-    return null;
-  }
+  return null;
 }
 
 // SessionStart: {systemMessage} when `cwd` is inside a bajzi main checkout whose
@@ -126,4 +208,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { check, notice };
+module.exports = { check, classify, notice };

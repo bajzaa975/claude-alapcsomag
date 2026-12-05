@@ -167,13 +167,13 @@ test('pre-tool: a foreign Edit of a bajzi repo file is denied by the writer guar
   hard2(hb, 220000);
 });
 
-test('pre-tool loads the writer guard on exactly Edit|Write|MultiEdit|NotebookEdit', () => {
+test('pre-tool loads the writer guard on exactly Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell', () => {
   // The module throws on load: a covered tool logs it, an uncovered one never loads it.
   const pt = path.join(brokenCopy('writer-guard', true, ''), 'pre-tool.js');
-  for (const t of ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']) {
-    assert.match(log(run(pt, pre(t, { file_path: 'a.js' }))), / writer-guard broken writer-guard\n$/, t);
+  for (const t of ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell']) {
+    assert.match(log(run(pt, pre(t, { file_path: 'a.js', command: 'x' }))), / writer-guard broken writer-guard\n$/, t);
   }
-  for (const [t, ti] of [['Read', { file_path: 'a.js' }], ['Bash', { command: 'x' }], ['Agent', { prompt: 'x' }]]) {
+  for (const [t, ti] of [['Read', { file_path: 'a.js' }], ['Agent', { prompt: 'x' }]]) {
     assert.strictEqual(log(run(pt, pre(t, ti))), '', t);
   }
 });

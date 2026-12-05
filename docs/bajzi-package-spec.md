@@ -130,7 +130,7 @@ the findings; Tier 3 = the gate only, e.g. docs).
 | Pre-push hosting guard (refuse GitHub pushes unless `"hosting": "github"`) | `bajzi/gate/pre-push.js:main`, `:decide`, `:parseUrl`, `:isGithubHost`, `:sshResolve` (§6.13a); contract `docs/gate.md` | `node --test bajzi/gate/tests/pre-push.test.js` | 1 | Fails **closed**: any candidate url that is GitHub or whose host cannot be resolved refuses (exit 1). The tests assert the hook's own REFUSED line, never just a non-zero exit, so removing the GitHub check turns them red; the end-to-end cases push through the installed hook with a fake `GIT_SSH_COMMAND` into a local bare repo. |
 | Public feature overview | `README.md` | `node --test bajzi/skills/project-setup/tests/release.test.js` (asserts the night-run bullet, the Safety fail-closed exceptions, that the Safety section names the writer guard and that every skill is in the Skills table) | 3 | Any user-visible feature add/removal updates the README "What it does" section. |
 | Radar: the biweekly read-only setup review (digest, headless run, report/error files, SessionStart notice, schedule) | `bajzi/skills/radar/radar.js` (`digest`, `run`, `claudeArgs`, `realClaude`, `notice`, `seen`, `installTask`, `taskCommand`, `cronLine`, `LAUNCHER`), `bajzi/skills/radar/prompt.md` (what the session reviews, output contract), `bajzi/skills/radar/SKILL.md` (§6.14) | `node --test bajzi/skills/radar/tests/*.test.js` | 1 | `--tools` is the sandbox, not `--allowedTools`: with `--allowedTools` alone under `dontAsk` the session still has Bash and the user's settings allow rules run it (smoke check, §6.14); `radar.test.js` pins the exact five, WebFetch allowed only for `WEB_HOSTS` (= the hosts of `prompt.md`'s URLs: a new pinned source host goes into both), and `--setting-sources ''` + `disableAllHooks` (no user settings, plugins or hooks); `childEnv` strips the provider variables (`ANTHROPIC_*`, the cc-router scrub set) from the session and pre-steps. The digest emits counts and `LABEL`-whitelisted names only; a new digest field must not carry text. `notice` is a SessionStart hook: only `stat`s, silent and exit 0 on any error. Registering it in `hooks.json` also moves the node-command count in `release.test.js` and the `mode.sh` 13m2 list. |
-| Who may edit bajzi plugin files (writer guard: maintainer session, request inbox, installed copies) | `bajzi/hooks/node/writer-guard.js` `check`, `findTree`, `mainOf`, `notice` (runs from `pre-tool.js`, `CHECKS` row `writer-guard`; §6.15) | `node --test bajzi/hooks/node/tests/writer-guard.test.js` | 1 | Covers only Edit/Write/MultiEdit/NotebookEdit; Bash/PowerShell writes are the known ceiling (§9.1). The installed-copy paths are checked before the repo walk, because the marketplace clone is itself a main checkout. The `notice` SessionStart entry is registered in `hooks.json` (§6.15). A tree with no main checkout (no maintainer session can exist) gets a deny that points at no inbox; its `runtime/requests/` stays writable but is never reported. |
+| Who may edit bajzi plugin files (writer guard: maintainer session, request inbox, installed copies) | `bajzi/hooks/node/writer-guard.js` `check`, `classify`, `findTree`, `mainOf`, `notice` (runs from `pre-tool.js`, `CHECKS` row `writer-guard`; §6.15); reuses `shellWrites`, `inert`, `stripHeredoc`, `HOME_VAR` from `saver-guard.js` | `node --test bajzi/hooks/node/tests/writer-guard.test.js` | 1 | Covers Edit/Write/MultiEdit/NotebookEdit, plus the writes a Bash/PowerShell command spells out by a token heuristic; what that misses is the known ceiling (§9.1). The installed-copy paths are checked before the repo walk, because the marketplace clone is itself a main checkout. The `notice` SessionStart entry is registered in `hooks.json` (§6.15). A tree with no main checkout (no maintainer session can exist) gets a deny that points at no inbox; its `runtime/requests/` stays writable but is never reported. |
 | Cross-session same-file edit guard (file lock: key, owner, TTL, liveness, reclaim, release; `BAJZI_LOCK_OWNER` for headless children) | `bajzi/hooks/node/file-lock.js` `check`, `releaseAll`, `repoOf`, `toLocal`, `parseGitFile`, `TTL_MS` (runs from `pre-tool.js`, `CHECKS` row `file-lock`; release from `session-signal.js`); `bajzi/bin/cc-router.js` (sets `BAJZI_LOCK_OWNER` in the child env); §6.21 | `node --test bajzi/hooks/node/tests/file-lock.test.js bajzi/hooks/node/tests/session-signal.test.js bajzi/bin/tests/cc-router.test.js` | 1 | Lock files live in the git common dir, never in the worktree. No sleep or wait anywhere in the PreToolUse path (`pre-tool.js` has timeout 10, fail closed). Fails open on any error. |
 | Saver guard (an L2/L3 session still on Claude may not write code; `worker --level/--set` is user-only) | `bajzi/hooks/node/saver-guard.js` `check`, `shellWrites`, `dayRunOn` (runs from `pre-tool.js`, `CHECKS` row `saver-guard`); level from `lib/saver-level.js:resolveLevel`, peak from `lib/peak.js:peakStatus` (§6.16) | `node --test bajzi/hooks/node/tests/saver-guard.test.js` | 1 | The gate is the `saver_resolve` gate minus the non-Anthropic leg (a GLM session is never touched); keep the day-run read in sync with `lib-saver-level.sh`. The Bash/PowerShell write test is a token heuristic (`ponytail:` comment), not a sandbox. Peak allows and every deny are counted in `runtime/routing-violations.log` (`cause=peak` / `cause=blocked`; a split deny of a pure scratch file is `cause=scratch`, harmless, so code-write denies = `cause=blocked` lines only). With `BAJZI_SANDBOX=1` (a Linux `split` session) the Bash/PowerShell write scan is skipped (the OS sandbox judges shell writes) and the Edit tools are held to `<project>/runtime/` and `~/.claude/projects/*/memory/` (no tmpdir: scratch files go through the sandboxed shell). |
 | `split` launcher (L2 split session: Claude orchestrates, GLM writes; on Linux an OS sandbox) | `bajzi/bin/cc-router.js` entry `split` (`onPath`, `bwrapProbe`, `projectRoot`, `bajziRoot`, `writeSandbox`, `EXCLUDED`), launchers `bajzi/bin/launchers/split` + `split.cmd`; `BAJZI_SANDBOX` read by `bajzi/hooks/node/saver-guard.js` (§6.16) and `bajzi/hooks/day-run-mode.sh` (§6.3) | `node --test bajzi/bin/tests/*.test.js`, `node --test bajzi/hooks/node/tests/saver-guard.test.js`, `bash bajzi/skills/mode/tests/mode.sh` (cases 11q4, 11q5) | 1 | Never fold it into `worker`: `worker` at L2 starts the whole session on GLM (Invariant 6). The sandbox denies the whole project root, never a glob (a `<root>/*` denyWrite denied nothing). The findings-CLI exclusion is the exact installed path, never a leading wildcard (a planted `/tmp/x/lib/findings-cli.js` would match). `excludedCommands` stays `glm`, `git add`, `git commit` + the findings CLI: any other (fetch, push, switch, checkout, `gh`) is an unsandboxed write/exec channel (§6.2). `CC_ROUTER_PLATFORM`, `CC_BWRAP_CMD` (cc-router) and `BAJZI_UNAME` (day-run-mode.sh) are test seams (§6.2). |
@@ -246,7 +246,8 @@ from PowerShell: always launch bash suites from **Git Bash itself**, not from th
 12. **bajzi plugin changes come only from the maintainer session.** The session started in the
     bajzi-plugins repo's main checkout implements, reviews, releases and installs every bajzi
     change. Every other session files a request under `<main checkout>/runtime/requests/` instead.
-    The writer guard enforces this on the file-edit tools, and denies edits to installed copies to
+    The writer guard enforces this on the file-edit tools and on the writes a Bash/PowerShell
+    command spells out, and denies edits to installed copies to
     every session (§6.15).
 
 ## 5. Architecture overview
@@ -368,7 +369,7 @@ PreToolUse
       Read|Grep|Glob|Bash|PowerShell    -> secret-guard.js   check (secret-read deny)
       Bash|PowerShell                   -> kill-guard.js     check (by-name process kill deny, §6.7a)
       Bash|PowerShell                   -> git-target-guard.js check (git on a live peer's worktree deny, §6.7b)
-      Edit|Write|MultiEdit|NotebookEdit -> writer-guard.js   check (bajzi-writer deny, §6.15)
+      Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell -> writer-guard.js check (bajzi-writer deny, §6.15)
       Edit|Write|MultiEdit              -> handoff-guard.js  check (handoff file of a live peer deny, below)
       ...|Agent|Task|Bash|PowerShell    -> saver-guard.js    check (L2/L3-on-Claude write deny, §6.16)
       Edit|Write|MultiEdit|NotebookEdit -> file-lock.js      check (cross-session same-file deny, §6.21)
@@ -2231,16 +2232,19 @@ checkout, and every other session sends a request. It runs in-process in the com
 Run directly, it still works as its own hook. Stdlib only (`node:fs`/`node:os`/`node:path`); it
 never calls git.
 
-**Trigger + matcher**: `PreToolUse` on `Edit`, `Write`, `MultiEdit` and `NotebookEdit`, through
-the `pre-tool.js` matcher `/^(?:Edit|Write|MultiEdit|NotebookEdit)$/`. `check` also returns null
-for any other tool.
+**Trigger + matcher**: `PreToolUse` on `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Bash` and
+`PowerShell`, through the `pre-tool.js` matcher `/^(?:Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell)$/`.
+`check` also returns null for any other tool.
 
 **Inputs**: stdin `tool_name`, `cwd` and `tool_input.file_path` (`notebook_path` for
-NotebookEdit). A relative target is resolved against `cwd`. `check(input, {home, platform, projectDir})`:
-`home` defaults to `os.homedir()`, `platform` to `process.platform` and `projectDir` to
-`CLAUDE_PROJECT_DIR` (the session's start directory); all are injectable for tests.
+NotebookEdit, `command` for Bash/PowerShell). A relative target is resolved against `cwd`.
+`check(input, {home, platform, projectDir, parse})`: `home` defaults to `os.homedir()`,
+`platform` to `process.platform`, `projectDir` to `CLAUDE_PROJECT_DIR` (the session's start
+directory) and `parse` to saver-guard's `shellWrites` (injectable for the fail-mode tests); the
+first three are injectable for tests.
 
-**Classification**, in this order:
+**Classification** of one resolved path (`classify(target, cwd, {home, platform, projectDir})`,
+the same for every tool), in this order:
 - **(a) Installed copies.** A target under `<home>/.claude/plugins/cache/bajzi-plugins/` or
   `<home>/.claude/plugins/marketplaces/bajzi-plugins/` is denied to every session, the
   maintainer session included: installed copies change only through a release and `claude plugin update` (§8.3).
@@ -2272,6 +2276,26 @@ So a session started in a linked worktree is not the maintainer session, not eve
 session started in the main checkout owns its linked worktrees wherever its `cwd` is now. A
 worktree's own `runtime/requests/` is not the inbox.
 
+**Bash/PowerShell commands**: a token heuristic over the command text, reusing saver-guard's
+`shellWrites` (§6.16) for the same preprocessing (`stripHeredoc`, then `inert`) and for the
+`sed`/`perl -i` files, redirects, `tee` targets and PowerShell `Set-Content`/`Add-Content`/
+`Out-File`/`New-Item` paths. A read operand is never a write.
+- **Base directories**: `cwd`, plus every `cd`, `pushd`, `Set-Location` (`sl`) argument in the
+  preprocessed text, each HOME-expanded and resolved against `cwd` (`cd -` and a bare `cd` add nothing).
+- **A raw token**: a leading `~`, `$HOME`, `${HOME}` or `$env:HOME`/`$env:USERPROFILE` expands to
+  `home`. An absolute token is judged once, a relative one against each base directory; every
+  resolution goes through `classify`, and the first deny is kept.
+- **Verb-aware, a pass of its own**: `rm`, `rmdir`, `unlink`, `truncate`, `shred`, `mv`,
+  `Remove-Item` (`ri`), `del`, `erase`, `Move-Item` (`mi`, `move`), `Rename-Item` (`rni`, `ren`),
+  `Clear-Content` (`clc`): every non-option operand is a target (`mv`: the source too, and the
+  tree root itself for `rm -rf <tree>`). `cp`, `ln`, `install`, `Copy-Item` (`cpi`, `copy`): only
+  the last non-option operand, or the value after `-t`, `--target-directory`, `-Destination`.
+  `shellWrites`' own `rm`/`mv`/`cp`/`ln` pass is not relied on (its `protectedPath` answers only
+  when its second argument is not `true`).
+- **Result**: any guarded target is the deny `classify` gave for the first one (the reason text
+  of an Edit of that file); otherwise null. `shellWrites`' "unclear target" result (1) stays
+  allowed: the guard denies only a target it can place in a bajzi tree.
+
 **Rule id and deny reasons**: rule `bajzi-writer`, so the reason is prefixed `[bajzi:bajzi-writer]`.
 - (b): "bajzi plugin changes are made only by a session started in <main(R)> (the bajzi repo
   main checkout). Send the request with SendMessage to that session, or write it to
@@ -2300,14 +2324,28 @@ case 13m2 (10 hook entries).
 
 **Global rule text**: the "Token budget", "Context guard", "RTK" and "MCP hygiene" sections of the shared rule text that `/bajzi:setup` appends to `~/.claude/CLAUDE.md` (`manifest.json` `global_rules`, source `shared/CLAUDE.md`). `manifest.json` `settings_merge` also carries `"remoteControlAtStartup": true` (pinned by `check.test.js`), so every session is reachable as a peer for the request hand-off. The shared text also carries a short "Methodology (all projects)" section pointing to `docs/methodology-guide.md` (size, methodology, GitHub or local) and naming `/bajzi:project-setup` as where the start assessment runs. It also carries the auto-grill bullet (project-sized design is grilled with `bajzi:grilling` before it is called ready, see `docs/design-grilling.md`); its `docs/design-grilling.md` pointer makes `/bajzi:setup` insert it into an existing `~/.claude/CLAUDE.md` through the missing-pointer apply. The Token budget section also carries the workflow advice-and-budget bullet (one advice line before plan execution, review, audit, sweep or research; hard token ceiling, under 10 agents, Critical-only verify, never replaces `/bajzi:review`; see `docs/workflow-budget.md`); its `docs/workflow-budget.md` pointer makes `/bajzi:setup` insert it through the same missing-pointer apply.
 
-**Failure behaviour**: fails open. `check` catches every internal error and returns null, and so
-does input that is not an object or lacks a `cwd` or a target. The notice runs inside `runHook`,
-and `pre-tool.js`'s `runChecks` keeps a throwing writer guard from hiding another check's deny.
+**Failure behaviour**: fails open for the file-edit tools. `check` catches every internal error
+and returns null, and so does input that is not an object or lacks a `cwd` or a target.
+- **Fail-closed exception for Bash/PowerShell** (Invariant 1; an exception like amy-gate's, also
+  noted on the `pre-tool.js` `CHECKS` row): an internal error on that path logs
+  `writer-guard <message>` to `~/.claude/bajzi/hook-errors.log` and then:
+  - the maintainer session (start directory inside a bajzi main checkout; a throw in that test
+    counts as "not maintainer") gets null, so the session that must fix the bug is never locked out;
+  - any other session is denied only when `command` or `cwd` contains `bajzi-plugins`
+    (case-insensitive), with "writer-guard could not check this command (internal error, logged
+    to ~/.claude/bajzi/hook-errors.log); it touches a bajzi tree, so it is refused. Use
+    Edit/Write, or send the request to the bajzi main checkout session.";
+  - otherwise null: a guard bug must not stop all Bash everywhere.
 
-**Known ceiling** (the `ponytail:` comment in `writer-guard.js`; §9.1): only the four file-edit
-tools are covered. Bash/PowerShell writes (`sed -i`, a `git commit` made by a foreign session)
-are not blocked: Bash commands are not parsed. Also, when the host sets no
-`CLAUDE_PROJECT_DIR`, the maintainer test uses the current `cwd`, so a `cd` can move ownership.
+The notice runs inside `runHook`, and `pre-tool.js`'s `runChecks` keeps a throwing writer guard
+from hiding another check's deny.
+
+**Known ceiling** (the `ponytail:` comment in `writer-guard.js`; §9.1): Bash/PowerShell writes
+are caught by the token heuristic above, not by a shell parser. Still not caught: git writes
+(`commit`, `checkout --`, `restore`, `reset`, `worktree add`, also `git -C <tree>`), variable
+indirection (`$D/x`), `python -c` / `node -e` / `git apply` and other creative writes. Also,
+when the host sets no `CLAUDE_PROJECT_DIR`, the maintainer test uses the current `cwd`, so a `cd`
+can move ownership.
 
 **Tests**:
 - `node --test bajzi/hooks/node/tests/writer-guard.test.js`, on fake repos in tmp dirs (a real
@@ -2316,9 +2354,13 @@ are not blocked: Bash commands are not parsed. Also, when the host sets no
   - Denied: a foreign session, a worktree cwd, another checkout, a tree with no `.git`.
   - Also covered: the inbox, installed copies, relative paths, a non-bajzi marketplace name,
     injected win32 case-folding, fail-open inputs, the CLI and the notice.
+  - Bash/PowerShell: the write forms denied with the Edit reason (`sed -i`, `>`, `tee`, `rm`,
+    relative, the installed-copy `~` form, a `cd` inside the command), reads and writes elsewhere
+    allowed, the maintainer allowed, a heredoc body allowed, and the fail mode through an
+    injected throwing `parse`.
 - `tool-hooks.test.js`:
   - the foreign-Edit deny through `pre-tool.js`;
-  - `pre-tool.js` loads the writer guard on exactly the four tools;
+  - `pre-tool.js` loads the writer guard on exactly the six tools;
   - a throwing writer guard leaves the context block unchanged.
 
 ### 6.16 Saver guard — technical
@@ -2816,18 +2858,23 @@ written, so that run leaves no trace.
   fails open.
 - **Writer guard** (§6.15): a discipline guard for the maintainer rule (Invariant 12), not a security
   boundary.
-  - **Blocked**: Edit, Write, MultiEdit and NotebookEdit.
+  - **Blocked**: Edit, Write, MultiEdit and NotebookEdit, and the writes a Bash/PowerShell
+    command spells out (`sed`/`perl -i`, redirection, `tee`, `rm`/`mv`/`cp`/`ln`, the PowerShell
+    cmdlets; §6.15).
     - On a bajzi repo tree: allowed only to the session started in its main checkout, except the
       `runtime/requests/` inbox.
     - On the installed copies (plugin cache, marketplace clone): denied to every session.
   - **Not blocked** (the known ceiling):
-    - Bash/PowerShell writes: `sed -i`, redirection, or a `git commit` or `git worktree add` made by
-      a foreign session.
+    - Bash/PowerShell writes the token heuristic misses: git writes (`git commit`, `git checkout
+      --`, `git restore`, `git reset`, `git worktree add`, also `git -C <tree>`), variable
+      indirection (`$D/x`), `python -c` / `node -e` / `git apply` and other creative writes.
     - A path that reaches the repo through a symlink or junction.
     - A bajzi tree whose `marketplace.json` is unreadable.
     - Ownership when the host sets no `CLAUDE_PROJECT_DIR`: the guard then uses the current `cwd`,
       so a `cd` can move it.
-  - It fails open. Every deny reason is self-contained, and Bash commands are not parsed.
+  - It fails open, except a Bash/PowerShell command on an internal error: then a foreign
+    session's command naming a bajzi tree (`command` or `cwd` contains `bajzi-plugins`) is refused
+    and the error logged (§6.15, fail-closed exception). Every deny reason is self-contained.
 - **Pre-push hosting guard** (§6.13a): a git hook, so `git push --no-verify` bypasses it, and a
   fresh clone runs no hook until `core.hooksPath` is `.githooks`.
 - **Night run** (`/bajzi:night-run`): headless story sessions run with the rendered `settings.local.json` deny list (§2). The deny rules are a pattern guard, not a security boundary: a deny beats an allow, but docker is root-equivalent on the host and a mount in a compose file is not caught; the planning gate says so where the user chooses.

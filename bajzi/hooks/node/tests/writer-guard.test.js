@@ -219,6 +219,92 @@ test('CLI: the standalone PreToolUse hook denies a foreign edit, allows the owne
   }
 });
 
+// Bash/PowerShell: the writes a command spells out, judged like an Edit of the same path.
+const sh = (cwd, command, tool = 'Bash') => ({ hook_event_name: 'PreToolUse', tool_name: tool, cwd, tool_input: { command } });
+const X = (m, ...p) => path.join(m, 'bajzi', 'x.js', ...p);
+// the deny equals the Edit deny of the same file
+const sameAsEdit = (d, cwd, file, o = opts) => assert.strictEqual(d.reason, check(edit(cwd, file), o).reason);
+
+test('a foreign session writes a repo file through Bash: deny, the reason is the Edit reason', () => {
+  const m = mainRepo();
+  const cwd = tmpDir('bajzi-wgf-');
+  const f = X(m);
+  for (const c of [`sed -i s/a/b/ ${f}`, `echo x > ${f}`, `echo x | tee ${f}`, `rm ${f}`, `rm -rf ${m}`, `mv ${f} /tmp/`, `cp /tmp/y ${f}`,
+    `cp -t ${m}/bajzi /tmp/y`, `perl -pi -e s/a/b/ ${f}`, `cat /tmp/y >> ${f}`]) {
+    const d = check(sh(cwd, c), opts);
+    isDeny(d);
+    sameAsEdit(d, cwd, X(m));
+  }
+  // relative, cwd inside the tree (started elsewhere: CLAUDE_PROJECT_DIR is the start dir)
+  const rel = { home: HOME, projectDir: cwd };
+  const d = check(sh(m, 'sed -i s/a/b/ bajzi/x.js'), rel);
+  isDeny(d);
+  sameAsEdit(d, m, X(m), rel);
+  // an installed copy: the HOME forms, the installed-copy reason
+  const inst = path.join(HOME, '.claude', 'plugins', 'marketplaces', 'bajzi-plugins', 'x');
+  for (const c of [`echo x > ~/.claude/plugins/marketplaces/bajzi-plugins/x`, `sed -i s/a/b/ $HOME/.claude/plugins/marketplaces/bajzi-plugins/x`,
+    'echo x > $env:USERPROFILE/.claude/plugins/marketplaces/bajzi-plugins/x']) {
+    const dd = check(sh(cwd, c, c.includes('env:') ? 'PowerShell' : 'Bash'), opts);
+    isDeny(dd);
+    assert.strictEqual(dd.reason, check(edit(cwd, inst), opts).reason, c);
+  }
+  for (const t of ['Bash', 'PowerShell']) assert.strictEqual(check(sh(cwd, `Set-Content -Path ${f} -Value x`, t), opts).reason, check(edit(cwd, f), opts).reason, t);
+});
+
+test('a cd inside the command moves the base of a relative target: deny', () => {
+  const m = mainRepo();
+  const cwd = tmpDir('bajzi-wgf-');
+  for (const c of [`cd ${m} && sed -i s/a/b/ bajzi/x.js`, `cd ${m}; echo x > x.js`, `pushd ${m}/bajzi\nsed -i s/a/b/ x.js`, `Set-Location ${m}; Set-Content x.js x`]) {
+    sameAsEdit(check(sh(cwd, c, c.startsWith('Set') ? 'PowerShell' : 'Bash'), opts), cwd, X(m));
+  }
+});
+
+test('a foreign session only reads a repo, or writes elsewhere: allow', () => {
+  const m = mainRepo();
+  const cwd = tmpDir('bajzi-wgf-');
+  for (const c of [`cat ${X(m)}`, `grep -r foo ${m}`, 'echo x > /tmp/y', `git -C ${m} log`, `cp ${X(m)} /tmp/y`, `cp -r ${m} /tmp/bk`, `ln -s ${m}/x /tmp/l`,
+    `cd ${m} && cat x.js`, `echo x > ${path.join(m, 'runtime', 'requests', '2026-01-01-x.md')}`, `cat ${X(m)} > /tmp/y`, `cat ${X(m)} | tee /tmp/y`,
+    'cd', 'cd - && echo x > x.js', `rm /tmp/y /tmp/z`, `cp -r ${m} /tmp/bk`]) {
+    assert.strictEqual(check(sh(cwd, c), opts), null, c);
+  }
+  // a non-string command
+  assert.strictEqual(check({ tool_name: 'Bash', cwd, tool_input: { command: 7 } }, opts), null);
+  assert.strictEqual(check({ tool_name: 'Bash', cwd, tool_input: { command: '' } }, opts), null);
+});
+
+test('the maintainer session writes its own tree through Bash: allow', () => {
+  const m = mainRepo();
+  for (const cwd of [m, tmpDir('bajzi-wgf-')]) {
+    assert.strictEqual(check(sh(cwd, `sed -i s/a/b/ ${X(m)}`), { home: HOME, projectDir: m }), null);
+  }
+  assert.strictEqual(check(sh(m, 'sed -i s/a/b/ bajzi/x.js'), opts), null);   // no CLAUDE_PROJECT_DIR: the start dir is cwd
+});
+
+test('a heredoc body is data: a commit message naming a redirect into a repo file is allowed', () => {
+  const m = mainRepo();
+  const cwd = tmpDir('bajzi-wgf-');
+  assert.strictEqual(check(sh(cwd, `git commit -F - <<'EOF'\nsee > ${X(m)} and rm ${X(m)}\nEOF`), opts), null);
+});
+
+test('fail mode: a throwing parser denies only a foreign session command naming a bajzi tree', () => {
+  const m = mainRepo();
+  const cwd = tmpDir('bajzi-wgf-');
+  const boom = () => { throw new Error('parser exploded'); };
+  const d = check(sh(cwd, `sed -i s/a/b/ ${X(m)}`), { home: HOME, projectDir: '', parse: boom });
+  isDeny(d);
+  assert.strictEqual(d.reason, 'writer-guard could not check this command (internal error, logged to ~/.claude/bajzi/hook-errors.log); it touches a bajzi tree, so it is refused. Use Edit/Write, or send the request to the bajzi main checkout session.');
+  assert.strictEqual(check(sh(cwd, 'echo x > /tmp/y'), { home: HOME, projectDir: '', parse: boom }), null);
+  isDeny(check(sh(cwd, 'rm -rf BAJZI-PLUGINS'), { home: HOME, projectDir: cwd, parse: boom }));   // case-insensitive
+  const dcwd = check(sh(path.join(tmpDir('bajzi-wgf-'), 'BAJZI-PLUGINS', 'x'), 'echo x > /tmp/y'), { home: HOME, projectDir: '', parse: boom });
+  isDeny(dcwd);   // the cwd names it
+  assert.strictEqual(dcwd.reason, d.reason);
+  assert.strictEqual(check(sh(m, `sed -i s/a/b/ ${X(m)}`), { home: HOME, projectDir: m, parse: boom }), null);
+  assert.strictEqual(check(sh(tmpDir('bajzi-wgf-'), `sed -i s/a/b/ ${X(m)}`), { home: HOME, projectDir: m, parse: boom }), null);   // start dir, not cwd
+  assert.match(fs.readFileSync(path.join(HOME, '.claude', 'bajzi', 'hook-errors.log'), 'utf8'), /writer-guard parser exploded/);
+  // the file-edit tools keep fail-open null and log nothing for it
+  assert.strictEqual(check(edit(cwd, X(m)), { home: HOME, projectDir: '', parse: boom }).kind, 'deny');
+});
+
 // notice: the SessionStart inbox count.
 function runNotice(stdin, cwd) {
   const home = tmpDir('bajzi-wgnh-');
