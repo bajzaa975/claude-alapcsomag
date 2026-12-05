@@ -53,3 +53,12 @@ test('over-cap body -> banner still first, truncation note present', () => {
   assert.ok(r.ctx.startsWith('STALE HANDOFF'));
   assert.ok(r.ctx.includes('[handover truncated at 8000 bytes'));
 });
+test('prompt block is labelled model-written, body extracted, context says not by the owner', () => {
+  const r = run('# H\n\n## NEXT STEP\nx\n\n## SUGGESTED OPENING PROMPT\n```\nPASTE-ME\n```\n\n## NOTES\nkeep\n');
+  const label = fs.readFileSync(HOOK, 'utf8').match(/^PROMPT_LABEL='(.*)'$/m)[1].replace(/'"'"'/g, "'");
+  assert.ok(r.sys.includes(label));
+  assert.match(r.sys, /MODEL-WRITTEN/);
+  assert.match(r.sys, /─{3,}\nPASTE-ME\n─{3,}/);
+  assert.ok(r.ctx.includes('not by the owner'));
+  assert.ok(!r.ctx.includes('PASTE-ME'));
+});
