@@ -161,13 +161,22 @@ test('an owner with no status record here but a live registry record in the chec
   assert.strictEqual(check(inp(p, file(p)), env), null);
 });
 
-test('runtime/handoff/night-*.md is exempt: a successor with no pane rewrites a killed story owner\'s file, no sidecar claimed', () => {
+test('night exemption: night-latest.md always; night-<id>.md only with BAJZI_NIGHT_STORY=1; other night-* names are guarded', () => {
   const p = proj();
-  const env = ENV();
-  for (const name of ['night-s1.md', 'night-latest.md']) {
+  const run = (name, extra, expectDeny) => {
+    const env = ENV(extra);
     owner(p, { session_id: PEER, pane_id: '', ts: now() }, name);
     status(env, PEER, { state: 'working', entrypoint: 'sdk-cli' });
-    assert.strictEqual(check(inp(p, file(p, name)), env), null, name);
-    assert.strictEqual(JSON.parse(fs.readFileSync(sidecar(p, name), 'utf8')).session_id, PEER, 'sidecar untouched');
-  }
+    const r = check(inp(p, file(p, name)), env);
+    if (expectDeny) assert.strictEqual(r && r.kind, 'deny', name);
+    else {
+      assert.strictEqual(r, null, name);
+      assert.strictEqual(JSON.parse(fs.readFileSync(sidecar(p, name), 'utf8')).session_id, PEER, 'sidecar untouched');
+    }
+  };
+  run('night-base-2026-12-04-0100.md', {}, true);
+  run('night-mode.md', {}, true);
+  run('night-S1.md', {}, true);
+  run('night-S1.md', { BAJZI_NIGHT_STORY: '1' }, false);
+  run('night-latest.md', {}, false);
 });

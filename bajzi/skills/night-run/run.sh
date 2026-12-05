@@ -1253,7 +1253,7 @@ run_story(){ # id slug note
   # A known --session-id per story: once the session is drained its (possibly non-closed) status record is listed in
   # tick-sids, so the watcher does not count a killed story as a live session in BASE.
   story_uuid=$(uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null)
-  ( exec 9>&-; cd "$BASE" && exec env -u CLAUDECODE \
+  ( exec 9>&-; cd "$BASE" && exec env -u CLAUDECODE BAJZI_NIGHT_STORY=1 \
       STORY_DEADLINE_EPOCH="$epoch" STORY_FINALIZE_EPOCH="$finalize" CI_WAIT_MINUTES="$CI_WAIT_MINUTES" \
       GIT_USER_NAME="$GIT_USER_NAME" GIT_USER_EMAIL="$GIT_USER_EMAIL" \
       GIT_AUTHOR_NAME="$GIT_USER_NAME" GIT_AUTHOR_EMAIL="$GIT_USER_EMAIL" \
