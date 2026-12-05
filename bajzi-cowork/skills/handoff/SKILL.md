@@ -99,13 +99,12 @@ holding a ready, pasteable prompt for the next session. The plugin's `SessionSta
 
 The prompt must work as a standalone instruction, and must contain:
 - what we are continuing (one sentence), and that the details are in `runtime/handoff/<slug>.md`;
-- **the decisions the user has already made**, with the note NOT to ask about them again;
+- **the decisions already made, each attributed** ("the owner decided X on <date>, source: <card, message or commit>"; Amy's: "Amy decided ..."), with the note NOT to ask about them again; a decision you cannot source is written "unverified: X";
 - the concrete next steps, numbered;
 - the important pitfalls, if a wrong first step could cause damage;
 - if the work requires sub-agents, that too.
 
-Write it in the second person, the way the user would write it — not "the user asks that…",
-but directly: "We are continuing the…".
+Write it as a plain, pasteable instruction to the next session ("We are continuing the…", "Next: …"), never in the owner's voice: no "I decided", "until I say go" or other first-person owner words. The SessionStart hook prints it under a MODEL-WRITTEN label.
 
 If you received an argument / extra note from the user, build it into the prompt. The flag
 `--quiet` is not such a note: strip it first and do not build it into the prompt.

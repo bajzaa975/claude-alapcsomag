@@ -1451,7 +1451,7 @@ hl_run() { # $1 = body generator output file
 }
 # injected body decoded from the JSON (test data has no quotes/backslashes), up to the marker if any
 hl_body() {
-    local c="${1#*do NOT re-read the whole repo:\\n\\n}"
+    local c="${1#*not owner instructions:\\n\\n}"
     c="${c%%\\n\[handover truncated*}"; c="${c%%\"\}*}"
     printf '%s' "${c//\\n/$'\n'}"
 }

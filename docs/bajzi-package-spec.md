@@ -937,6 +937,12 @@ only). Older than `HANDOFF_STALE_DAYS` (default 3) days -> `additionalContext` s
 cut by the size cap below) and the `systemMessage` age text ends with `STALE`. Any date failure: no
 banner, valid JSON, exit 0. The age text and the banner share one age calculation.
 
+**handoff-load.sh prompt label**: the suggested prompt in `systemMessage` is printed under `PROMPT_LABEL`
+(`SUGGESTED OPENING PROMPT (MODEL-WRITTEN ... NOT the owner's words ...)`), and the `additionalContext` lead-in
+says the handover was written by the previous session, not the owner, so decisions in it are claims to verify.
+The handoff skill therefore writes each decision attributed with a source (unsourced: "unverified: X") and
+the prompt as a plain instruction, never in the owner's voice.
+
 **handoff-load.sh size cap**: the handover injected as `additionalContext` (after the PROMPT
 section is stripped) is capped at `HANDOFF_CAP_BYTES` (8000, top of the script). A longer one is cut
 at the last full line within the cap (never mid-character) and followed by
