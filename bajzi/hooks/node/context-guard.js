@@ -1,13 +1,16 @@
 'use strict';
 // Context guard. One script, behaviour by hook_event_name:
-//   PostToolUse, used >= 40%: additionalContext warning, at most once per 5 tool calls.
-//   PreToolUse,  used >= 50%: deny EVERY tool call (Agent/Task included) except the handoff itself:
+//   PostToolUse: additionalContext warning, at most once per 5 tool calls, when used tokens >=
+//     env ORCH_CTX_LIMIT_TOKENS (a positive integer), else when used_pct >= 40.
+//   PreToolUse,  used tokens >= env ORCH_CTX_HARD_TOKENS (a positive integer; unset / invalid / no
+//     tokens in the bridge = never block): deny EVERY tool call (Agent/Task included) except the handoff itself:
 //     - the Skill tool invoking bajzi:handoff;
 //     - Write/Edit/MultiEdit/Read on runtime/handoff/** or runtime/HANDOFF.md (relative or absolute);
 //     - Bash/PowerShell, ONE command with no shell metacharacters (no chaining, pipes, redirects
 //       except a trailing 2>/dev/null, substitution): git status|diff|log|rev-parse|check-ignore,
 //       git symbolic-ref [--quiet] [--short] HEAD, mkdir [-p] runtime/handoff,
-//       [git] mv runtime/HANDOFF.md|runtime/handoff/<f> runtime/handoff/<f>.
+//       [git] mv runtime/HANDOFF.md|runtime/handoff/<f> runtime/handoff/<f>;
+//     - Bash, ONE `brain digest|note|find` command (BRAIN_CMD below).
 //   The deny reason names the handoff file for this branch: runtime/handoff/<slug>.md.
 // used = the bridge the status line writes; missing / unparseable / older than 60 s = unknown
 // = allow. Fails open on any internal error.
@@ -16,12 +19,17 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const { readInput, deny, addContext, runHook } = require('./lib/hook-io');
 // Libs other than hook-io load inside runHook (F4): a partial install still fails open.
-let readBridge, warnPath;
-function loadLibs() { ({ readBridge, warnPath } = require('./lib/bridge')); }
+let readBridgeInfo, warnPath;
+function loadLibs() { ({ readBridgeInfo, warnPath } = require('./lib/bridge')); }
 
 const WARN_AT = 40;
-const BLOCK_AT = 50;
 const WARN_EVERY = 5;
+// `brain digest|note|find`, each argument a plain word, a '...' string or a "..." string without $ ` \.
+// Arguments are separated by blanks only (never a newline); quotes never touch a neighbour. Bash only:
+// PowerShell treats curly quotes as quote characters.
+const BRAIN_ARG = '(?:[A-Za-z0-9._:/@=+,-]+|\'[^\']*\'|"[^$`\\\\"]*")';
+const BRAIN_CMD = new RegExp(`^(?:[A-Za-z0-9._/-]*/)?brain[ \\t]+(?:digest|note|find)(?:[ \\t]+${BRAIN_ARG})*$`);
+const BRAIN_TAIL = /[ \t]+2>\/dev\/null$/;
 const HANDOFF_DIR = /(^|\/)runtime\/handoff\/[^/]/i;
 const HANDOFF_FILE = /(^|\/)runtime\/handoff\.md$/i;
 const HANDOFF_DIR_ONLY = /^(?:\.\/)?runtime\/handoff\/?$/i;
@@ -82,6 +90,7 @@ function mvRule(args) {
 // mkdir/mv) or 'not-allowlisted'.
 function commandCheck(command, tool) {
   let cmd = typeof command === 'string' ? command.trim() : '';
+  if (tool === 'Bash' && BRAIN_CMD.test(cmd.replace(BRAIN_TAIL, ''))) return { rule: 'ctx-allow-brain' };
   cmd = cmd.replace(DEVNULL_TAIL, '');
   if (!cmd || SHELL_META.test(cmd)) return { refused: 'shell-meta' };
   const t = tokens(cmd);
@@ -135,7 +144,7 @@ function skillRule(tool, ti) {
   return null;
 }
 
-// The rule id that exempts this call from the 50% block, or null.
+// The rule id that exempts this call from the token block, or null.
 function exemptCheck(input) {
   const tool = input && input.tool_name;
   const ti = input && input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
@@ -229,13 +238,23 @@ function shouldWarn(sessionId, dir) {
   return warn;
 }
 
-function decide(input, { nowMs = Date.now(), dir } = {}) {
+// A positive integer from an env value ('200000'), else null: unset or malformed = no limit.
+function limitFrom(v) {
+  return typeof v === 'string' && /^[0-9]+$/.test(v) && Number(v) > 0 ? Number(v) : null;
+}
+
+const fmtTokens = n => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+
+function decide(input, { nowMs = Date.now(), dir, env = process.env } = {}) {
   if (!input || typeof input !== 'object') return { kind: 'allow' };
-  const used = readBridge(input.session_id, nowMs, 60, dir);
-  if (used === null) return { kind: 'allow' };
+  const info = readBridgeInfo(input.session_id, nowMs, 60, dir);
+  if (info === null) return { kind: 'allow' };
+  const used = info.used_pct;
+  const tokens = info.used_tokens;
   const ev = input.hook_event_name;
   if (ev === 'PreToolUse') {
-    if (used < BLOCK_AT) return { kind: 'allow' };
+    const hard = limitFrom(env.ORCH_CTX_HARD_TOKENS);
+    if (hard === null || tokens === undefined || tokens < hard) return { kind: 'allow' };
     const { rule, refused } = exemptCheck(input);
     if (rule) return { kind: 'allow', rule };
     const file = handoffFile(input);
@@ -246,14 +265,18 @@ function decide(input, { nowMs = Date.now(), dir } = {}) {
       kind: 'deny',
       rule: 'ctx-block-50',
       ...(refused ? { refused } : {}),
-      reason: `Context is at ${used}% (block threshold ${BLOCK_AT}%). Start no new work: write the handoff now with /bajzi:handoff, directly to ${file}, then tell the user to run /clear. Still allowed: the bajzi:handoff skill; Write/Edit/Read on runtime/handoff/** and runtime/HANDOFF.md; single commands with no chaining, pipes or substitution: git status|diff|log|rev-parse|check-ignore, git symbolic-ref --short HEAD, mkdir -p runtime/handoff, git mv runtime/HANDOFF.md ${file}.${why}`,
+      reason: `Context is at ${fmtTokens(tokens)} tokens (hard limit ${fmtTokens(hard)}). Write the handoff now with /bajzi:handoff, or directly to ${file}, then stop starting new work. In an orchestrator pane the app clears the session; outside the app, compact the session. Still allowed: the bajzi:handoff skill; Write/Edit/Read on runtime/handoff/** and runtime/HANDOFF.md; single commands with no chaining, pipes or substitution: brain digest|note|find, git status|diff|log|rev-parse|check-ignore, git symbolic-ref --short HEAD, mkdir -p runtime/handoff, git mv runtime/HANDOFF.md ${file}.${why}`,
     };
   }
   if (ev === 'PostToolUse') {
-    if (used < WARN_AT || !shouldWarn(input.session_id, dir)) return { kind: 'allow' };
+    const limit = limitFrom(env.ORCH_CTX_LIMIT_TOKENS);
+    const over = limit !== null ? tokens !== undefined && tokens >= limit : used >= WARN_AT;
+    if (!over || !shouldWarn(input.session_id, dir)) return { kind: 'allow' };
+    const at = limit !== null ? `${fmtTokens(tokens)} tokens (warn at ${fmtTokens(limit)})`
+      : `${used}%${tokens === undefined ? '' : ` (${fmtTokens(tokens)} tokens)`}`;
     return {
       kind: 'context',
-      text: `[bajzi:ctx-warn-40] Context is at ${used}% (warn ${WARN_AT}%, hard block at ${BLOCK_AT}%). Finish the current slice, take on no new scope, and write the handoff (/bajzi:handoff) before ${BLOCK_AT}%.`,
+      text: `[bajzi:ctx-warn-40] Context is at ${at}. Finish the current slice, take on no new scope, and write the handoff (/bajzi:handoff) soon.`,
     };
   }
   return { kind: 'allow' };
@@ -276,5 +299,5 @@ function main() {
 if (require.main === module) main(); else loadLibs();
 
 module.exports = {
-  check, decide, exempt, exemptRule, isHandoffPath, slugify, handoffFile, WARN_AT, BLOCK_AT, WARN_EVERY,
+  check, decide, exempt, exemptRule, isHandoffPath, slugify, handoffFile, WARN_AT, WARN_EVERY,
 };

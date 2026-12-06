@@ -108,8 +108,9 @@ Check the install with `claude plugin list`.
   `noise-filter` hook also keeps loud install/build output out of the context (exit code preserved).
 - **Status line** — model, saver level, branch, task, context percentage, GLM share, open
   review-queue count, plan usage and a peak-window hint.
-- **Context guard** — warns at 40% context and blocks tool calls at 50% except writing or reading
-  the handoff and read-only git, so you can always save state and `/clear`.
+- **Context guard** — warns at 40% context (or at `ORCH_CTX_LIMIT_TOKENS` tokens) and, when
+  `ORCH_CTX_HARD_TOKENS` is set, blocks tool calls from that many tokens except writing or reading
+  the handoff, read-only git and `brain digest|note|find`, so you can always save state.
 
 ### Orchestration
 
@@ -242,7 +243,7 @@ Skills also start from a plain request ("do a handoff").
 
 - A GLM launch is refused: you are inside the Z.ai peak window (14:00-18:00 UTC+8). Wait, or set
   `CC_GLM_PEAK_OK=1` for one call.
-- The context guard blocks every tool call: context is above 50%. Run `/bajzi:handoff`, then `/clear`.
+- The context guard blocks every tool call: context is above `ORCH_CTX_HARD_TOKENS`. Run `/bajzi:handoff`, then compact or `/clear`.
 - `/bajzi:setup --check` reports `DRIFT leftover-deny`: remove `Read(.env.*)` / `Edit(.env.*)` from
   `permissions.deny` in `~/.claude/settings.json` by hand; setup writes explicit env-file names instead.
 - Cowork shows "Sync failed": you installed `bajzi`; install `bajzi-cowork` instead.

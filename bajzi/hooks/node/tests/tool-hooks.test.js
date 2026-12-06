@@ -17,10 +17,11 @@ const post = (tool_name, tool_input, tool_response) =>
   ({ session_id: 's1', hook_event_name: 'PostToolUse', tool_name, tool_input, tool_response });
 
 // Runs `script` on `input` with the context bridge at `pct` (undefined = no bridge = unknown = allow).
+// The bridge also holds pct * 4000 tokens and the hard limit is 200000 tokens: 50% = the limit.
 function run(script, input, pct) {
   const tmp = tmpDir('bajzi-th-');
-  if (pct !== undefined) writeBridge('s1', pct, Date.now(), tmp);
-  return runScript(script, JSON.stringify(input), { TMPDIR: tmp });
+  if (pct !== undefined) writeBridge('s1', pct, Date.now(), tmp, pct * 4000);
+  return runScript(script, JSON.stringify(input), { TMPDIR: tmp, ORCH_CTX_HARD_TOKENS: '200000', ORCH_CTX_LIMIT_TOKENS: undefined });
 }
 
 const out = r => JSON.parse(r.stdout).hookSpecificOutput;
@@ -55,11 +56,11 @@ test('(a) pre-tool: Read of .env is denied by the secret check, byte-identical t
   assert.strictEqual(r.stdout, run(path.join(NODE_DIR, 'secret-guard.js'), input).stdout);
 });
 
-test('(b) pre-tool: a context block at the 50% threshold denies, byte-identical to context-guard.js', () => {
+test('(b) pre-tool: a context block at the hard token limit denies, byte-identical to context-guard.js', () => {
   const input = pre('Agent', { prompt: 'x' });
   const r = run(PRE, input, 50);
   assert.strictEqual(out(r).permissionDecision, 'deny');
-  assert.match(out(r).permissionDecisionReason, /^\[bajzi:ctx-block-50\] Context is at 50% \(block threshold 50%\)/);
+  assert.match(out(r).permissionDecisionReason, /^\[bajzi:ctx-block-50\] Context is at 200k tokens \(hard limit 200k\)/);
   assert.strictEqual(r.stdout, run(path.join(NODE_DIR, 'context-guard.js'), input, 50).stdout);
   assert.strictEqual(run(PRE, input, 49).stdout, '');
   assert.strictEqual(run(PRE, pre('Skill', { skill: 'bajzi:handoff' }), 55).stdout, '');   // the handoff exemption holds
@@ -80,7 +81,7 @@ test('pre-tool: autopilot marker -> blocking ask_owner and AskUserQuestion denie
 test('pre-tool: both checks deny = one envelope, both reasons, context block first', () => {
   const o = out(run(PRE, pre('Read', { file_path: '.env' }), 55));
   assert.strictEqual(o.permissionDecision, 'deny');
-  assert.match(o.permissionDecisionReason, /^\[bajzi:ctx-block-50\] Context is at 55%[^\n]*\n\[bajzi:env-file\] Read would read a protected/);
+  assert.match(o.permissionDecisionReason, /^\[bajzi:ctx-block-50\] Context is at 220k tokens[^\n]*\n\[bajzi:env-file\] Read would read a protected/);
 });
 
 test('(c) post-tool: a Read result carrying an injection pattern yields the warning, byte-identical to injection-scan.js', () => {

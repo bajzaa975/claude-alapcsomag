@@ -2,7 +2,7 @@
 // Claude Code statusLine command. Installed by /bajzi:setup to ~/.claude/bajzi/statusline.js
 // (+ lib/). Line: model (effort) · Lx · branch* · task · ◎ goal N evals Xm · ▓▓░░ NN% · 5h NN% · 7d NN% · GLM NN% · Qn · peak ...
 // Missing data = that field is omitted; never an error text. Side effects: writes the ctx
-// bridge <tmpdir>/bajzi-ctx-<session_id>.json that hooks/node/context-guard.js reads, and AFTER the
+// bridge <tmpdir>/bajzi-ctx-<session_id>.json ({used_pct, used_tokens, ts}) that hooks/node/context-guard.js reads, and AFTER the
 // line is out, <status dir>/<session_id>.line.json for an external orchestrator (spec §6.5, writeLine).
 const fs = require('node:fs');
 const os = require('node:os');
@@ -26,6 +26,15 @@ function usedPct(input) {
   const rem = cw ? cw.remaining_percentage : undefined;
   if (typeof rem !== 'number' || !Number.isFinite(rem)) return null;
   return Math.min(100, Math.max(0, Math.round(100 - rem)));
+}
+
+// Tokens in the context: current_usage input + cache creation + cache read; null without current_usage.
+function usedTokens(input) {
+  const cw = input && typeof input.context_window === 'object' && input.context_window ? input.context_window : null;
+  const u = cw && cw.current_usage && typeof cw.current_usage === 'object' ? cw.current_usage : null;
+  if (!u) return null;
+  return Math.max(0, Math.round(['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens']
+    .reduce((a, k) => a + (typeof u[k] === 'number' && Number.isFinite(u[k]) ? u[k] : 0), 0)));
 }
 
 function bar(used, color) {
@@ -135,7 +144,7 @@ function main() {
     loadLibs();
     const input = readInput() || {};
     const used = usedPct(input);
-    if (used !== null) writeBridge(input.session_id, used, Date.now());
+    if (used !== null) writeBridge(input.session_id, used, Date.now(), undefined, usedTokens(input) ?? undefined);
     const facts = {};
     writeAll(render(input, { facts }) + '\n');
     // After the line is out: a missing lib or a failed write never costs the status line.
@@ -145,4 +154,4 @@ function main() {
 
 if (require.main === module) main(); else loadLibs();
 
-module.exports = { render, usedPct, writeLine };
+module.exports = { render, usedPct, writeLine, usedTokens };

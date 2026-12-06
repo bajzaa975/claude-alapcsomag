@@ -256,6 +256,17 @@ test('the status line writes the bridge for a safe session id only', () => {
   assert.ok(!fs.existsSync(path.join(path.dirname(bad.tmp), 'bajzi-ctx-..', 'evil.json')));
 });
 
+test('the bridge carries used_tokens = input + cache creation + cache read; no current_usage = no used_tokens', () => {
+  const cwd = tmpDir('bajzi-nr-');
+  const cw = { remaining_percentage: 41, context_window_size: 400000, current_usage: { input_tokens: 4000, cache_creation_input_tokens: 30000, cache_read_input_tokens: 200000, output_tokens: 9 } };
+  const r = runScript(SCRIPT, JSON.stringify({ session_id: 'sess-t', context_window: cw, workspace: { current_dir: cwd } }), {}, { cwd });
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(r.tmp, 'bajzi-ctx-sess-t.json'), 'utf8')).used_tokens, 234000);
+  const n = runScript(SCRIPT, JSON.stringify({ session_id: 'sess-n', context_window: { remaining_percentage: 41 }, workspace: { current_dir: cwd } }), {}, { cwd });
+  const j = JSON.parse(fs.readFileSync(path.join(n.tmp, 'bajzi-ctx-sess-n.json'), 'utf8'));
+  assert.strictEqual(j.used_pct, 59);
+  assert.ok(!('used_tokens' in j));
+});
+
 // --- the line file <status dir>/<session_id>.line.json (the status record contract, spec §6.5) ---
 const LINE = 'Opus 5.5 \u00b7 L0 \u00b7 feat/x* \u00b7 status line port \u00b7 \u2593\u2593\u2593\u2593\u2591\u2591\u2591\u2591\u2591\u2591 42% \u00b7 5h 42% \u00b7 7d 34% \u00b7 Q1';
 const lineRe = line => new RegExp('^' + line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '( \u00b7 peak [^\u00b7\n]+)?\n$');
