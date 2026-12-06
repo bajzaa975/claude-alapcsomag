@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.60.8
+- Fixed: the context guard no longer blocks 1M-context sessions by mistake. It counts real tokens instead of Claude Code's remaining percentage, which uses a ~400k basis. It blocks only when `ORCH_CTX_HARD_TOKENS` is set and reached, and warns at `ORCH_CTX_LIMIT_TOKENS` (default 200k tokens). `brain digest|note|find` stay allowed while blocked, and the warning text no longer tells the session to run /clear.
+
 ## 1.60.7
 - Fixed: session overwrite protection. A handoff file of a live session can no longer be overwritten by another session (handoff guard with ownership sidecar, per-checkout session registry, git target guard, night-run settings and live-session watcher fixes); only night-latest.md and night-run story sessions are exempt from the guard.
 - Changed: the handoff's suggested opening prompt is labelled as written by the model, not the owner, and the handoff skill attributes every decision to its source.
