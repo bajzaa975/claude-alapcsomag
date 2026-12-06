@@ -64,7 +64,7 @@ the findings; Tier 3 = the gate only, e.g. docs).
 | Which Node check runs on which tool (the two combined tool-hook entries) | `bajzi/hooks/node/pre-tool.js` `CHECKS` (context-guard on every tool, secret-guard on `Read\|Grep\|Glob\|Bash\|PowerShell`, kill-guard on `Bash\|PowerShell`, find-root-guard on `Bash\|PowerShell`, autopilot-guard on the owner-question tools (`bajzi/hooks/node/autopilot-guard.js`), writer-guard on `Edit\|Write\|MultiEdit\|NotebookEdit`, saver-guard on `Edit\|Write\|MultiEdit\|NotebookEdit\|Agent\|Task\|Bash\|PowerShell`, critic-gate on `Skill` (`bajzi/hooks/node/critic-gate.js`: in an M/L repo `superpowers:subagent-driven-development` and `superpowers:executing-plans` need a `docs/superpowers/plans/<stem>.md` or `runtime/plans/<stem>.md` path in the args and a ready critic file, else deny; Tier 1, `node --test bajzi/hooks/node/tests/critic-gate.test.js`), file-lock last, on `Edit\|Write\|MultiEdit\|NotebookEdit`, §6.21); `bajzi/hooks/node/post-tool.js` `CHECKS` (context-guard on every tool, injection-scan on `Read\|WebFetch\|WebSearch\|mcp__*`, session-signal on every tool, never any output, §6.5); each check's `check(input)` export; the shared `runChecks` in `bajzi/hooks/node/lib/hook-io.js` (neither entry loads the other) | `node --test bajzi/hooks/node/tests/tool-hooks.test.js` | 1 | One node process per hook event (§5.3). A `CHECKS` row's matcher is the old `hooks.json` matcher, moved into code; `CHECKS` order is the order denies/warnings are joined (context first). Every check fails open on its own: `runChecks` catches and logs each one, so one check's throw never hides another's deny (Invariant 1). |
 | Autopilot marker and guard (`autopilot-guard` pre-tool check; marker written by `autopilot-state.js on\|off\|status`) | `bajzi/hooks/node/autopilot-guard.js`, `bajzi/hooks/node/lib/autopilot.js`, `bajzi/hooks/node/pre-tool.js` `CHECKS`, `bajzi/skills/autopilot/autopilot-state.js`, `bajzi/skills/autopilot/SKILL.md` | `node --test bajzi/hooks/node/tests/autopilot-guard.test.js bajzi/skills/autopilot/tests/autopilot-state.test.js bajzi/skills/autopilot/tests/autopilot.test.js` | 2 | Under autopilot the guard refuses `blocking=true` owner questions and AskUserQuestion (take the default, log it). Marker contract in §6.5. |
 | Which hooks fail closed (`"onFailure": "block"`) | `bajzi/hooks/hooks.json`: only the PreToolUse `.*` -> `pre-tool.js` entry (timeout 10); `dispatch-guard.sh` stays fail-open (timeout 5) | `node --test bajzi/hooks/node/tests/hooks-onfailure.test.js` (also pins the `pre-tool.js` exit codes); mode.sh 13m pins the dispatch-guard wiring | 1 | §5.3 "Fail-closed wiring". Every normal path of `pre-tool.js` must exit 0 (or 2), else every tool call blocks. Never add the key to a non-guard entry. |
-| Context warn/block thresholds (token limits; 40% warn default) | `bajzi/hooks/node/context-guard.js` `WARN_AT`/`WARN_EVERY`, `limitFrom` (env `ORCH_CTX_LIMIT_TOKENS`, `ORCH_CTX_HARD_TOKENS`), `bajzi/hooks/node/lib/bridge.js` (`used_tokens`), `bajzi/hooks/node/statusline.js` `usedTokens` (runs from `pre-tool.js`/`post-tool.js`) | `node --test bajzi/hooks/node/tests/context-guard.test.js bajzi/hooks/node/tests/bridge.test.js bajzi/hooks/node/tests/statusline.test.js` | 1 | Also stated in §6.6: keep the doc in sync. |
+| Context warn/block thresholds (token limits; 200k warn default) | `bajzi/hooks/node/context-guard.js` `DEFAULT_WARN_TOKENS`/`WARN_EVERY`, `limitFrom` (env `ORCH_CTX_LIMIT_TOKENS`, `ORCH_CTX_HARD_TOKENS`), `bajzi/hooks/node/lib/bridge.js` (`used_tokens`), `bajzi/hooks/node/statusline.js` `usedTokens` (runs from `pre-tool.js`/`post-tool.js`) | `node --test bajzi/hooks/node/tests/context-guard.test.js bajzi/hooks/node/tests/bridge.test.js bajzi/hooks/node/tests/statusline.test.js` | 1 | Also stated in §6.6: keep the doc in sync. |
 | What is allowed above the hard token limit | `context-guard.js` `isHandoffPath`, `commandCheck`, `BRAIN_CMD`, `commandRule`, `mvRule`, `skillRule`, `exemptCheck` | same, tests `RF4:*`, `I1a/I1b/I1c:*`, `I-1: shell escapes...`, `brain digest\|note\|find stay allowed...` | 1 | The `PLAIN_WORD` whitelist covers only `mkdir`/`mv`/`git mv` argument tokens; `BRAIN_CMD` is Bash only. `isHandoffPath` itself is not anchored to the repo root — an accepted limit (§9.2). |
 | Status-line fields/order | `bajzi/hooks/node/statusline.js` `render()`, `bajzi/hooks/node/lib/status-parts.js` | `node --test bajzi/hooks/node/tests/statusline.test.js bajzi/hooks/node/tests/status-parts.test.js` | 2 | Missing data = the field is **omitted**, never an error string (`RF5`). The model field carries `effort.level` as ` (<level>)` when present. `◎ goal N evals Xm` (`goalStatus()`, stdin `transcript_path`, cache `<tmpdir>/bajzi-goal-<session_id>.json`) sits after the task field while a Claude Code `/goal` is active; the rule is CC's own: the last goal record decides, active iff `met === false && failed !== true` (§6.5 field 4a). `5h N%` / `7d N%` (`rate_limits.five_hour` / `.seven_day` `.used_percentage`, rounded) follow the context bar, plain text, omitted when absent or non-numeric. GLM share only rendered at level ≥ 1; at level ≥ 2 a share below 60 gets a `!` suffix (`GLM 42%!`, the minimum-share alarm; the cache format is unchanged). |
 | Session status records for an external workbench (`<id>.event.json`, `<id>.line.json`, `<id>.artifacts.jsonl`, redacted hook samples; the contract is in §6.5) | `bajzi/hooks/node/session-signal.js` `handle` (the state table, idle rule, resume rule, Artifact append), `sample` (`hook-samples.on`), `check` (the `post-tool.js` `CHECKS` row, every tool), `release` (Stop/StopFailure/SessionEnd call `file-lock.js` `releaseAll`, §6.21; never changes the hook's behaviour); `bajzi/hooks/node/lib/session-status.js` `statusDir`/`writeJson`/`appendLine`/`prune`; `bajzi/hooks/node/lib/checkout-registry.js` (the per-checkout registry: `writeRecord`, `pruneDir`, `normPath`, `within`); `bajzi/hooks/node/statusline.js` `writeLine` (+ `render()`'s `opts.facts`); wired in `bajzi/hooks/hooks.json` (SessionStart, UserPromptSubmit, Notification, Stop, StopFailure, SessionEnd) | `node --test bajzi/hooks/node/tests/session-signal.test.js bajzi/hooks/node/tests/session-status.test.js bajzi/lib/tests/live-sessions.test.js bajzi/hooks/node/tests/statusline.test.js bajzi/hooks/node/tests/tool-hooks.test.js`; `bash bajzi/skills/mode/tests/mode.sh` (13m2) | 1 | Runs in every session: write-only, never stdout/stderr, exit 0 on anything, every entry `timeout: 5`. The contract is shared with external readers: renaming a field or adding a state changes both sides, and `"v"` moves on an incompatible change. Ids outside `SAFE_ID` write nothing; `prune` deletes only the three record kinds (+ stale tmp files), never a foreign file, so a wrong `BAJZI_STATUS_DIR` deletes nothing else. The status line writes its file only after stdout is out (a missing lib or failed write never blanks the line). Not the `bajzi-ctx-<id>.json` bridge: that one is untouched. |
@@ -357,7 +357,7 @@ SessionEnd                 -> session-signal.js  (state closed, the end reason)
 statusLine command (re-rendered by the UI on its own cadence)
   statusline.js: reads context_window%, git branch/dirty (5s cache), handoff task, GLM share
   (5min cache), review-queue count, peak window
-  -> writes the BRIDGE file <tmpdir>/bajzi-ctx-<session_id>.json  {used_pct, ts}
+  -> writes the BRIDGE file <tmpdir>/bajzi-ctx-<session_id>.json  {used_pct, used_tokens, ts}
   -> after the line is out, writes <status dir>/<id>.line.json (changed or 30 s; §6.5)
 
 PreToolUse
@@ -379,7 +379,7 @@ PreToolUse
 PostToolUse
   matcher Agent|Task                    -> routing-counter.sh (logs saver-routing violations)
   matcher .*                            -> post-tool.js       (ONE node process; in-process checks:)
-      every tool                        -> context-guard.js   check (>=40% warn, debounced 1-in-5)
+      every tool                        -> context-guard.js   check (>=200k tokens warn, debounced 1-in-5)
       Read|WebFetch|WebSearch|mcp__*    -> injection-scan.js  check (warn only)
       every tool                        -> session-signal.js  check (never output: Artifact ->
                                            <id>.artifacts.jsonl; resume rule needs_you -> working)
@@ -1286,11 +1286,12 @@ environment (`decide()` option `env`, default `process.env`): `ORCH_CTX_LIMIT_TO
 `ORCH_CTX_HARD_TOKENS` (block), each a positive integer; anything else counts as unset.
 
 **PostToolUse**: `additionalContext` warning when used tokens ≥ `ORCH_CTX_LIMIT_TOKENS`; with that
-variable unset or invalid, when `used_pct` ≥ 40. A set limit with no `used_tokens` in the bridge
-never warns. **Debounced to once per 5 tool calls** via `<tmpdir>/bajzi-ctx-<id>-warned.json`
+variable unset or invalid, when used tokens ≥ `DEFAULT_WARN_TOKENS` (200000). A bridge with no
+`used_tokens` never warns (the percentage is not used: Claude Code's remaining percentage has a
+~400k basis even on 1M sessions). **Debounced to once per 5 tool calls** via `<tmpdir>/bajzi-ctx-<id>-warned.json`
 (`shouldWarn()`, §7.2). The text starts `[bajzi:ctx-warn-40]`, states the context size
 ("Context is at 234k tokens (warn at 200k)") and says: finish the current slice, take on no new
-scope, write the handoff.
+scope, write the handoff or compact.
 
 **PreToolUse, used tokens ≥ `ORCH_CTX_HARD_TOKENS`**: deny **every** tool call, Agent/Task included
 (an unset or invalid variable, or a bridge without `used_tokens`, never blocks; the percentage
@@ -1344,7 +1345,7 @@ blocked by this guard at all. There is deliberately no transcript-based fallback
 context-window size per model is not in the hook input, and a wrong guess could kill a night
 story.
 
-**Config knobs**: `WARN_AT=40` (the percentage warning used when no token limit is set), `WARN_EVERY=5`
+**Config knobs**: `DEFAULT_WARN_TOKENS=200000` (the warning threshold when `ORCH_CTX_LIMIT_TOKENS` is unset or invalid), `WARN_EVERY=5`
 (`context-guard.js`); env `ORCH_CTX_LIMIT_TOKENS` (warn) and `ORCH_CTX_HARD_TOKENS` (block), unset by default.
 
 **Tests**: `node --test bajzi/hooks/node/tests/context-guard.test.js` — RF1 (unsafe session ids),

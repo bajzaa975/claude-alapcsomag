@@ -209,6 +209,15 @@ test('handoff path traversal and look-alikes are denied at 55%', () => {
   }
 });
 
+test('brain commands are listed as allowed only on a blocked Bash call', () => {
+  assert.match(at(55, pre('Bash', { command: 'npm test' })).reason, /brain digest\|note\|find/);
+  for (const tool of ['PowerShell', 'Write']) {
+    const d = at(55, pre(tool, { command: 'npm test', file_path: 'src/a.py' }));
+    denied(d, tool);
+    assert.doesNotMatch(d.reason, /brain digest/, tool);
+  }
+});
+
 test('every other tool is denied at 55% (Agent and Task included)', () => {
   for (const t of ['Write', 'Edit', 'Read', 'Grep', 'Glob', 'Agent', 'Task', 'WebFetch', 'mcp__token-savior__find_symbol']) {
     const d = at(55, pre(t, { file_path: 'src/app.py', pattern: 'x', prompt: 'x' }));
@@ -217,7 +226,7 @@ test('every other tool is denied at 55% (Agent and Task included)', () => {
     assert.match(d.reason, /200k/);
     assert.match(d.reason, /\/bajzi:handoff/);
     assert.match(d.reason, /runtime\/handoff\/default\.md|runtime\/handoff\/[a-z0-9._-]+\.md/);
-    assert.match(d.reason, /brain digest\|note\|find/);
+    assert.doesNotMatch(d.reason, /brain digest/);
     assert.match(d.reason, /compact/);
     assert.doesNotMatch(d.reason, /\/clear/);
     assert.doesNotMatch(d.reason, /\b(?:the user|the owner|ask|tell)\b/i);
@@ -291,27 +300,40 @@ test('PostToolUse with ORCH_CTX_LIMIT_TOKENS warns by tokens (not percent), stat
   assert.deepStrictEqual(run(59, 199999, LIM)[0], { kind: 'allow' });           // 59% but under the token limit
   assert.strictEqual(run(10, 200000, LIM)[0].kind, 'context');                  // exactly the limit
   assert.deepStrictEqual(run(59, undefined, LIM)[0], { kind: 'allow' });        // limit set, tokens unknown
-  assert.deepStrictEqual(run(59, 234000, { ORCH_CTX_LIMIT_TOKENS: 'x' })[0].kind, 'context');   // invalid = percent rule (40)
-  assert.deepStrictEqual(run(39, 234000, { ORCH_CTX_LIMIT_TOKENS: '0' })[0], { kind: 'allow' });
+  assert.deepStrictEqual(run(59, 234000, { ORCH_CTX_LIMIT_TOKENS: 'x' })[0].kind, 'context');   // invalid = the 200k default
+  assert.deepStrictEqual(run(39, 150000, { ORCH_CTX_LIMIT_TOKENS: '0' })[0], { kind: 'allow' });
   assert.deepStrictEqual(run(59, 234000, LIM, 7).map(d => d.kind), ['context', 'allow', 'allow', 'allow', 'allow', 'context', 'allow']);
   assert.doesNotMatch(w.text, /\/clear|50%/);
 });
 
-test('PostToolUse at 45% warns on call 1 and call 6 (once per 5 calls)', () => {
+test('PostToolUse at 234k tokens warns on call 1 and call 6 (once per 5 calls)', () => {
   const dir = tmpDir('bajzi-cg-');
   const now = Date.now();
-  writeBridge('s1', 45, now, dir);
+  writeBridge('s1', 45, now, dir, 234000);
   const kinds = [];
   for (let i = 0; i < 7; i++) kinds.push(decide(post('Read'), { nowMs: now, dir, env: {} }).kind);
   assert.deepStrictEqual(kinds, ['context', 'allow', 'allow', 'allow', 'allow', 'context', 'allow']);
   const first = (() => { fs.rmSync(path.join(dir, 'bajzi-ctx-s1-warned.json')); return decide(post('Read'), { nowMs: now, dir, env: {} }); })();
-  assert.match(first.text, /^\[bajzi:ctx-warn-40\] Context is at 45%/);
+  assert.match(first.text, /^\[bajzi:ctx-warn-40\] Context is at 234k tokens \(warn at 200k\)/);
   assert.match(first.text, /no new scope/);
 });
 
-test('PostToolUse below 40% never warns and writes no state', () => {
+test('no env: the warning keys on used_tokens (200k default), never on the percentage; no tokens = no warning', () => {
+  const now = Date.now();
+  const go = (pct, tokens, input) => { const dir = tmpDir('bajzi-cg-'); writeBridge('s1', pct, now, dir, tokens); return decide(input, { nowMs: now, dir, env: {} }); };
+  assert.deepStrictEqual(go(59, 234355, pre('Bash', { command: 'npm test' })), { kind: 'allow' });
+  const w = go(59, 234355, post('Read'));
+  assert.strictEqual(w.kind, 'context');
+  assert.match(w.text, /^\[bajzi:ctx-warn-40\] Context is at 234k tokens \(warn at 200k\)/);
+  assert.doesNotMatch(w.text, /\/clear|\b(?:the user|the owner|ask)\b/i);
+  assert.strictEqual(go(45, 200000, post('Read')).kind, 'context');
+  assert.deepStrictEqual(go(45, 150000, post('Read')), { kind: 'allow' });
+  assert.deepStrictEqual(go(90, undefined, post('Read')), { kind: 'allow' });
+});
+
+test('PostToolUse below the token limit never warns and writes no state', () => {
   const dir = tmpDir('bajzi-cg-');
-  writeBridge('s1', 39, Date.now(), dir);
+  writeBridge('s1', 39, Date.now(), dir, 150000);
   assert.deepStrictEqual(decide(post('Read'), { nowMs: Date.now(), dir, env: {} }), { kind: 'allow' });
   assert.ok(!fs.existsSync(path.join(dir, 'bajzi-ctx-s1-warned.json')));
 });

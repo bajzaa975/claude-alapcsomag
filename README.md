@@ -108,7 +108,7 @@ Check the install with `claude plugin list`.
   `noise-filter` hook also keeps loud install/build output out of the context (exit code preserved).
 - **Status line** — model, saver level, branch, task, context percentage, GLM share, open
   review-queue count, plan usage and a peak-window hint.
-- **Context guard** — warns at 40% context (or at `ORCH_CTX_LIMIT_TOKENS` tokens) and, when
+- **Context guard** — warns at 200k tokens (or at `ORCH_CTX_LIMIT_TOKENS` tokens) and, when
   `ORCH_CTX_HARD_TOKENS` is set, blocks tool calls from that many tokens except writing or reading
   the handoff, read-only git and `brain digest|note|find`, so you can always save state.
 

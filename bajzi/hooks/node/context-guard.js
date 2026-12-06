@@ -1,7 +1,7 @@
 'use strict';
 // Context guard. One script, behaviour by hook_event_name:
 //   PostToolUse: additionalContext warning, at most once per 5 tool calls, when used tokens >=
-//     env ORCH_CTX_LIMIT_TOKENS (a positive integer), else when used_pct >= 40.
+//     env ORCH_CTX_LIMIT_TOKENS (a positive integer), else >= DEFAULT_WARN_TOKENS (200k); no tokens = no warning.
 //   PreToolUse,  used tokens >= env ORCH_CTX_HARD_TOKENS (a positive integer; unset / invalid / no
 //     tokens in the bridge = never block): deny EVERY tool call (Agent/Task included) except the handoff itself:
 //     - the Skill tool invoking bajzi:handoff;
@@ -22,7 +22,7 @@ const { readInput, deny, addContext, runHook } = require('./lib/hook-io');
 let readBridgeInfo, warnPath;
 function loadLibs() { ({ readBridgeInfo, warnPath } = require('./lib/bridge')); }
 
-const WARN_AT = 40;
+const DEFAULT_WARN_TOKENS = 200000;
 const WARN_EVERY = 5;
 // `brain digest|note|find`, each argument a plain word, a '...' string or a "..." string without $ ` \.
 // Arguments are separated by blanks only (never a newline); quotes never touch a neighbour. Bash only:
@@ -249,7 +249,6 @@ function decide(input, { nowMs = Date.now(), dir, env = process.env } = {}) {
   if (!input || typeof input !== 'object') return { kind: 'allow' };
   const info = readBridgeInfo(input.session_id, nowMs, 60, dir);
   if (info === null) return { kind: 'allow' };
-  const used = info.used_pct;
   const tokens = info.used_tokens;
   const ev = input.hook_event_name;
   if (ev === 'PreToolUse') {
@@ -265,18 +264,16 @@ function decide(input, { nowMs = Date.now(), dir, env = process.env } = {}) {
       kind: 'deny',
       rule: 'ctx-block-50',
       ...(refused ? { refused } : {}),
-      reason: `Context is at ${fmtTokens(tokens)} tokens (hard limit ${fmtTokens(hard)}). Write the handoff now with /bajzi:handoff, or directly to ${file}, then stop starting new work. In an orchestrator pane the app clears the session; outside the app, compact the session. Still allowed: the bajzi:handoff skill; Write/Edit/Read on runtime/handoff/** and runtime/HANDOFF.md; single commands with no chaining, pipes or substitution: brain digest|note|find, git status|diff|log|rev-parse|check-ignore, git symbolic-ref --short HEAD, mkdir -p runtime/handoff, git mv runtime/HANDOFF.md ${file}.${why}`,
+      reason: `Context is at ${fmtTokens(tokens)} tokens (hard limit ${fmtTokens(hard)}). Write the handoff now with /bajzi:handoff, or directly to ${file}, then stop starting new work. In an orchestrator pane the app clears the session; outside the app, compact the session. Still allowed: the bajzi:handoff skill; Write/Edit/Read on runtime/handoff/** and runtime/HANDOFF.md; single commands with no chaining, pipes or substitution: ${input.tool_name === 'Bash' ? 'brain digest|note|find, ' : ''}git status|diff|log|rev-parse|check-ignore, git symbolic-ref --short HEAD, mkdir -p runtime/handoff, git mv runtime/HANDOFF.md ${file}.${why}`,
     };
   }
   if (ev === 'PostToolUse') {
-    const limit = limitFrom(env.ORCH_CTX_LIMIT_TOKENS);
-    const over = limit !== null ? tokens !== undefined && tokens >= limit : used >= WARN_AT;
-    if (!over || !shouldWarn(input.session_id, dir)) return { kind: 'allow' };
-    const at = limit !== null ? `${fmtTokens(tokens)} tokens (warn at ${fmtTokens(limit)})`
-      : `${used}%${tokens === undefined ? '' : ` (${fmtTokens(tokens)} tokens)`}`;
+    const limit = limitFrom(env.ORCH_CTX_LIMIT_TOKENS) ?? DEFAULT_WARN_TOKENS;
+    if (tokens === undefined || tokens < limit || !shouldWarn(input.session_id, dir)) return { kind: 'allow' };
+    const at = `${fmtTokens(tokens)} tokens (warn at ${fmtTokens(limit)})`;
     return {
       kind: 'context',
-      text: `[bajzi:ctx-warn-40] Context is at ${at}. Finish the current slice, take on no new scope, and write the handoff (/bajzi:handoff) soon.`,
+      text: `[bajzi:ctx-warn-40] Context is at ${at}. Finish the current slice, take on no new scope, and write the handoff (/bajzi:handoff) or compact soon.`,
     };
   }
   return { kind: 'allow' };
@@ -299,5 +296,5 @@ function main() {
 if (require.main === module) main(); else loadLibs();
 
 module.exports = {
-  check, decide, exempt, exemptRule, isHandoffPath, slugify, handoffFile, WARN_AT, WARN_EVERY,
+  check, decide, exempt, exemptRule, isHandoffPath, slugify, handoffFile, DEFAULT_WARN_TOKENS, WARN_EVERY,
 };
