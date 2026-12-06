@@ -17,10 +17,11 @@ const post = (tool_name, tool_input, tool_response) =>
   ({ session_id: 's1', hook_event_name: 'PostToolUse', tool_name, tool_input, tool_response });
 
 // Runs `script` on `input` with the context bridge at `pct` (undefined = no bridge = unknown = allow).
-function run(script, input, pct) {
+// The bridge also holds pct * 4000 tokens and the hard limit is 200000 tokens: 50% = the limit.
+function run(script, input, pct, tokens = pct * 4000) {
   const tmp = tmpDir('bajzi-th-');
-  if (pct !== undefined) writeBridge('s1', pct, Date.now(), tmp);
-  return runScript(script, JSON.stringify(input), { TMPDIR: tmp });
+  if (pct !== undefined) writeBridge('s1', pct, Date.now(), tmp, tokens);
+  return runScript(script, JSON.stringify(input), { TMPDIR: tmp, ORCH_CTX_HARD_TOKENS: '200000', ORCH_CTX_LIMIT_TOKENS: undefined });
 }
 
 const out = r => JSON.parse(r.stdout).hookSpecificOutput;
@@ -55,11 +56,11 @@ test('(a) pre-tool: Read of .env is denied by the secret check, byte-identical t
   assert.strictEqual(r.stdout, run(path.join(NODE_DIR, 'secret-guard.js'), input).stdout);
 });
 
-test('(b) pre-tool: a context block at the 50% threshold denies, byte-identical to context-guard.js', () => {
+test('(b) pre-tool: a context block at the hard token limit denies, byte-identical to context-guard.js', () => {
   const input = pre('Agent', { prompt: 'x' });
   const r = run(PRE, input, 50);
   assert.strictEqual(out(r).permissionDecision, 'deny');
-  assert.match(out(r).permissionDecisionReason, /^\[bajzi:ctx-block-50\] Context is at 50% \(block threshold 50%\)/);
+  assert.match(out(r).permissionDecisionReason, /^\[bajzi:ctx-block-50\] Context is at 200k tokens \(hard limit 200k\)/);
   assert.strictEqual(r.stdout, run(path.join(NODE_DIR, 'context-guard.js'), input, 50).stdout);
   assert.strictEqual(run(PRE, input, 49).stdout, '');
   assert.strictEqual(run(PRE, pre('Skill', { skill: 'bajzi:handoff' }), 55).stdout, '');   // the handoff exemption holds
@@ -80,7 +81,7 @@ test('pre-tool: autopilot marker -> blocking ask_owner and AskUserQuestion denie
 test('pre-tool: both checks deny = one envelope, both reasons, context block first', () => {
   const o = out(run(PRE, pre('Read', { file_path: '.env' }), 55));
   assert.strictEqual(o.permissionDecision, 'deny');
-  assert.match(o.permissionDecisionReason, /^\[bajzi:ctx-block-50\] Context is at 55%[^\n]*\n\[bajzi:env-file\] Read would read a protected/);
+  assert.match(o.permissionDecisionReason, /^\[bajzi:ctx-block-50\] Context is at 220k tokens[^\n]*\n\[bajzi:env-file\] Read would read a protected/);
 });
 
 test('(c) post-tool: a Read result carrying an injection pattern yields the warning, byte-identical to injection-scan.js', () => {
@@ -95,10 +96,10 @@ test('(c) post-tool: a Read result carrying an injection pattern yields the warn
 
 test('post-tool: the context warning still fires, and joins the injection warning context first', () => {
   const ctxOnly = post('Edit', { file_path: 'a.md' }, 'ok');
-  const c = run(POST, ctxOnly, 45);
-  assert.match(out(c).additionalContext, /^\[bajzi:ctx-warn-40\] Context is at 45%[^\n]*$/);
-  assert.strictEqual(c.stdout, run(path.join(NODE_DIR, 'context-guard.js'), ctxOnly, 45).stdout);
-  const both = out(run(POST, post('WebFetch', { url: 'https://x.test' }, INJECT), 45)).additionalContext;
+  const c = run(POST, ctxOnly, 45, 234000);
+  assert.match(out(c).additionalContext, /^\[bajzi:ctx-warn-40\] Context is at 234k tokens \(warn at 200k\)[^\n]*$/);
+  assert.strictEqual(c.stdout, run(path.join(NODE_DIR, 'context-guard.js'), ctxOnly, 45, 234000).stdout);
+  const both = out(run(POST, post('WebFetch', { url: 'https://x.test' }, INJECT), 45, 234000)).additionalContext;
   assert.match(both, /^\[bajzi:ctx-warn-40\] [^\n]*\n\n\[bajzi:injection-scan\] Possible prompt injection in https:\/\/x\.test/);
 });
 
@@ -124,13 +125,13 @@ test('(e) a check that throws does not hide another check\'s deny or warning', (
   assert.strictEqual(r.stderr, '');
   assert.match(out(r).permissionDecisionReason, /^\[bajzi:env-file\] /);
   assert.match(log(r), / context-guard broken bridge\n$/);
-  const w = run(path.join(cg, 'post-tool.js'), post('Read', { file_path: 'a.md' }, INJECT), 45);
+  const w = run(path.join(cg, 'post-tool.js'), post('Read', { file_path: 'a.md' }, INJECT), 45, 234000);
   assert.match(out(w).additionalContext, /^\[bajzi:injection-scan\] /);
   const sg = brokenCopy('secret-rules');   // the secret guard throws: the context block still denies
   const d = run(path.join(sg, 'pre-tool.js'), pre('Read', { file_path: '.env' }), 55);
   assert.match(out(d).permissionDecisionReason, /^\[bajzi:ctx-block-50\] [^\n]*$/);
   const ij = brokenCopy('injection-rules');   // the scanner throws: the context warning still arrives
-  const c = run(path.join(ij, 'post-tool.js'), post('Read', { file_path: 'a.md' }, INJECT), 45);
+  const c = run(path.join(ij, 'post-tool.js'), post('Read', { file_path: 'a.md' }, INJECT), 45, 234000);
   assert.match(out(c).additionalContext, /^\[bajzi:ctx-warn-40\] [^\n]*$/);
 });
 
@@ -256,8 +257,8 @@ test('post-tool: the session-signal check runs on every tool and gets the hook i
 test('post-tool: a throwing session-signal check leaves the other checks\' output byte-identical and exits 0', () => {
   const input = post('Read', { file_path: 'a.md' }, INJECT);
   // A fresh tmpdir (bridge at 45%) per run: the context guard warns once per tmpdir state.
-  const ctx45 = () => { const t = tmpDir('bajzi-th-'); writeBridge('s1', 45, Date.now(), t); return t; };
-  const want = runScript(POST, JSON.stringify(input), { TMPDIR: ctx45() });
+  const ctx45 = () => { const t = tmpDir('bajzi-th-'); writeBridge('s1', 45, Date.now(), t, 234000); return t; };
+  const want = runScript(POST, JSON.stringify(input), { TMPDIR: ctx45(), ORCH_CTX_LIMIT_TOKENS: undefined });
   assert.match(out(want).additionalContext, /^\[bajzi:ctx-warn-40\] [^\n]*\n\n\[bajzi:injection-scan\] /);
   for (const body of [
     "module.exports = { check() { throw new Error('broken session-signal'); } };\n",   // throws mid-run
@@ -265,7 +266,7 @@ test('post-tool: a throwing session-signal check leaves the other checks\' outpu
   ]) {
     const dir = brokenCopy('unused');   // a full copy: lib/unused.js is loaded by nothing
     fs.writeFileSync(path.join(dir, 'session-signal.js'), body);
-    const r = runScript(path.join(dir, 'post-tool.js'), JSON.stringify(input), { TMPDIR: ctx45() });
+    const r = runScript(path.join(dir, 'post-tool.js'), JSON.stringify(input), { TMPDIR: ctx45(), ORCH_CTX_LIMIT_TOKENS: undefined });
     assert.strictEqual(r.code, 0);
     assert.strictEqual(r.stderr, '');
     assert.strictEqual(r.stdout, want.stdout);
@@ -273,7 +274,7 @@ test('post-tool: a throwing session-signal check leaves the other checks\' outpu
   }
   const unwritable = path.join(tmpDir('bajzi-th-'), 'file');
   fs.writeFileSync(unwritable, 'x');
-  assert.strictEqual(runScript(POST, JSON.stringify(input), { TMPDIR: ctx45(), BAJZI_STATUS_DIR: unwritable }).stdout, want.stdout);
+  assert.strictEqual(runScript(POST, JSON.stringify(input), { TMPDIR: ctx45(), ORCH_CTX_LIMIT_TOKENS: undefined, BAJZI_STATUS_DIR: unwritable }).stdout, want.stdout);
 });
 
 test('post-tool: hook-samples.on makes the PostToolUse path append the redacted input too', () => {

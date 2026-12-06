@@ -85,3 +85,23 @@ test('M4: a pre-planted temp path is never followed or overwritten', () => {
   }
   assert.deepStrictEqual(fs.readdirSync(dir).filter(n => n.endsWith('.tmp') && !n.includes(String(process.pid))), []);
 });
+
+test('used_tokens round-trips; missing or invalid tokens read as undefined; used_pct stays a number', () => {
+  const dir = tmpDir('bajzi-br-');
+  const now = 1_800_000_000_000;
+  assert.strictEqual(b.writeBridge('s', 59, now, dir, 234000), true);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'bajzi-ctx-s.json'), 'utf8')), { used_pct: 59, used_tokens: 234000, ts: now });
+  assert.deepStrictEqual(b.readBridgeInfo('s', now, 60, dir), { used_pct: 59, used_tokens: 234000 });
+  assert.strictEqual(b.readBridge('s', now, 60, dir), 59);
+  b.writeBridge('s', 59, now, dir);   // unknown tokens: omitted
+  assert.ok(!('used_tokens' in JSON.parse(fs.readFileSync(path.join(dir, 'bajzi-ctx-s.json'), 'utf8'))));
+  assert.deepStrictEqual(b.readBridgeInfo('s', now, 60, dir), { used_pct: 59, used_tokens: undefined });
+  for (const bad of [-1, 1.5, NaN, '5', null]) {
+    b.writeBridge('s', 59, now, dir, bad);
+    assert.strictEqual(b.readBridgeInfo('s', now, 60, dir).used_tokens, undefined, String(bad));
+  }
+  fs.writeFileSync(path.join(dir, 'bajzi-ctx-t.json'), JSON.stringify({ used_pct: 5, used_tokens: '9', ts: now }));
+  assert.strictEqual(b.readBridgeInfo('t', now, 60, dir).used_tokens, undefined);
+  assert.strictEqual(b.readBridgeInfo('t', now + 60001, 60, dir), null);   // same staleness rules
+  assert.strictEqual(b.readBridgeInfo('nope', now, 60, dir), null);
+});

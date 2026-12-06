@@ -59,10 +59,11 @@ A token-efficient working method for Claude Code and Cowork.
   scanner. Each check runs only on the tools listed below and fails open on its own; denies
   (pre) or warnings (post) are joined into one output, context guard first.
 - **Context guard** — `hooks/node/context-guard.js`, every tool, PreToolUse + PostToolUse (via
-  pre-tool.js / post-tool.js). At
-  >= 40% a warning (once per 5 tool calls); at >= 50% every tool call is denied except writing or
-  reading the handoff (`runtime/handoff/**`, `runtime/HANDOFF.md`) and read-only
-  `git status|diff|log`. Unknown or stale (> 60 s) context = allow. **Known limit:** only the
+  pre-tool.js / post-tool.js). A warning (once per 5 tool calls) at >= 200k tokens, or at
+  `ORCH_CTX_LIMIT_TOKENS` tokens when that variable is set; every tool call is denied from
+  `ORCH_CTX_HARD_TOKENS` tokens (never when it is unset) except writing or
+  reading the handoff (`runtime/handoff/**`, `runtime/HANDOFF.md`), read-only
+  `git status|diff|log` and `brain digest|note|find`. Unknown or stale (> 60 s) context = allow. **Known limit:** only the
   status line writes the context figure, and headless `claude -p` has no status line, so the
   guard never blocks a night session; it is a discipline aid, not a security boundary.
 - **Secret guard** — `hooks/node/secret-guard.js`, PreToolUse (via pre-tool.js) on Read, Grep,
