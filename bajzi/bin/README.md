@@ -41,7 +41,8 @@ env `KIMI_MODEL`, else `kimi_model`, else `kimi-k3`; it also fills every Claude 
 The Z.ai peak refusal never applies. `worker --set-kimi-model <id>` writes `kimi_model`.
 `worker --reviewer opus|kimi|glm [--global]` stores the review provider: inside a Claude session in
 `<status dir>/<session id>.reviewer`, else (or with `--global`) in `cc-router.json` `reviewer`; with no value it
-prints the resolved one (session file, else `cc-router.json`, else `opus`). `worker --status` shows it.
+prints the resolved one (session file, else `cc-router.json`, else `opus`). `worker --status` shows it. Under `kimi`
+every /bajzi:review round, Tier 1 included, goes to Kimi; under `glm` or `opus` an explicit Tier 1 slice stays on Opus.
 
 ## Permission guard
 
