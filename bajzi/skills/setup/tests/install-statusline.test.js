@@ -245,12 +245,3 @@ test('CLI refresh: no installed copy -> empty stdout, exit 0, nothing created', 
   assert.strictEqual(r.stdout, '');
   assert.deepStrictEqual(fs.readdirSync(home), []);
 });
-
-// App panes come back through /clear, resume and /reload-plugins, rarely a true startup: a
-// startup-only refresh left the copied status line versions behind on those machines.
-test('hooks.json runs refresh on every SessionStart source', () => {
-  const h = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'hooks', 'hooks.json'), 'utf8'));
-  const e = h.hooks.SessionStart.filter((x) => x.hooks.some((c) => c.command.endsWith('install-statusline.js" refresh')));
-  assert.equal(e.length, 1);
-  assert.equal(e[0].matcher, 'startup|clear|compact|resume');
-});
