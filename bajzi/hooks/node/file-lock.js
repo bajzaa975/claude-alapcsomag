@@ -8,9 +8,9 @@
 // lands exactly between that re-read and the unlink loses its refresh (both sessions may then edit). Same for a stale
 // `.reclaim` mutex removed by two callers at once. A lock record rewrite under the mutex if it ever matters.
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { ident, pidGone } = require('./lib/proc');
 
 const COVERED = /^(?:Edit|Write|MultiEdit|NotebookEdit)$/;
 const RULE = 'file-lock';
@@ -60,16 +60,6 @@ const lockDir = repo => path.join(repo.common, 'bajzi', 'file-locks');
 // The cross-worktree switch (spec §6.21): drop `repo.wt` here to block the same relative path in every worktree.
 const keyOf = (repo, rel) => crypto.createHash('sha1').update(`${repo.wt}\0${rel.toLowerCase()}`).digest('hex');
 const relOf = (repo, target) => path.relative(repo.root, target).split(path.sep).join('/');
-
-function ident() {
-  let ns = '';
-  if (process.platform === 'linux') { try { ns = fs.readlinkSync('/proc/self/ns/pid'); } catch { /* no procfs */ } }
-  return `${os.hostname()}|${process.platform}|${ns}`;
-}
-
-function pidGone(pid) {
-  try { process.kill(pid, 0); return false; } catch (e) { return !!e && e.code === 'ESRCH'; }
-}
 
 // LIVE = not (same ident, pid known and gone) and not older than TTL. An unparseable record (rec null) counts by mtime.
 function isLive(rec, mtimeMs, now) {

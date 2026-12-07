@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { repoOf } = require('../file-lock');
+const { ident, claudePid } = require('./proc');
 
 const GIT_MS = 2000;
 const TMP_OR_JSON = /^[A-Za-z0-9_-]{1,128}\.json(?:\.\d+\.[0-9a-f]+\.tmp)?$/;
@@ -46,6 +47,7 @@ function writeRecord(ss, { id, state, cwd, env, nowMs, prune }) {
     return ss.writeJson(dir, `${id}.json`, {
       v: 1, session_id: id, state, host: hostName(env), toplevel, branch: git(cwd, ['branch', '--show-current']),
       cwd, pane_id: env.ORCH_PANE_ID || '', entrypoint: env.CLAUDE_CODE_ENTRYPOINT || '', ts: Math.floor(nowMs / 1000),
+      ...claudePid(env), ident: ident(),
     });
   } catch { return false; }
 }

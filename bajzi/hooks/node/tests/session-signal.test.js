@@ -86,11 +86,11 @@ test('a record carries exactly the contract fields: v, ppid, entrypoint, pane_id
   sig.handle({ session_id: 's1', hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Bash?',
     cwd: 'D:/x', transcript_path: 'D:/t.jsonl', title: 'ignored' }, { ORCH_PANE_ID: 'p-3', CLAUDE_CODE_ENTRYPOINT: 'cli' }, 1759340000999, d)
   assert.deepEqual(ev(d), { v: 1, session_id: 's1', event: 'Notification', state: 'needs_you', message: 'Bash?',
-    notification_type: 'permission_prompt', cwd: 'D:/x', transcript_path: 'D:/t.jsonl', ppid: process.ppid, pane_id: 'p-3',
-    entrypoint: 'cli', ts: 1759340000 })
+    notification_type: 'permission_prompt', cwd: 'D:/x', transcript_path: 'D:/t.jsonl', ppid: process.ppid, ident: require('../lib/proc').ident(),
+    pane_id: 'p-3', entrypoint: 'cli', ts: 1759340000 })
   sig.handle({ session_id: 's1', hook_event_name: 'Stop' }, {}, 1759340001000, d)
   assert.deepEqual(ev(d), { v: 1, session_id: 's1', event: 'Stop', state: 'done', message: '', cwd: '', transcript_path: '',
-    ppid: process.ppid, entrypoint: '', ts: 1759340001 })
+    ppid: process.ppid, ident: require('../lib/proc').ident(), entrypoint: '', ts: 1759340001 })
 })
 
 test('other notification types and unknown events write nothing; idle_prompt after SessionStart keeps appears', () => {
@@ -347,7 +347,21 @@ test('Stop, StopFailure and SessionEnd release the session file locks; a headles
       fs.rmSync(regDir(repo), { recursive: true, force: true })
       fire(repo, name, env, { prompt: 'go' })
       assert.deepEqual(reg(repo), { v: 1, session_id: 's1', state, host: 'wsl:Ubuntu', toplevel: repo, branch: 'feat/x',
-        cwd: repo, pane_id: 'p-1', entrypoint: 'cli', ts: 1759340000 }, name)
+        cwd: repo, pane_id: 'p-1', entrypoint: 'cli', ts: 1759340000, ident: require('../lib/proc').ident() }, name)
+    }
+  })
+  test('event and registry records carry claude_pid (CLAUDE_PID) and ident; no claude_pid when unset or invalid', () => {
+    const { ident } = require('../lib/proc')
+    const repo = mkrepo()
+    const d = tmp()
+    sig.handle({ session_id: 's1', hook_event_name: 'Stop', cwd: repo }, { CLAUDE_PID: '4242' }, 1759340000000, d)
+    assert.equal(ev(d).claude_pid, 4242); assert.equal(ev(d).ident, ident())
+    assert.equal(reg(repo).claude_pid, 4242); assert.equal(reg(repo).ident, ident())
+    for (const bad of [undefined, '', '0', '-3', 'abc']) {
+      const d2 = tmp()
+      sig.handle({ session_id: 's1', hook_event_name: 'Stop', cwd: repo }, bad === undefined ? {} : { CLAUDE_PID: bad }, 1759340000000, d2)
+      assert.equal('claude_pid' in ev(d2), false, String(bad)); assert.equal(ev(d2).ident, ident())
+      assert.equal('claude_pid' in reg(repo), false, String(bad)); assert.equal(reg(repo).ident, ident())
     }
   })
   test('no registry write on PostToolUse or Notification', () => {

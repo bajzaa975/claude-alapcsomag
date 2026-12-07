@@ -28,11 +28,12 @@ function readJson(dir, name) {
 
 function record(input, env, nowMs, state, message) {
   const note = input.hook_event_name === 'Notification';
+  const { ident, claudePid } = require('./lib/proc');   // lazy: a partial install fails inside runHook, open
   return {
     v: 1, session_id: input.session_id, event: str(input.hook_event_name), state, message,
     notification_type: note ? str(input.notification_type) : undefined,
     agent_id: note && owner(input) ? owner(input) : undefined,
-    cwd: str(input.cwd), transcript_path: str(input.transcript_path), ppid: process.ppid,
+    cwd: str(input.cwd), transcript_path: str(input.transcript_path), ppid: process.ppid, ...claudePid(env), ident: ident(),
     pane_id: env.ORCH_PANE_ID || undefined, entrypoint: env.CLAUDE_CODE_ENTRYPOINT || '',
     ts: Math.floor(nowMs / 1000),
   };
