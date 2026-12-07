@@ -10,6 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const reviewerModels = require('../../hooks/node/lib/reviewer-models');
+const { pluginVersion, semver, cmp } = require('./install-statusline');
 
 function readJson(p) {
   try {
@@ -158,6 +159,13 @@ function checkAll({ home, manifest, env = process.env }) {
   if (!cmd) d.push(['statusline-missing', 'settings.json has no statusLine.command']);
   else if (!cmd.replace(/\\/g, '/').includes('/.claude/bajzi/statusline.js')) d.push(['statusline-foreign', cmd]);
   if (!fs.existsSync(path.join(c, 'bajzi', 'statusline.js'))) d.push(['statusline-file-missing', '~/.claude/bajzi/statusline.js']);
+  else {
+    // The copy is refreshed at session start; a stamp older than this plugin means that did not happen.
+    const want = pluginVersion(path.resolve(__dirname, '..', '..'));
+    let have = null;
+    try { have = fs.readFileSync(path.join(c, 'bajzi', 'statusline.version'), 'utf8').trim(); } catch { /* missing = stale */ }
+    if (want && (!semver(have) || cmp(semver(have), semver(want)) < 0)) d.push(['statusline-stale', `${have || 'unstamped'}, plugin ${want}`]);
+  }
 
   const cj = readJson(path.join(home, '.claude.json'));
   const mcps = cj.ok && isObj(cj.value) && isObj(cj.value.mcpServers) ? cj.value.mcpServers : {};

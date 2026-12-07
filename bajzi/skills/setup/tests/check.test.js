@@ -25,6 +25,8 @@ const MANIFEST = {
   },
 };
 
+const PLUGIN_VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', '.claude-plugin', 'plugin.json'), 'utf8')).version;
+
 function machine() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bajzi-chk-'));
   const c = path.join(home, '.claude');
@@ -42,6 +44,7 @@ function machine() {
   } });
   const statusFile = path.join(c, 'bajzi', 'statusline.js');
   fs.writeFileSync(statusFile, '// stub\n');
+  fs.writeFileSync(path.join(c, 'bajzi', 'statusline.version'), PLUGIN_VERSION + '\n');
   w('.claude/settings.json', { theme: 'dark', permissions: { defaultMode: 'auto', deny: ['Read(.env)', 'Read(x)'] }, env: { PONYTAIL_DEFAULT_MODE: 'lite' },
     statusLine: { type: 'command', command: `node "${statusFile.split(path.sep).join('/')}"` } });
   w('.claude.json', { mcpServers: { 'token-savior': {}, 'code-review-graph': {} } });
@@ -159,6 +162,22 @@ test('status line: foreign command, missing command, missing file', () => {
   assert.match(run(m).out, /^DRIFT statusline-missing /m);
   fs.rmSync(m.statusFile);
   assert.match(run(m).out, /^DRIFT statusline-file-missing ~\/\.claude\/bajzi\/statusline\.js$/m);
+});
+
+test('status line copy older than the plugin -> statusline-stale; equal or newer -> nothing', () => {
+  const m = machine();
+  const stampFile = path.join(m.c, 'bajzi', 'statusline.version');
+  assert.doesNotMatch(run(m).out, /statusline-stale/);
+  fs.writeFileSync(stampFile, '1.0.0\n');
+  assert.match(run(m).out, new RegExp(`^DRIFT statusline-stale 1\\.0\\.0, plugin ${PLUGIN_VERSION.replace(/\./g, '\\.')}$`, 'm'));
+  fs.writeFileSync(stampFile, '999.0.0\n');
+  assert.doesNotMatch(run(m).out, /statusline-stale/);
+  fs.rmSync(stampFile);
+  assert.match(run(m).out, /^DRIFT statusline-stale unstamped, plugin /m);
+  fs.rmSync(m.statusFile);
+  const out = run(m).out;
+  assert.doesNotMatch(out, /statusline-stale/);
+  assert.match(out, /^DRIFT statusline-file-missing /m);
 });
 
 test('user MCPs, rtk, rtk exclude list and bajzi-mode', () => {

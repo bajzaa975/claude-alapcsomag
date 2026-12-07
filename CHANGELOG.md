@@ -2,6 +2,10 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.61.1
+- Fixed: the installed status line copy (`~/.claude/bajzi/statusline.js`) is refreshed on every session start (startup, clear, compact, resume), not only at startup, so a plugin update reaches the status line and the context guard's token bridge without a full restart.
+- Added: `setup --check` reports `DRIFT statusline-stale` when an installed status line copy's version stamp is missing or older than the plugin; nothing when no copy is installed.
+
 ## 1.61.0
 - Changed: the writer guard also judges Bash and PowerShell commands that write to bajzi plugin trees (`sed -i`, redirects, `tee`, `rm`/`mv`/`cp` and the PowerShell equivalents), not only Edit and Write. Known limits: it is a token heuristic, not a shell parser, so variable indirection, `python -c` and git writes pass; an internal error refuses a foreign session's command that names a bajzi tree.
 - Changed: in an orchestrator pane (`ORCH_BUS_PANE` set), AskUserQuestion is denied and the session is told to use `ask_owner`; under autopilot the autopilot rule and reason win.
