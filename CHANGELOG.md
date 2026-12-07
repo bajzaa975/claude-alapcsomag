@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.62.2
+- Changed: the saver guard lets an L2/L3 session on Claude write non-code data files: a `.md` note (not under a `skills`, `agents`, `commands` or `hooks` directory, not `SKILL.md`) and any file listed one absolute path per line in `~/.claude/bajzi/saver-data-paths`. Every path form (links, `..`) must qualify, so a `.md` link to a code file is still denied; code stays denied, a split session is unchanged, and the list file is a protected control file that only the owner edits. A missing or unreadable list adds nothing. Known limit: `cp`/`mv` to a non-protected target already passed the shell write heuristic.
+
 ## 1.62.1
 - Fixed: /bajzi:review sends a review with an unknown tier (no slice file, the usual lone-slice case) to the `worker --reviewer` provider (Kimi/GLM); only an explicit Tier 1 slice stays on Opus. Before, every lone-slice review went to Opus and the switch was never consulted.
 - Changed: the saver-guard refusal and the L2/L3 session-start text tell a Claude session how to author a design doc itself: write it under runtime/, then glm -p copies it byte-for-byte to its place.

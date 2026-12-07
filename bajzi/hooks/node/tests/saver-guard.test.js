@@ -63,12 +63,12 @@ test('L2 and L3 on Anthropic: file-edit tools deny outside runtime/, ~/.claude/ 
       const c = ctx(env);
       const d = edit(c, 'src/x.js');
       isDeny(d, lvl);
-      assert.strictEqual(d.reason, `saver-guard: this session is at L${n} but runs on Claude (started with plain claude). Writing code is GLM's job here: run it as glm -p with the brief on stdin (Bash run_in_background), or relaunch the session with worker. Risk slices: bajzi:implementer-risk. A design doc or spec you author yourself: write it under runtime/ (allowed), then have glm -p copy it byte-for-byte to its place (cp, then cmp). Owner override: type ! worker --level 0 in the prompt.`);
+      assert.strictEqual(d.reason, `saver-guard: this session is at L${n} but runs on Claude (started with plain claude). Writing code is GLM's job here: run it as glm -p with the brief on stdin (Bash run_in_background), or relaunch the session with worker. Risk slices: bajzi:implementer-risk. A design doc or spec you author yourself: write it under runtime/ (allowed), then have glm -p copy it byte-for-byte to its place (cp, then cmp). Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md) and files the owner lists in ~/.claude/bajzi/saver-data-paths are allowed. Owner override: type ! worker --level 0 in the prompt.`);
       isDeny(call(c, 'Write', { file_path: path.join(c.cwd, 'a.js'), content: 'x' }), 'Write');
       isDeny(call(c, 'MultiEdit', { file_path: 'a.js', edits: [] }), 'MultiEdit');
       isDeny(call(c, 'NotebookEdit', { notebook_path: 'n.ipynb' }), 'NotebookEdit');
       isDeny(edit(c, 'runtime'), 'the runtime dir itself is not under it');
-      isDeny(edit(c, '../x/runtime/a.md'), 'another runtime/');
+      isDeny(edit(c, '../x/runtime/a.js'), 'another runtime/');
       assert.strictEqual(edit(c, 'runtime/x.md'), null);
       assert.strictEqual(edit(c, path.join(c.cwd, 'runtime', 'sub', 'x.md')), null);
       assert.strictEqual(edit(c, path.join(c.home, '.claude', 'x')), null);
@@ -242,7 +242,7 @@ test('F5: the project root is CLAUDE_PROJECT_DIR; runtime/ and the log live ther
   assert.strictEqual(edit(sub, path.join(proj, 'runtime', 'x.md')), null);
   assert.strictEqual(bash(sub, `echo hi > ${path.join(proj, 'runtime', 'a.txt')}`), null);
   isDeny(edit(sub, 'x.js'), 'src write');
-  isDeny(edit(sub, 'runtime/x.md'), 'src/runtime is not the project runtime');
+  isDeny(edit(sub, 'runtime/x.js'), 'src/runtime is not the project runtime');
   assert.ok(!fs.existsSync(path.join(proj, 'src', 'runtime')));
   assert.match(fs.readFileSync(path.join(proj, 'runtime', 'routing-violations.log'), 'utf8'), /cause=blocked/);
 });
@@ -511,8 +511,8 @@ test('F3 (round 4, r5): a link before a later `..` is a deny: POSIX follows the 
     isDeny(w(`${host}/lh/../.gitconfig`), `${JSON.stringify(env)}: lh/../.gitconfig`);
     if (env.BAJZI_SANDBOX) isDeny(edit(c, `${host}/lh/../.gitconfig`, { agent_type: 'bajzi:implementer-risk' }), 'risk agent');   // a plain session lets it write anywhere
     // a `..` after a real dir still collapses; a relative form resolves against cwd the same way
-    assert.strictEqual(w(`${host}/real/../ok.md`), null, 'real/..');
-    isDeny(w(`${host}/lh/../../ok.md`), 'lh/../..');
+    assert.strictEqual(w(`${host}/real/../ok.js`), null, 'real/..');
+    isDeny(w(`${host}/lh/../../ok.js`), 'lh/../..');
   }
 });
 
@@ -997,4 +997,97 @@ test('F3: rm/mv/cp/Remove-Item on a worker-mode file are protected hits at L3', 
   }
   for (const cmd of ['Remove-Item runtime/worker-mode', 'del runtime/worker-mode', 'Move-Item -Path x -Destination runtime/worker-mode', 'Copy-Item x runtime/worker-mode', 'Clear-Content runtime/worker-mode']) isDeny(bash(c, cmd, 'PowerShell'), cmd);
   assert.strictEqual(bash(c, 'rm runtime/x.md'), null);
+});
+
+// Data files: a .md note (outside skills/agents/commands/hooks, not SKILL.md) and a file the owner lists in
+// ~/.claude/bajzi/saver-data-paths are writable; code stays denied. Every form of the target must pass.
+const listFile = c => path.join(c.home, '.claude', 'bajzi', 'saver-data-paths');
+const L2 = () => ctx({ CC_WORKER_MODE: 'glm' });
+
+test('data files: a .md target is allowed for the Edit tools and the shell write forms', () => {
+  const c = L2();
+  const f = path.join(c.cwd, 'docs', 'Notes.MD');
+  assert.strictEqual(edit(c, f), null);
+  assert.strictEqual(call(c, 'Write', { file_path: f, content: 'x' }), null);
+  assert.strictEqual(call(c, 'MultiEdit', { file_path: f, edits: [] }), null);
+  for (const cmd of ['echo x >> notes.md', 'echo x > docs/n.md', 'echo x | tee n.md', 'sed -i s/a/b/ n.md', 'perl -pi -e s/a/b/ n.md']) assert.strictEqual(bash(c, cmd), null, cmd);
+});
+
+test('data files: code outside the allowed dirs is still denied', () => {
+  const c = L2();
+  for (const f of ['a.py', 'a.sh', 'a.js', 'a.md.py', 'a.mdx']) {
+    isDeny(edit(c, f), f);
+    isDeny(bash(c, `echo x >> ${f}`), f);
+  }
+});
+
+test('data files: .md under skills/agents/commands/hooks and any SKILL.md stay denied', () => {
+  const c = L2();
+  for (const f of ['skills/x/a.md', 'a/agents/a.md', 'commands/a.md', 'hooks/a.md', 'a/Skills/b/a.md', 'SKILL.md', 'x/skill.md', 'x/SKILL.MD']) {
+    isDeny(edit(c, f), f);
+    isDeny(bash(c, `echo x >> ${f}`), f);
+    isDeny(bash(c, `sed -i s/a/b/ ${f}`), f);
+  }
+});
+
+test('data files: every form must pass (a.md -> b.py link, x.md/../y.py, a listed link to an unlisted file)', t => {
+  const c = L2();
+  put(path.join(c.cwd, 'b.py'), '');
+  if (!link(t, path.join(c.cwd, 'b.py'), path.join(c.cwd, 'a.md'))) return;
+  isDeny(edit(c, path.join(c.cwd, 'a.md')), 'md -> py link');
+  isDeny(bash(c, 'echo x >> a.md'), 'md -> py link, shell');
+  isDeny(edit(c, 'x.md/../y.py'), 'dotdot');
+  isDeny(bash(c, 'echo x >> x.md/../y.py'), 'dotdot, shell');
+  put(path.join(c.cwd, 'real.html'), '');
+  const l = path.join(c.cwd, 'l.html');
+  if (!link(t, path.join(c.cwd, 'real.html'), l)) return;
+  put(listFile(c), `${l}\n`);
+  isDeny(edit(c, l), 'listed link to unlisted file');
+  isDeny(bash(c, `echo x >> ${l}`), 'listed link to unlisted file, shell');
+});
+
+test('data files: a listed path is allowed (exact file, ~/ expanded, comments and blanks ignored), an unlisted one is not', () => {
+  const c = L2();
+  const a = path.join(c.cwd, 'pages', 'a.html');
+  put(listFile(c), `# data files\n\n   \n${a}\n~/data/b.html\n`);
+  assert.strictEqual(edit(c, a), null);
+  assert.strictEqual(bash(c, `echo x >> ${a}`), null);
+  assert.strictEqual(edit(c, path.join(c.home, 'data', 'b.html')), null);
+  assert.strictEqual(bash(c, 'echo x >> ~/data/b.html'), null);
+  isDeny(edit(c, path.join(c.cwd, 'pages', 'other.html')), 'unlisted sibling');
+  isDeny(edit(c, path.join(c.cwd, 'pages', 'a.html', 'x')), 'below a listed file');
+  isDeny(edit(c, path.join(c.cwd, 'pages')), 'the listed file dir');
+  isDeny(edit(c, path.join(c.cwd, '# data files')), 'comment line is not an entry');
+});
+
+test('data files: the list file itself is protected, in peak too', () => {
+  for (const now of [NOON, PEAK]) {
+    const c = ctx({ CC_WORKER_MODE: 'glm' }, now);
+    put(listFile(c), `${path.join(c.cwd, 'a.html')}\n`);
+    for (const d of [edit(c, listFile(c)), call(c, 'Write', { file_path: listFile(c), content: 'x' }), bash(c, `echo x >> ${listFile(c)}`), bash(c, 'echo x > ~/.claude/bajzi/saver-data-paths'), bash(c, `sed -i s/a/b/ ${listFile(c)}`), bash(c, `echo x | tee ${listFile(c)}`)]) {
+      isDeny(d, 'list file');
+      assert.match(d.reason, /this file controls the saver guard or the saver level/);
+    }
+  }
+});
+
+test('data files: a missing or unreadable list adds no allows and still denies code', () => {
+  const c = L2();
+  const a = path.join(c.cwd, 'a.html');
+  isDeny(edit(c, a), 'missing list');
+  fs.mkdirSync(listFile(c), { recursive: true });   // a directory where the file should be
+  isDeny(edit(c, a), 'list is a directory');
+  isDeny(bash(c, `echo x >> ${a}`), 'list is a directory, shell');
+  isDeny(edit(c, 'a.py'), 'code, list is a directory');
+  assert.strictEqual(edit(c, 'a.md'), null);
+});
+
+test('data files: BAJZI_SANDBOX=1 keeps the old Edit rule (a .md or a listed file outside runtime/ stays denied)', () => {
+  const c = ctx({ CC_WORKER_MODE: 'glm', BAJZI_SANDBOX: '1' });
+  const a = path.join(c.cwd, 'a.html');
+  put(listFile(c), `${a}\n`);
+  isDeny(edit(c, 'notes.md'), 'md in the project');
+  isDeny(edit(c, path.join(c.home, 'x', 'notes.md')), 'md elsewhere');
+  isDeny(edit(c, a), 'listed file');
+  assert.strictEqual(edit(c, 'runtime/notes.md'), null);
 });
