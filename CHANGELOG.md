@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.62.0
+- Added: a SessionStart hook (`concise-rule.sh`, every source) gives every session a mandatory talk-concisely rule; requested reports stay complete.
+
 ## 1.61.2
 - Fixed: the git target guard and the live-session readers no longer count a session whose Claude process is gone on this machine as live. Session-status and checkout-registry records now carry `claude_pid` and a machine identity (`ident`); a record from this machine whose pid no longer exists is skipped. Records without a pid, or from another machine, still count as live.
 
