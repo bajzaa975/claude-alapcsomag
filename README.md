@@ -12,8 +12,8 @@ Marketplace name: `bajzi-plugins` (GitHub: `bajzaa975/claude-alapcsomag`). Full 
 
 | Plugin | Version | What it is |
 |---|---|---|
-| `bajzi` | 1.60.9 | The full Claude Code package: skills, hooks, agents, launchers, status line. |
-| `bajzi-cowork` | 1.60.9 | Skills-only subset for claude.ai / Cowork (no hooks, no `bin/`). |
+| `bajzi` | 1.61.0 | The full Claude Code package: skills, hooks, agents, launchers, status line. |
+| `bajzi-cowork` | 1.61.0 | Skills-only subset for claude.ai / Cowork (no hooks, no `bin/`). |
 | `cache-timer` | 0.1.0 | Optional mod: status line entry with the minutes left on the prompt cache. |
 | `nightrun-pane` | 0.1.0 | Optional mod: a `/nightrun` pane for an external orchestrator's night run. |
 
@@ -173,12 +173,14 @@ Check the install with `claude plugin list`.
   A discipline guard, not a security boundary.
 - **Writer guard** — bajzi plugin files are edited only by a session started in the bajzi repo's
   main checkout; other sessions are denied Edit/Write and send a request instead. Installed plugin
-  copies are denied to every session. Bash/PowerShell writes are not blocked.
+  copies are denied to every session. Bash/PowerShell writes to a bajzi tree are refused too, by a token
+  heuristic (not a shell parser: variable indirection, `python -c` and git writes pass).
 - **Pre-push guard** (hosting `local`) — refuses pushes to GitHub remotes. Limits: `git push --no-verify`
   bypasses it, and a fresh clone runs no hook until you run `git config core.hooksPath .githooks` in it.
-- Hooks fail open: an internal error allows the call and logs it. Three exceptions fail closed: the
-  pre-commit gate, the pre-push guard (an internal error or a host it cannot verify refuses the push) and
-  `day-run-mode.sh` when a non-Anthropic session lacks the L3 text. Separately, on Claude Code 2.1.295+ the `pre-tool.js` guard hook (secret,
+- Hooks fail open: an internal error allows the call and logs it. Four exceptions fail closed: the
+  pre-commit gate, the pre-push guard (an internal error or a host it cannot verify refuses the push),
+  `day-run-mode.sh` when a non-Anthropic session lacks the L3 text, and the writer guard's Bash/PowerShell
+  path (an internal error refuses a foreign session's command that names a bajzi tree). Separately, on Claude Code 2.1.295+ the `pre-tool.js` guard hook (secret,
   writer, saver and context guards) is wired with `onFailure: block`: if it cannot start, times
   out or exits with a code other than 0 or 2, the tool call is blocked. The dispatch guard stays
   fail-open.

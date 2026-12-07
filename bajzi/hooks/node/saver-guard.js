@@ -327,4 +327,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { check };
+module.exports = { check, shellWrites, inert, stripHeredoc, HOME_VAR };

@@ -69,3 +69,25 @@ test('stale or unparsable marker is off; reason names the clearing command', () 
     assert.match(r.reason, /node \/.*autopilot-state\.js off$/);
   });
 });
+
+test('pane guard: AskUserQuestion denied in a pane toward ask_owner, regardless of autopilot', () => {
+  withEnv({ BAJZI_STATUS_DIR: dir, ORCH_BUS_PANE: 'pq1' }, () => {
+    const r = G.check(ask('AskUserQuestion', {}, 'nomark'));
+    assert.strictEqual(r.kind, 'deny');
+    assert.strictEqual(r.rule, 'pane-question-guard');
+    assert.match(r.reason, /ask_owner/);
+    assert.strictEqual(G.check(ask('mcp__orch-bus__ask_owner', { blocking: true }, 'nomark')), null);
+    assert.strictEqual(G.check(ask('mcp__orch-bus__ask_owner', { blocking: false }, 'nomark')), null);
+  });
+  mark('pq2');
+  withEnv({ BAJZI_STATUS_DIR: dir, ORCH_BUS_PANE: 'pq2' }, () => {
+    const r = G.check(ask('AskUserQuestion', {}, 'pq2'));
+    assert.strictEqual(r.kind, 'deny');
+    assert.strictEqual(r.rule, 'autopilot-guard');
+    assert.match(r.reason, /Take the default .*continue/);
+    assert.doesNotMatch(r.reason, /plain text/);
+  });
+  for (const v of ['', '   ']) withEnv({ BAJZI_STATUS_DIR: dir, ORCH_BUS_PANE: v }, () => {
+    assert.strictEqual(G.check(ask('AskUserQuestion', {}, 'nomark')), null);
+  });
+});

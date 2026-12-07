@@ -78,6 +78,8 @@ test('README Safety section names the fail-closed exceptions and the writer guar
   assert.match(safety, /pre-commit gate/);
   assert.match(safety, /day-run-mode\.sh/);
   assert.match(safety, /fail(s)? closed/);
+  assert.doesNotMatch(safety, /writes are not blocked/);
+  assert.doesNotMatch(read(path.join(BAJZI, 'README.md')), /writes are not blocked/);
 });
 
 test('every skill directory appears in the README Skills table', () => {
