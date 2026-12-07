@@ -2,6 +2,10 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.61.0
+- Changed: the writer guard also judges Bash and PowerShell commands that write to bajzi plugin trees (`sed -i`, redirects, `tee`, `rm`/`mv`/`cp` and the PowerShell equivalents), not only Edit and Write. Known limits: it is a token heuristic, not a shell parser, so variable indirection, `python -c` and git writes pass; an internal error refuses a foreign session's command that names a bajzi tree.
+- Changed: in an orchestrator pane (`ORCH_BUS_PANE` set), AskUserQuestion is denied and the session is told to use `ask_owner`; under autopilot the autopilot rule and reason win.
+
 ## 1.60.9
 - Changed: at the context hard limit the guard allows only reads (Read, Grep, Glob, a non-blocking TaskOutput), the handoff skill and its file write, the exact `git symbolic-ref --quiet --short HEAD` and one plain `brain digest|note|find`; every other call exits 2 with one CTX-HARD line that names the handoff file. In an app pane, Agent and Workflow launches are refused at the soft limit, and every background launch needs a `RESULT_FILE:` line.
 - Changed: the status line shows tokens / window size and the app's Limit, no percentage.
