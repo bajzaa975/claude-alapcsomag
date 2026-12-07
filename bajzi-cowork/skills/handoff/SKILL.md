@@ -79,6 +79,7 @@ Terse, EXACTLY this structure:
 Updated: <today's date, time> · Task: <the session's goal in one sentence>
 Owner-session: <this session's name and ref, e.g. session-96 [b69cb7]>
 ## Where we are
+## In flight
 ## Done
 ## NEXT STEP (exactly, start with this)
 ## Pending decisions
@@ -87,11 +88,35 @@ Owner-session: <this session's name and ref, e.g. session-96 [b69cb7]>
 ## SUGGESTED OPENING PROMPT
 ```
 
-The `## Where we are` … `## Affected files` part must be at most ~40 lines. `## Pending decisions` lists the decisions made since the last decision-log commit, one line each. Rewrite the file (it is untracked) after every slice commit, every review verdict, at ~40% context and before any stop or park.
+The `## Where we are` … `## Affected files` part must be at most ~40 lines; if that conflicts with `## In flight`, In flight wins and the rest shrinks (say so in one line). `## Pending decisions` lists the decisions made since the last decision-log commit, one line each. Rewrite the file (it is untracked) after every slice commit, every review verdict, at ~40% context and before any stop or park.
 
 **Never write a token, key, password or other secret into a handover** — name where it lives
 instead (e.g. "the Z.ai key in the env file"). The handover is re-injected every session and
 `runtime/` is never secret-scanned.
+
+## In flight (background agents and workflows)
+
+At the context hard limit hand off at once; do not wait for background agents or workflows (they
+carry across `/clear`). `## In flight` holds one entry per running agent/workflow, or the single
+line `In flight: none`. Entries may be terse, one line per field. Every field is required (H1):
+
+- id, kind, launch time (UTC), one-line goal
+- worktree or branch, and the paths it may write
+- `RESULT_FILE` path and the done check (its first line plus one command)
+- agent transcript path: the old session's `<session transcript path without .jsonl>/subagents/agent-<id>.jsonl`
+- next action when done, and the relaunch prompt
+
+**Result file (H2)** — every background launch prompt carries a `RESULT_FILE: <path>` line, and the
+agent writes that file: line 1 `DONE` or `FAILED`, then files changed, tests run with results, and
+the commit hash or "uncommitted".
+
+**Resume (H3), step 1 of the next session, per In flight entry:**
+- `RESULT_FILE` says DONE: run `git status`, `git diff --stat` and the targeted tests, then collect by reading `RESULT_FILE` (if needed the old agent output/transcript file); never call TaskOutput, the CLI has none and agent notifications land in the new transcript.
+- Missing: wait, polling at most every 5 min.
+- Missing AND no write to the agent transcript for 20 min: lost, relaunch from the goal.
+  Never relaunch earlier (two writers in one tree).
+
+Put this as step 1 in the opening prompt's numbered steps whenever anything is in flight.
 
 ## Brain note check (before writing the file)
 
