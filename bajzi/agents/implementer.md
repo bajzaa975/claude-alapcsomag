@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: Implements one specified slice, tests included. Tier 2/3 slices only.
+description: Implements one specified slice, tests included. Tier 2/3 slices only. L0 only (worker --level 0); at L1-L3 code is written by glm -p.
 model: sonnet
 effort: medium
 tools: Read, Edit, Write, Grep, Glob, Bash

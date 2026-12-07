@@ -1,7 +1,10 @@
 'use strict';
 // The reviewer allow-list (spec Invariant 3): `reviewer_models` in ~/.claude/bajzi/config.json, written by
 // /bajzi:setup from manifest.json `bajzi_config`. BAJZI_HOME overrides the home dir (tests). ORDERED: entry
-// [0] is the launch default wherever one id must be launched. Valid = a non-empty array whose EVERY entry
+// [0] is the MAIN-SESSION launch default wherever one id must be launched (night-run MODEL, supervisor tick,
+// day-run restart); no reviewer dispatch takes entry [0] -- reviews go to the external reviewer and the Claude
+// fallback is the bajzi:reviewer agent on Sonnet, which the list must therefore hold (entry [1]).
+// Valid = a non-empty array whose EVERY entry
 // is a claude- id; any other entry voids the WHOLE list (never filtered), so a GLM id can never be listed here.
 // External reviewers (kimi, glm) come only from the `worker --reviewer` switch, never from this list.
 // The only validator on the bajzi side: day-run-mode.sh, routing-counter.sh (--off-list-served),

@@ -8,12 +8,12 @@ ROUTING TABLE, task class -> model, effort:
 - tests/lint/build/shellcheck -> haiku, low; pass/fail counts + first failing assertion only
 - read a file > 300 lines -> haiku, low, summary only; documents > 100 lines -> sonnet, medium
 - implement a specified slice / TDD -> sonnet, medium, the default fixer
-- risk-bearing slice (locks, concurrency, quotas, auth, money, migrations, destructive scripts) -> sonnet, high; opus only reviews; file count alone is not risk
+- risk-bearing slice (locks, concurrency, quotas, auth, money, migrations, destructive scripts) -> sonnet, high; file count alone is not risk
 - fix review findings -> sonnet (bajzi:fixer), medium (high for a risk-bearing slice); one wave per sprint, then the close; never the reviewer
 - review, once per sprint over its whole range = the whole-branch review -> REVIEWER, xhigh; round 2 -> REVIEWER, high;
   Tier 2/3 reviews run at medium (`FC effort` decides); Tier 1 or unknown keeps xhigh/high.
-  ALWAYS. Never ORCH's or the implementer's model. EVIDENCE line required or FAIL. REVIEWER = a model from the REVIEWER MODELS line after
-  this block, else `reviewer_models` in ~/.claude/bajzi/config.json; never the writer.
+  ALWAYS. Never ORCH's or the implementer's model. EVIDENCE line required or FAIL. REVIEWER = the external Kimi reviewer (dispatch.md External reviewer);
+  fallback bajzi:reviewer, model sonnet, effort high; never the writer or allow-list [0].
 - debugging -> high; sonnet when a failing test/repro exists (give it verbatim), climbing the LADDER; else opus, then ORCH, never down to sonnet
 - design/planning/brainstorming -> ORCH, main thread, always
 EFFORT: pass the row's effort as the Agent tool's `effort` parameter on every Claude dispatch (none for glm -p); never change the

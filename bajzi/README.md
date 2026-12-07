@@ -132,10 +132,14 @@ implement and fix end with a pacing sentence; review, debugging and documents br
 
 Day-run's GLM rung has four levels, set with `worker --level 0|1|2|3` (0 `claude`, 1
 `light`, 2 `glm`, 3 `tight`). Each level moves more task classes onto the Z.ai GLM models:
-L1 sends only the flash classes (locate, tests/lint/build, long-file summaries), L2 adds
-long documents, implementation slices and first-round fixes, L3 runs the whole session on
-GLM and queues the Opus reviews instead of holding them. Orchestration, debugging and
-every review stay Anthropic except at L3, where a review is queued, never downgraded.
+at L1-L3 no Claude model writes code: locate, tests/lint/build, long-file summaries and the
+simple (Tier 2/3) slices with their fixes run on the flash model; a Tier 1 or risk-bearing
+slice, its fix rounds and debugging run on `glm_model` (at L1 debugging is the main agent's
+own work or `glm -p`). Claude keeps the main agent (Opus) and haiku for search/locate; the
+saver guard refuses every Claude writer sub-agent from L1 up (own code writes from L2 up).
+Every review goes to the external Kimi reviewer; its Claude fallback is the `reviewer` agent
+on sonnet. L3 runs the whole session on GLM and queues the reviews it cannot run. L0
+(`worker --level 0`) is the all-Claude override.
 `worker --status` shows the active level; `worker --usage <since> --until <t>` reports the
 Anthropic/GLM weighted-token split. The shim behind these commands is documented in
 `bin/README.md`.

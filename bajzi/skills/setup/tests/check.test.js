@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { rtkConfigPath } = require('../check');
+const { configPath, offListServed } = require('../../../hooks/node/lib/reviewer-models');
 
 const CHECK = path.join(__dirname, '..', 'check.js');
 const REAL_MANIFEST = path.join(__dirname, '..', 'manifest.json');
@@ -289,6 +290,23 @@ test('real manifest: reviewer allow-list default is a valid, non-empty claude- l
   assert.strictEqual(m.bajzi_config.path, '~/.claude/bajzi/config.json');
   assert.ok(m.bajzi_config.reviewer_models.length > 0);
   for (const id of m.bajzi_config.reviewer_models) assert.match(id, /^claude-[A-Za-z0-9._-]+$/);
+});
+
+test('real manifest (GLM-only coders T6): reviewer_models is Opus then Sonnet; --first prints Opus, the main-session launch default', t => {
+  const m = JSON.parse(fs.readFileSync(REAL_MANIFEST, 'utf8'));
+  assert.deepStrictEqual(m.bajzi_config.reviewer_models, ['claude-opus-5-5', 'claude-sonnet-5-5']);
+  assert.match(m.bajzi_config.note, /no reviewer dispatch takes entry \[0\]/i);
+  const h = fs.mkdtempSync(path.join(os.tmpdir(), 'bajzi-rmt6-'));
+  t.after(() => fs.rmSync(h, { recursive: true, force: true }));
+  fs.mkdirSync(path.dirname(configPath(h)), { recursive: true });
+  fs.writeFileSync(configPath(h), JSON.stringify({ reviewer_models: m.bajzi_config.reviewer_models }));
+  const first = spawnSync(process.execPath, [path.join(__dirname, '..', '..', '..', 'hooks', 'node', 'lib', 'reviewer-models.js'), '--first'],
+    { env: { BAJZI_HOME: h }, encoding: 'utf8' });
+  assert.strictEqual(first.status, 0, first.stdout);
+  assert.strictEqual(first.stdout, 'claude-opus-5-5\n');
+  // the Sonnet fallback is on the list, so the served-model check passes it
+  assert.deepStrictEqual(offListServed({ tool_response: { resolvedModel: 'claude-sonnet-5-5' } }, h), []);
+  assert.deepStrictEqual(offListServed({ tool_response: { resolvedModel: 'claude-opus-5-5' } }, h), []);   // the stated known cost
 });
 
 test('real manifest: new blocks present, GSD retired, no GSD permissions left', () => {
@@ -667,7 +685,14 @@ test('reviewer deny-list and external reviewer path: deny-only file, resolution 
   for (const f of ['hooks/day-run-mode.sh', '../docs/workflow-budget.md']) {
     assert.match(fs.readFileSync(path.join(BAJZI, f), 'utf8'), /never the provider that wrote the code/, f);
   }
-  assert.match(fs.readFileSync(path.join(BAJZI, 'skills/mode/DAY-RUN-RULES.md'), 'utf8'), /never the writer\./);
+  assert.match(fs.readFileSync(path.join(BAJZI, 'skills/mode/DAY-RUN-RULES.md'), 'utf8'), /never the writer/);
+  // GLM-only coders: no reviewer dispatch takes allow-list entry [0] (Opus, the main-session launch default)
+  assert.match(dispatch, /never Opus and never entry \[0\] of the reviewer allow-list/);
+  assert.match(dispatch, /the normal Agent reviewer \(Sonnet\)/);
+  assert.doesNotMatch(dispatch, /the normal Agent reviewer \(Opus\)|which the guard\s+allows/);
+  assert.match(fs.readFileSync(path.join(BAJZI, 'agents/reviewer.md'), 'utf8'), /^model: sonnet$/m);
+  assert.match(fs.readFileSync(path.join(BAJZI, 'hooks/day-run-mode.sh'), 'utf8'), /never a reviewer\): \$rv/);
+  assert.doesNotMatch(fs.readFileSync(path.join(BAJZI, 'hooks/day-run-mode.sh'), 'utf8'), /launch the first|REVIEWER = Opus/);
   const spec = fs.readFileSync(path.join(BAJZI, '..', 'docs/bajzi-package-spec.md'), 'utf8');
   const s612 = spec.slice(spec.indexOf('**Skills (the review/fix loop).**'), spec.indexOf('**Skills (the review/fix loop).**') + 6000);
   assert.match(s612, /external provider/);
@@ -679,7 +704,7 @@ test('reviewer deny-list and external reviewer path: deny-only file, resolution 
   assert.match(spec, /`--set-kimi-model` \/ `--reviewer <opus\\\|kimi\\\|glm> --global`/);
   assert.match(spec, /the provider the reviewer switch names \(switch `kimi` reviews every tier; an explicit Tier 1 slice stays on the Agent reviewer only under switch `glm` or `opus`\)/);
   assert.doesNotMatch(spec, /explicit Tier 1 slice always the Agent reviewer|slice file stays on the Agent reviewer\)/);
-  assert.match(dispatch, /has a `tier: 1` line \(explicit Tier 1\) and the switch is not `kimi` -> the normal Agent reviewer \(Opus\)\. An unknown or missing tier, or any tier under switch `kimi`, follows the switch/);
+  assert.match(dispatch, /has a `tier: 1` line \(explicit Tier 1\) and the switch is not `kimi` -> the normal Agent reviewer \(Sonnet\)\. An unknown or missing tier, or any tier under switch `kimi`, follows the switch/);
   assert.doesNotMatch(dispatch, /whatever the switch/);
 });
 

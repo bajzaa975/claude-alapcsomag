@@ -1,6 +1,6 @@
 ---
 name: fixer
-description: Fixes every finding in a fixer copy of a findings file in one pass. Tier-agnostic.
+description: Fixes every finding in a fixer copy of a findings file in one pass. Tier-agnostic. L0 only (worker --level 0); at L1-L3 code is written by glm -p.
 model: sonnet
 effort: medium
 tools: Read, Edit, Grep, Glob, Bash

@@ -96,16 +96,21 @@ summaries, 4 first-round fixes, 5 implementing.
 | Level | GLM flash rung (`glm_fast_model`) | GLM rung (`glm_model`) | Stays on Claude | Target GLM share |
 |---|---|---|---|---|
 | **L0 Claude** | - | - | everything | 0% |
-| **L1 Light** | 1-3 (replaces haiku) | - | 4-5 (sonnet), orchestration + every review (reviewer allow-list) | 20-30% |
-| **L2 Optimized** (shown `L2 (Opt.)`) | 1-3 | 4-5 | orchestration, every review (reviewer allow-list), risk-bearing slices (Sonnet, bajzi:implementer-risk) | 60-70% |
-| **L3 Tight** | 1-3 | 4-5, orchestration, Tier-2 findings | the sprint review - **queued** (SAVER-L3.md) | 85-90% build-phase |
+| **L1 Light** | 1-3 (replaces haiku) + implement/fix of a simple (Tier 2/3) slice | a Tier 1 / risk-bearing slice, its fix rounds, debugging | the main agent (Opus), haiku search/locate; reviews on Kimi (Claude fallback: Sonnet) | 20-30% |
+| **L2 Optimized** (shown `L2 (Opt.)`) | the L1 rung | the L1 rung + documents > 100 lines | the main agent (Opus); reviews on Kimi (Claude fallback: Sonnet) | 60-70% |
+| **L3 Tight** | 1-3 + implement/fix of a simple slice | the L2 rung + orchestration, Tier-2 findings | nothing (the sprint review is **queued**, SAVER-L3.md) | 85-90% build-phase |
+
+Claude keeps two roles at L1-L3: the main agent (Opus) and haiku for search/locate. No Claude
+model writes code there: the saver guard refuses every writer sub-agent from L1 up, and at L2/L3
+the main thread's own code writes too. L0 (`worker --level 0`) is the all-Claude override.
 
 GLM models (`~/.claude/cc-router.json`): a top-level GLM session (the L3 orchestrator) runs on
 `glm_orchestrator_model` (default `glm-5.4[1m]`, effort `medium`); its sub-agents and every `glm -p` dispatch, GLM rung and
 flash rung alike, run on `glm_model` (default `glm-5.4[1m]`, effort `medium`, `glm_effort`) / `glm_fast_model` (default `glm-5.3-flash`). At the Z.ai peak (06:00-10:00 UTC) the GLM rung falls back to Claude.
 
-Fixed rules, all levels: risk-bearing slices never start on GLM below L3; GLM never reviews GLM's
-code as a substitute for a reviewer-allow-list review - where no such review is available the review is queued, never downgraded; the GLM
+Fixed rules, all levels: a risk-bearing slice is implemented on GLM only from `glm_model` up, never
+on the flash rung; GLM never reviews GLM's
+code as a substitute for the external (Kimi) review - where no such review is available the review is queued, never downgraded; the GLM
 peak-window ban applies at every level that uses GLM (L1-L3), enforced by the shim.
 
 - `worker --level N` sets the level (0=claude, 1=light, 2=glm, 3=tight). Typed by the owner

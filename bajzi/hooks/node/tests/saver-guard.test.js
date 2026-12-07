@@ -1,5 +1,6 @@
 'use strict';
-// saver-guard.js: an L2/L3 session on an Anthropic provider may not write code itself; GLM writes.
+// saver-guard.js: an L2/L3 session on an Anthropic provider may not write code itself; GLM writes. From L1 up
+// it refuses every Claude writer sub-agent (GLM-only coders).
 // Every check() call gets an injected env, home, tmpdir and clock: never process.env (the worker
 // shim exports BAJZI_SESSION_LEVEL) and never the real time (the Z.ai peak window relaxes denies).
 const { test } = require('node:test');
@@ -48,13 +49,91 @@ test('gate: day-run in <home>/.claude/bajzi-mode opens it; an existing <cwd>/run
   isDeny(edit(c, 'src/x.js'), 'cwd day-run');
 });
 
-test('L0 and L1: null', () => {
-  for (const lvl of ['claude', 'light', 'nonsense']) {
+test('L0: null', () => {
+  for (const lvl of ['claude', 'nonsense']) {
     const c = ctx({ CC_WORKER_MODE: lvl });
     assert.strictEqual(edit(c, 'src/x.js'), null, lvl);
     assert.strictEqual(agent(c, 'general-purpose'), null, lvl);
     assert.strictEqual(bash(c, 'sed -i s/a/b/ x.js'), null, lvl);
   }
+});
+
+const SAVER_LEVELS = [['light', 1], ['glm', 2], ['tight', 3]];
+const withModel = (c, t, model, tool = 'Agent') => call(c, tool, { prompt: 'x', subagent_type: t, model, effort: 'high' });
+
+test('GLM-only coders T1/T2: at L1, L2 and L3 Explore (Haiku locate) and bajzi:reviewer (the Sonnet fallback) pass', () => {
+  for (const [lvl] of SAVER_LEVELS) {
+    const c = ctx({ CC_WORKER_MODE: lvl });
+    for (const tool of ['Agent', 'Task']) {
+      assert.strictEqual(agent(c, 'Explore', tool), null, `${lvl} ${tool} Explore`);
+      assert.strictEqual(withModel(c, 'Explore', 'haiku', tool), null, `${lvl} ${tool} Explore haiku`);
+      for (const t of ['bajzi:reviewer', 'BAJZI:Reviewer']) {
+        assert.strictEqual(withModel(c, t, 'sonnet', tool), null, `${lvl} ${tool} ${t} sonnet`);
+        assert.strictEqual(withModel(c, t, 'opus', tool), null, `${lvl} ${tool} ${t} opus: any model, the guard judges the type`);
+      }
+    }
+    assert.strictEqual(logOf(c), '');
+  }
+});
+
+test('GLM-only coders T3: at L1, L2 and L3 the Claude writer agents are refused', () => {
+  for (const [lvl, n] of SAVER_LEVELS) {
+    for (const env of [{ CC_WORKER_MODE: lvl }, { CC_WORKER_MODE: lvl, ANTHROPIC_BASE_URL: 'https://api.anthropic.com/' }]) {
+      const c = ctx(env);
+      for (const tool of ['Agent', 'Task']) {
+        for (const t of ['bajzi:implementer', 'bajzi:implementer-risk', 'implementer-risk', 'BAJZI:Implementer-Risk', 'bajzi:fixer', 'general-purpose']) {
+          for (const model of ['sonnet', 'opus', undefined]) {
+            const d = model === undefined ? agent(c, t, tool) : withModel(c, t, model, tool);
+            isDeny(d, `${lvl} ${tool} ${t} ${model}`);
+            assert.match(d.reason, new RegExp(`this session is at L${n} but runs on Claude`));
+          }
+        }
+      }
+      // a sub-agent's own Edit at L2/L3: no risk exemption any more (at L1 an Edit is an Edit: allowed, T5)
+      if (n >= 2) for (const t of ['bajzi:implementer-risk', 'implementer-risk', 'bajzi:implementer', 'bajzi:fixer']) isDeny(edit(c, 'src/x.js', { agent_id: 'a1', agent_type: t }), `${lvl} ${t} edit`);
+    }
+  }
+});
+
+test('GLM-only coders T4: at L0 everything above is allowed (the all-Claude override)', () => {
+  for (const gate of [{ CC_WORKER_MODE: 'claude' }, {}]) {
+    const c = ctx(gate);
+    if (!gate.CC_WORKER_MODE) { put(path.join(c.home, '.claude', 'worker-mode'), 'claude\n'); put(path.join(c.cwd, 'runtime', 'bajzi-mode'), 'day-run\n'); }
+    for (const tool of ['Agent', 'Task']) {
+      for (const t of ['Explore', 'bajzi:reviewer', 'bajzi:implementer', 'bajzi:implementer-risk', 'bajzi:fixer', 'general-purpose']) {
+        assert.strictEqual(withModel(c, t, 'sonnet', tool), null, `${tool} ${t}`);
+      }
+    }
+    assert.strictEqual(edit(c, 'src/x.js'), null, 'main-thread Edit');
+    assert.strictEqual(edit(c, 'src/x.js', { agent_id: 'a1', agent_type: 'bajzi:implementer-risk' }), null, 'risk agent Edit');
+    assert.strictEqual(bash(c, 'sed -i s/a/b/ x.js'), null, 'shell write');
+    assert.strictEqual(logOf(c), '');
+  }
+});
+
+test('GLM-only coders T5: at L1 a main-thread code write still passes (Edit, Write, shell); at L2 it is refused', () => {
+  for (const [lvl, ok] of [['light', true], ['glm', false]]) {
+    const c = ctx({ CC_WORKER_MODE: lvl });
+    const judge = d => { if (ok) assert.strictEqual(d, null, lvl); else isDeny(d, lvl); };
+    judge(edit(c, 'src/x.js'));
+    judge(call(c, 'Write', { file_path: path.join(c.cwd, 'src', 'x.js'), content: 'x' }));
+    judge(call(c, 'MultiEdit', { file_path: 'a.js', edits: [] }));
+    judge(bash(c, 'echo x > src/x.js'));
+    judge(bash(c, "sed -i 's/a/b/' src/x.js", 'PowerShell'));
+    assert.strictEqual(logOf(c), ok ? '' : logOf(c));
+    if (!ok) assert.strictEqual((logOf(c).match(/\tcause=blocked\t/g) || []).length, 5);
+  }
+});
+
+test('GLM-only coders: at L1 the Agent rule needs the open gate and an Anthropic provider', () => {
+  const closed = ctx({});
+  put(path.join(closed.home, '.claude', 'worker-mode'), 'light\n');
+  assert.strictEqual(agent(closed, 'general-purpose'), null, 'gate closed');
+  const zai = ctx({ CC_WORKER_MODE: 'light', ANTHROPIC_BASE_URL: GLM_URL });
+  assert.strictEqual(agent(zai, 'general-purpose'), null, 'GLM provider');
+  const peak = ctx({ CC_WORKER_MODE: 'light' }, PEAK);
+  assert.strictEqual(agent(peak, 'general-purpose'), null, 'L1 peak window: a counted allow');
+  assert.match(logOf(peak), /\tcause=peak\ttool=Agent\n$/);
 });
 
 test('L2 and L3 on Anthropic: file-edit tools deny outside runtime/, ~/.claude/ and tmpdir', () => {
@@ -63,7 +142,7 @@ test('L2 and L3 on Anthropic: file-edit tools deny outside runtime/, ~/.claude/ 
       const c = ctx(env);
       const d = edit(c, 'src/x.js');
       isDeny(d, lvl);
-      assert.strictEqual(d.reason, `saver-guard: this session is at L${n} but runs on Claude (started with plain claude). Writing code is GLM's job here: run it as glm -p with the brief on stdin (Bash run_in_background), or relaunch the session with worker. Risk slices: bajzi:implementer-risk. A design doc or spec you author yourself: write it under runtime/ (allowed), then have glm -p copy it byte-for-byte to its place (cp, then cmp). Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md) and files the owner lists in ~/.claude/bajzi/saver-data-paths are allowed. Owner override: type ! worker --level 0 in the prompt.`);
+      assert.strictEqual(d.reason, `saver-guard: this session is at L${n} but runs on Claude (started with plain claude). Writing code is GLM's job here: run it as glm -p with the brief on stdin (Bash run_in_background), or relaunch the session with worker. Risk slices (Tier 1) and debugging: glm -p on glm_model (glm-5.4). A design doc or spec you author yourself: write it under runtime/ (allowed), then have glm -p copy it byte-for-byte to its place (cp, then cmp). Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md) and files the owner lists in ~/.claude/bajzi/saver-data-paths are allowed. Owner override: type ! worker --level 0 in the prompt.`);
       isDeny(call(c, 'Write', { file_path: path.join(c.cwd, 'a.js'), content: 'x' }), 'Write');
       isDeny(call(c, 'MultiEdit', { file_path: 'a.js', edits: [] }), 'MultiEdit');
       isDeny(call(c, 'NotebookEdit', { notebook_path: 'n.ipynb' }), 'NotebookEdit');
@@ -78,10 +157,10 @@ test('L2 and L3 on Anthropic: file-edit tools deny outside runtime/, ~/.claude/ 
   }
 });
 
-test('the risk implementer sub-agent may edit; every other agent_type may not', () => {
+test('no sub-agent agent_type may edit: the risk implementer exemption is gone', () => {
   const c = ctx({ CC_WORKER_MODE: 'glm' });
   for (const t of ['bajzi:implementer-risk', 'implementer-risk', 'BAJZI:Implementer-Risk']) {
-    assert.strictEqual(edit(c, 'src/x.js', { agent_id: 'a1', agent_type: t }), null, t);
+    isDeny(edit(c, 'src/x.js', { agent_id: 'a1', agent_type: t }), t);
   }
   for (const t of ['bajzi:implementer', 'general-purpose', 'implementer-risky', 'bajzi:implementer-risk-x']) {
     isDeny(edit(c, 'src/x.js', { agent_id: 'a1', agent_type: t }), t);
@@ -100,13 +179,13 @@ test('a GLM provider is never touched', () => {
   assert.strictEqual(logOf(c) + logOf(day), '');
 });
 
-test('Agent/Task: only the read-only and risk agents pass', () => {
+test('Agent/Task: only the read-only agents pass', () => {
   const c = ctx({ CC_WORKER_MODE: 'tight' });
   for (const tool of ['Agent', 'Task']) {
-    for (const t of ['bajzi:implementer', 'bajzi:fixer', 'general-purpose', 'claude', 'statusline-setup', 'my-agent', 'explore', 'PLAN', undefined, '']) {
+    for (const t of ['bajzi:implementer', 'bajzi:implementer-risk', 'implementer-risk', 'bajzi:fixer', 'general-purpose', 'claude', 'statusline-setup', 'my-agent', 'explore', 'PLAN', undefined, '']) {
       isDeny(agent(c, t, tool), `${tool} ${t}`);
     }
-    for (const t of ['bajzi:reviewer', 'BAJZI:Reviewer', 'bajzi:implementer-risk', 'bajzi:plan-critic', 'Explore', 'Plan', 'claude-code-guide']) {
+    for (const t of ['bajzi:reviewer', 'BAJZI:Reviewer', 'bajzi:plan-critic', 'Explore', 'Plan', 'claude-code-guide']) {
       assert.strictEqual(agent(c, t, tool), null, `${tool} ${t}`);
     }
   }
@@ -418,7 +497,7 @@ test('BAJZI_SANDBOX=1: the Edit tools write only <project>/runtime/ and ~/.claud
   isDeny(d, 'Edit hooks');
   for (const tool of ['MultiEdit', 'NotebookEdit']) isDeny(call(c, tool, tool === 'NotebookEdit' ? { notebook_path: path.join(c.home, '.gitconfig') } : { file_path: path.join(c.home, '.gitconfig') }), tool);
   isDeny(edit(c, path.join(c.home, '.gitconfig'), { agent_type: 'bajzi:implementer-risk' }), 'implementer-risk outside the project');
-  assert.strictEqual(edit(c, 'src/x.js', { agent_type: 'bajzi:implementer-risk' }), null);
+  isDeny(edit(c, 'src/x.js', { agent_type: 'bajzi:implementer-risk' }), 'implementer-risk inside the project: no writer agent at L2/L3');
 });
 
 test('BAJZI_SANDBOX=1: CLAUDE_CONFIG_DIR moves the memory allow-list; a plain split-less session keeps the old ~/.claude rule', () => {
@@ -478,8 +557,8 @@ test('F3: BAJZI_SANDBOX=1: a file symlink in runtime/ does not carry a Write out
   if (!link(t, path.join(c.home, '.gitconfig'), path.join(rt, 'gc')) || !link(t, path.join(c.cwd, 'src', 'x.js'), path.join(rt, 'sx'))) return;
   isDeny(w(path.join(rt, 'gc')), 'link to ~/.gitconfig');
   isDeny(w(path.join(rt, 'sx')), 'link to a project source file');
-  // Judged by its real path: the risk agent may write project code directly, so through a link too.
-  assert.strictEqual(edit(c, path.join(rt, 'sx'), { agent_type: 'bajzi:implementer-risk' }), null, 'risk agent, link to a project source file');
+  // Judged by its real path: no agent writes project code on Claude at L2/L3, the risk agent included.
+  isDeny(edit(c, path.join(rt, 'sx'), { agent_type: 'bajzi:implementer-risk' }), 'risk agent, link to a project source file');
   isDeny(edit(c, path.join(rt, 'gc'), { agent_type: 'bajzi:implementer-risk' }), 'risk agent, link to ~/.gitconfig');
   assert.strictEqual(w(path.join(rt, 'plain.js')), null);
 });

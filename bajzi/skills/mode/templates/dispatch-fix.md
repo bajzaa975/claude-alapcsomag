@@ -1,4 +1,4 @@
-model: sonnet (bajzi:fixer) - one fix wave per sprint after review round 1; never the reviewer. What round 2 leaves open goes to the close (owner/debt), never to another fixer.
+model: glm-flash - one fix wave per sprint after review round 1, via glm -p (the fix rounds of a Tier 1 slice: glm, glm_model); never the reviewer. L0 only (`worker --level 0`): sonnet (bajzi:fixer). What round 2 leaves open goes to the close (owner/debt), never to another fixer.
 
 Use this template to dispatch a fixer after a review round returns
 BLOCKING > 0.

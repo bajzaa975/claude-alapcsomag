@@ -36,7 +36,7 @@
 #   2. provider is non-Anthropic otherwise -> SAVER-L3.md, whatever the level
 #      says. This is the MECHANICAL check: a session served by GLM (or any other
 #      non-Anthropic model) can never be handed the L0-L2 text, which promises
-#      Opus reviews it cannot reach.
+#      Claude reviews it cannot reach.
 #   NON-ANTHROPIC = ANTHROPIC_BASE_URL is set and, lowercased, its HOST (scheme,
 #   userinfo, path, query, fragment and port stripped; a backslash ends the host
 #   like a slash, as it does for Node's URL parser) is neither anthropic.com
@@ -45,7 +45,7 @@
 #   empty = Anthropic.
 #   FAIL CLOSED: on a non-Anthropic session whose worker/L3 file is missing or
 #   empty, the hook emits a warning-only systemMessage and NEVER the day-run
-#   table, which would tell a GLM session its reviews are Opus.
+#   table, which would tell a GLM session its reviews are Claude reviews.
 #   3. level = CC_WORKER_MODE (night runner), else this session's level file,
 #      else BAJZI_SESSION_LEVEL (inherited from a parent session), else first
 #      line of $HOME/.claude/worker-mode (`worker` wrapper, a leading UTF-8 BOM
@@ -152,20 +152,25 @@ esac
 block=""
 [ "$dayrun" = "yes" ] && [ -f "$mdir/DAY-RUN-RULES.md" ] && block=$(head -80 "$mdir/DAY-RUN-RULES.md" 2>/dev/null)
 
-# REVIEWER MODELS (spec Invariant 3): the table's REVIEWER is the reviewer allow-list, validated by
+# REVIEWER MODELS (spec Invariant 3): the reviewer allow-list of the served-model check, validated by
 # hooks/node/lib/reviewer-models.js (the one bajzi validator; BAJZI_HOME defaults to this hook's HOME so
 # the tests' fake home holds). Only on an Anthropic session -- a GLM one queues reviews (SAVER-L3.md).
-# Invalid or unreadable list, or no node -> a stated Opus fallback plus a /bajzi:setup warning.
+# No review is launched on entry [0]: it is the MAIN-SESSION launch default (night-run MODEL, the
+# supervisor tick, the day-run Fable-depletion restart); reviews go to the external reviewer
+# (dispatch.md "External reviewer"), the Claude fallback is Sonnet.
+# Invalid or unreadable list, or no node -> a stated warning plus a /bajzi:setup warning.
 if [ -n "$block" ] && [ "$nonanth" = "no" ]; then
     if rv=$(BAJZI_HOME="${BAJZI_HOME:-$HOME}" node "$(dirname "$lib")/node/lib/reviewer-models.js" 2>/dev/null) && [ -n "$rv" ]; then
         block="$block
-REVIEWER MODELS (reviewer allow-list; launch the first): $rv"
+REVIEWER MODELS (allow-list of the served-model check; entry [0] is the main-session launch default, never a reviewer): $rv"
     else
         block="$block
-REVIEWER MODELS: the reviewer allow-list is invalid (${rv:-node unavailable}). Until /bajzi:setup fixes it,
-REVIEWER = Opus (no version id: the newest Opus the account serves), never the provider that wrote the code."
+REVIEWER MODELS: the reviewer allow-list is invalid (${rv:-node unavailable}); every Claude review is counted off-list until /bajzi:setup fixes it."
         warn="$warn reviewer allow-list invalid, run /bajzi:setup."
     fi
+    # both states: the review itself is routed the same way
+    block="$block
+REVIEWER = the external Kimi reviewer (dispatch.md External reviewer); fallback bajzi:reviewer with model sonnet, effort high; never the provider that wrote the code."
 fi
 
 launcher="${BAJZI_SAVER_LAUNCHER:-}"

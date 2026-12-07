@@ -3,7 +3,8 @@ SAVER LEVEL L3 (tight). THIS SESSION RUNS ON GLM. No Anthropic model is reachabl
 MODELS: this top-level session = glm_orchestrator_model (glm-5.4[1m], effort medium); every sub-agent and every `glm -p` dispatch = glm_model (glm-5.4[1m]) / glm_fast_model (glm-5.3-flash).
 PRECEDENCE: at L3 this block OVERRIDES the day-run REVIEW LOOP and its "review, once per sprint ... -> REVIEWER" row. Queuing the review IS how that row is met at L3; no sub-agent here is an Opus review, whatever model name it was given.
 FLASH RUNG: locate/map, tests/lint/build/shellcheck, long-file summaries (summary only) -> glm -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" --model haiku "<task>".
-Everything else, including orchestration and implementation, runs here or via glm -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" "<task>".
+Implement or fix a simple (Tier 2/3) slice -> the flash-rung dispatch above; a Tier 1 or risk-bearing slice, its fix rounds and debugging -> glm -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" "<task>" (glm_model).
+Everything else, including orchestration, runs here.
 REVIEWS: do NOT dispatch review sub-agents, and never call anything a review. For every review the
 work owes (the sprint's one review over its whole range, two rounds max), APPEND the evidence to
 the queue file named in $SAVER_QUEUE_FILE (or, when unset, runtime/review-queue/<sprint>.md):

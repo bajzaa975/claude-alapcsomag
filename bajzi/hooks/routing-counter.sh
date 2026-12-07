@@ -5,10 +5,14 @@
 #
 # A VIOLATION is a dispatch whose tool_input.model is
 #   haiku   at level light, glm or tight (L1-L3: flash work belongs on GLM), or
-#   sonnet  at level glm or tight        (L2-L3: sonnet work belongs on GLM),
+#   sonnet  at level light, glm or tight (L1-L3: code belongs on GLM), or
+#   opus    at level light, glm or tight (L1-L3: Claude keeps the main agent
+#           only; a review goes to the external reviewer, its Claude fallback
+#           to Sonnet),
 # UNLESS a GLM peak refusal (cc-router, exit 75) was logged in the last 10
 # minutes: then GLM was not available and falling back to Claude is correct.
-# opus is never a violation, nor is a bajzi:implementer-risk dispatch. Model names match as substrings, so a full id
+# No sub-agent is exempt: the writer agents (bajzi:implementer-risk included)
+# are refused by the saver guard from L1 up. Model names match as substrings, so a full id
 # (claude-haiku-4-5) counts like the alias.
 #
 # NO MODEL on the dispatch = the model the AGENT DEFINITION pins. For
@@ -123,10 +127,9 @@ fi
 # Still no model = the session default (inherit, built-ins, not found): never counted.
 v="no"
 case "$level:$model" in
-    light:*haiku* | glm:*haiku* | tight:*haiku* | glm:*sonnet* | tight:*sonnet*) v="yes" ;;
+    light:*haiku* | glm:*haiku* | tight:*haiku* | light:*sonnet* | glm:*sonnet* | tight:*sonnet*) v="yes" ;;
+    light:*opus* | glm:*opus* | tight:*opus*) v="yes" ;;
 esac
-# implementer-risk is the saver level's own Claude exception (Tier-1 slices): never a violation.
-printf '%s' "$sub" | grep -Eiq '(^|:)implementer-risk$' && v="no"
 
 if [ "$v" = "yes" ]; then
     peak="${CC_PEAK_LOG:-${HOME:-}/.claude/glm-peak-refusals.log}"

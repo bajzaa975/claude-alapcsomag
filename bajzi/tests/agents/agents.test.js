@@ -149,7 +149,7 @@ test('every shipped bajzi/agents/**/*.md passes the contract', () => {
 // Per agent: exact model and exact tool set. The union allow-list above cannot
 // catch a reviewer that gains Write/Edit/Bash (D1: the reviewer is read-only).
 const PINS = {
-  reviewer: { model: 'opus', tools: ['Read', 'Grep', 'Glob',
+  reviewer: { model: 'sonnet', tools: ['Read', 'Grep', 'Glob',
     'mcp__code-review-graph__detect_changes_tool', 'mcp__code-review-graph__get_review_context_tool'] },
   fixer: { model: 'sonnet', tools: ['Read', 'Edit', 'Grep', 'Glob', 'Bash'] },
   'plan-critic': { model: 'fable', tools: ['Read', 'Grep', 'Glob', 'Bash'] },

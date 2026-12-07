@@ -22,8 +22,8 @@ argument you pass to it or to git (`"<slice-id>"`); `FC` refuses slice ids and c
    to `runtime/dispatch-sizes.log`; the `SKILL-` prefix keeps it apart from the hook's own line.
    **Denied** (the reason starts `dispatch-guard R<n>:`) -> print the reason with its rule id and
    STOP the skill. Never retry with a trimmed or reworded brief; the owner decides.
-   **Exception, `saver-guard:`**: a refusal whose reason starts `saver-guard:` is NOT a stop (L2/L3 on
-   a Claude session blocks writer agents). Run the same brief on GLM: write the agent's own
+   **Exception, `saver-guard:`**: a refusal whose reason starts `saver-guard:` is NOT a stop (L1, L2
+   and L3 on a Claude session refuse every writer agent). Run the same brief on GLM: write the agent's own
    `${CLAUDE_PLUGIN_ROOT}/agents/<agent>.md` body without its frontmatter, a line `---`, then the brief
    file verbatim, to ONE file `runtime/briefs/<slice>-<class>.glm.txt`. From the repo root run
    `glm -p --permission-mode bypassPermissions --settings "${CLAUDE_PLUGIN_ROOT}/lib/worker-deny.settings.json" < runtime/briefs/<slice>-<class>.glm.txt` with the Bash tool,
@@ -34,8 +34,10 @@ argument you pass to it or to git (`"<slice-id>"`); `FC` refuses slice ids and c
    fallback worker cannot run Bash; with the file the launch is approved and its `git push` deny blocks a push. No per-command `--allowedTools`: test commands vary.) Save its stdout as the agent's final message where the table says, then
    `FC log <class> glm:<agent> runtime/briefs/<slice>-<class>.glm.txt allow`. `glm` exit 75 (Z.ai peak)
    -> dispatch the ORIGINAL Agent call again; the guard allows writes in the peak window. Any other
-   non-zero exit -> print it and STOP. Tier 1 slices use `bajzi:implementer-risk`, which the guard
-   allows, so they never take this path.
+   non-zero exit -> print it and STOP. Tier 1 slices take this path too: `bajzi:implementer-risk`
+   is refused like every writer agent. Rung: a simple (Tier 2/3) slice runs with `--model haiku`
+   (the flash model); a Tier 1 slice and the fix rounds of one run without it (`glm_model`).
+   `bajzi:implementer`, `bajzi:implementer-risk` and `bajzi:fixer` are L0 only (`worker --level 0`).
    **Split session** (`BAJZI_SPLIT=1`, Linux sandbox): only `glm`, `git add`, `git commit` and the `FC` calls
    write into the project. Branch creation, `git switch`/`checkout`/`merge`/`pull`/`fetch` and the other
    `gh` calls run as `glm -p --permission-mode bypassPermissions --settings "${CLAUDE_PLUGIN_ROOT}/lib/worker-deny.settings.json" "<git/gh task>"` (same brief form), never directly.
@@ -57,9 +59,10 @@ argument you pass to it or to git (`"<slice-id>"`); `FC` refuses slice ids and c
 
 ## External reviewer
 
-Used only by `/bajzi:review` (class `review` or `rereview`), decided per round, in this order:
+Used only by `/bajzi:review` (class `review` or `rereview`), decided per round, in this order. The
+"normal Agent reviewer" below is `bajzi:reviewer` with model `sonnet`, effort `high`: never Opus and never entry [0] of the reviewer allow-list (the main-session launch default).
 
-1. The slice file `runtime/slices/<slice-id>.md` exists and has a `tier: 1` line (explicit Tier 1) and the switch is not `kimi` -> the normal Agent reviewer (Opus). An unknown or missing tier, or any tier under switch `kimi`, follows the switch (rules 2-4).
+1. The slice file `runtime/slices/<slice-id>.md` exists and has a `tier: 1` line (explicit Tier 1) and the switch is not `kimi` -> the normal Agent reviewer (Sonnet). An unknown or missing tier, or any tier under switch `kimi`, follows the switch (rules 2-4).
 2. Else read the switch with `worker --reviewer`: `opus`, or `worker` missing -> the normal Agent reviewer.
 3. Switch `glm` while the session level (the `level` line of `worker --status`) is L2 or L3 -> the normal Agent reviewer; print one line saying the GLM reviewer was refused because GLM wrote the code.
 4. Switch `kimi` or `glm` -> external path: write the `${CLAUDE_PLUGIN_ROOT}/agents/reviewer.md` body without its frontmatter, a line `---`, then the brief verbatim, then a last line `In the findings header write reviewer: <provider>.`, to `runtime/briefs/<slice>-<class>.<provider>.txt`. From the repo root run

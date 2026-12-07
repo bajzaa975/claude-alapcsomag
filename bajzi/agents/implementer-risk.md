@@ -1,6 +1,6 @@
 ---
 name: implementer-risk
-description: Implements one Tier 1 slice.
+description: Implements one Tier 1 slice. L0 only (worker --level 0); at L1-L3 code is written by glm -p.
 model: sonnet
 effort: high
 tools: Read, Edit, Write, Grep, Glob, Bash

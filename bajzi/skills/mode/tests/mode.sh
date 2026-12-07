@@ -560,8 +560,8 @@ rm -f "$FAKE_HOME/.claude/worker-mode"
 # --- case 12: routing-violation counter (PostToolUse on Agent) ---
 #
 # Same gate and level as the SessionStart hook (both source hooks/lib-saver-level.sh).
-# A violation = haiku at L1/L2/L3, or sonnet at L2/L3, unless a GLM peak refusal was
-# logged in the last 10 min. The counter must print {} and exit 0 on EVERY path.
+# A violation = haiku, sonnet or opus at L1/L2/L3 (GLM-only coders: Claude keeps the main
+# agent and Haiku search), unless a GLM peak refusal was logged in the last 10 min. The counter must print {} and exit 0 on EVERY path.
 CNT="$BAJZI_DIR/hooks/routing-counter.sh"
 viol="$FAKE_CWD/runtime/routing-violations.log"; rm -f "$viol" "$TMP/peak.log"
 printf 'day-run\n' > "$FAKE_HOME/.claude/bajzi-mode"; rm -f "$FAKE_HOME/.claude/worker-mode"
@@ -574,13 +574,17 @@ out=$(cnt haiku CC_WORKER_MODE=light); rc=$?
 [ "$out" = "{}" ] && [ "$rc" -eq 0 ] && pass "12a counter prints {} and exits 0" || fail "12a" "rc=$rc $out"
 grep -q 'level=light model=haiku' "$viol" 2>/dev/null && pass "12b L1 + haiku is logged" || fail "12b" "no line"
 rm -f "$viol"; cnt sonnet CC_WORKER_MODE=light >/dev/null
-[ ! -s "$viol" ] && pass "12c L1 + sonnet is NOT a violation" || fail "12c" "$(cat "$viol")"
+grep -q 'level=light model=sonnet' "$viol" 2>/dev/null && pass "12c L1 + sonnet is logged (no Claude writer agent at L1)" || fail "12c" "missing"
 cnt sonnet CC_WORKER_MODE=glm >/dev/null
 grep -q 'level=glm model=sonnet' "$viol" 2>/dev/null && pass "12d L2 + sonnet is logged" || fail "12d" "missing"
+rm -f "$viol"; cnt opus CC_WORKER_MODE=light >/dev/null
+grep -q 'level=light model=opus' "$viol" 2>/dev/null && pass "12e L1 + opus sub-agent is logged (entry [0] is the launch default, never a reviewer)" || fail "12e" "missing"
 rm -f "$viol"; cnt opus CC_WORKER_MODE=tight >/dev/null
-[ ! -s "$viol" ] && pass "12e opus is never a violation" || fail "12e" "$(cat "$viol")"
+grep -q 'level=tight model=opus' "$viol" 2>/dev/null && pass "12e' L3 + opus sub-agent is logged" || fail "12e'" "missing"
 rm -f "$viol"; printf '{"tool_name":"Agent","tool_input":{"model":"sonnet","subagent_type":"bajzi:implementer-risk"},"cwd":"%s"}' "$FAKE_CWD" | cnt_raw CC_WORKER_MODE=glm >/dev/null
-[ ! -s "$viol" ] && pass "12r L2 + bajzi:implementer-risk (sonnet) is not logged" || fail "12r" "$(cat "$viol")"
+grep -q 'level=glm model=sonnet' "$viol" 2>/dev/null && pass "12r L2 + bajzi:implementer-risk (sonnet) is logged: the exemption is gone" || fail "12r" "missing"
+rm -f "$viol"; cnt opus CC_WORKER_MODE=claude >/dev/null
+[ ! -s "$viol" ] && pass "12e'' L0 + opus never logs (the all-Claude override)" || fail "12e''" "$(cat "$viol")"
 rm -f "$viol"; printf '%s entry=glm\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" > "$TMP/peak.log"
 cnt haiku CC_WORKER_MODE=light >/dev/null
 [ ! -s "$viol" ] && pass "12f within 10 min of a peak refusal -> not logged" || fail "12f" "$(cat "$viol")"
@@ -671,7 +675,7 @@ grep -q 'level=light model=haiku' "$viol" 2>/dev/null && pass "12q2 plugin:name 
 rm -f "$viol"
 # an explicit tool_input.model wins over the definition.
 printf '{"tool_input":{"subagent_type":"proj-rev","model":"opus"},"cwd":"%s"}' "$FAKE_CWD" | cnt_raw CC_WORKER_MODE=tight >/dev/null
-[ ! -s "$viol" ] && pass "12r explicit tool_input.model overrides the frontmatter" || fail "12r" "$(cat "$viol")"
+grep -q 'level=tight model=opus' "$viol" 2>/dev/null && pass "12r explicit tool_input.model (opus) overrides the sonnet frontmatter" || fail "12r" "$(cat "$viol")"
 rm -rf "$FAKE_CWD/.claude" "$FAKE_HOME/.claude/agents" "$FAKE_HOME/.claude/plugins" "$viol"
 # 12s: the hook fires for both tool names (Agent; Task on older CLI builds).
 HOOKS_JSON="$BAJZI_DIR/hooks/hooks.json"
@@ -977,7 +981,8 @@ done
 
 # --- case 15: the reviewer allow-list line (spec Invariant 3) ---
 # day-run on a Claude session appends REVIEWER MODELS from $HOME/.claude/bajzi/config.json; an
-# invalid list (GLM id, missing, malformed, empty) gets the stated Opus fallback + a setup warning;
+# invalid list (GLM id, missing, malformed, empty) gets a stated warning + a setup warning; no
+# review is launched on entry [0] (the main-session launch default): Kimi reviews, Sonnet is the fallback;
 # a non-Anthropic session never gets the line.
 rm -f "$FAKE_CWD/runtime/bajzi-mode" "$FAKE_HOME/.claude/worker-mode"
 printf 'day-run
@@ -986,21 +991,23 @@ RMCFG="$FAKE_HOME/.claude/bajzi/config.json"
 mkdir -p "$FAKE_HOME/.claude/bajzi"
 printf '{"reviewer_models": ["claude-a-1", "claude-b-2"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME=)"
-expect "15a valid list -> REVIEWER MODELS line, in order" "$out" 'REVIEWER MODELS (reviewer allow-list; launch the first): claude-a-1, claude-b-2' 'REVIEWER = Opus'
+expect "15a valid list -> REVIEWER MODELS allow-list line, in order" "$out" 'REVIEWER MODELS (allow-list of the served-model check; entry \[0\] is the main-session launch default, never a reviewer): claude-a-1, claude-b-2' 'REVIEWER = Opus'
+expect "15a' REVIEWER = the external Kimi reviewer, Sonnet fallback; never 'launch the first'" "$out" 'REVIEWER = the external Kimi reviewer (dispatch.md External reviewer); fallback bajzi:reviewer with model sonnet, effort high; never the provider that wrote the code.' 'launch the first'
 expect "15a rules tail still intact" "$out" 'Day-run never merges\.'
 expect_msg "15a no setup warning on a valid list" "$out" 'day-run mode active' 'bajzi:setup'
 printf '{"reviewer_models": ["claude-a-1", "glm-5.3"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME=)"
-expect "15b GLM id voids the list -> Opus fallback" "$out" 'REVIEWER = Opus (no version id' 'launch the first): claude-a-1'
+expect "15b GLM id voids the list -> stated warning, no id printed" "$out" 'REVIEWER MODELS: the reviewer allow-list is invalid' 'claude-a-1,'
+expect "15b' invalid list: REVIEWER is still the external Kimi reviewer, never Opus" "$out" 'REVIEWER = the external Kimi reviewer (dispatch.md External reviewer); fallback bajzi:reviewer with model sonnet, effort high' 'REVIEWER = Opus'
 expect_msg "15b warns: run /bajzi:setup" "$out" 'reviewer allow-list invalid, run /bajzi:setup'
 for bad in '{"reviewer_models": [' '{"reviewer_models": []}' '{"other": 1}'; do
     printf '%s' "$bad" > "$RMCFG"
     out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME=)"
-    expect "15c invalid list ($bad) -> Opus fallback" "$out" 'REVIEWER = Opus (no version id'
+    expect "15c invalid list ($bad) -> stated warning" "$out" 'REVIEWER MODELS: the reviewer allow-list is invalid' 'REVIEWER = Opus'
 done
 rm -f "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME=)"
-expect "15d missing config -> Opus fallback" "$out" 'REVIEWER = Opus (no version id'
+expect "15d missing config -> stated warning, never Opus" "$out" 'REVIEWER MODELS: the reviewer allow-list is invalid' 'REVIEWER = Opus'
 printf '{"reviewer_models": ["claude-a-1"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= "$ZAI")"
 expect "15e non-Anthropic session: no REVIEWER MODELS line" "$out" 'SAVER LEVEL L3' 'launch the first)'
@@ -1379,13 +1386,13 @@ out=$(printf '{"session_id":"sB","prompt":"x \\"session_id\\":\\"sA\\"","cwd":"%
     | sclean HOME="$FAKE_HOME" CLAUDE_PLUGIN_ROOT="$FAKE_ROOT" BAJZI_SAVER_LAUNCHER=bash bash "$HOOK_SH")
 expect "17i an escaped session_id inside a string is ignored -> sB's L2" "$out" 'SAVER LEVEL L2' 'SAVER LEVEL L3'
 
-# 17j-l: the routing counter counts against THIS session's level. Machine default glm (sonnet is
-# a violation at L2), session sA set light (sonnet is fine at L1).
+# 17j-l: the routing counter counts against THIS session's level. Machine default glm, session
+# sA set light: sonnet is a violation at both (GLM-only coders from L1 up).
 printf 'light\n' > "$SESS/sA.level"; rm -f "$viol"
 cpay() { printf '{"session_id":"%s","tool_name":"Agent","tool_input":{"model":"%s"},"cwd":"%s"}' "$1" "$2" "$FAKE_CWD"; }
 cnts() { sclean HOME="$FAKE_HOME" CC_PEAK_LOG="$TMP/peak.log" CLAUDE_PROJECT_DIR="$TMP/nocwd" bash "$CNT"; }
 out=$(cpay sA sonnet | cnts); rc=$?
-[ "$out" = "{}" ] && [ "$rc" -eq 0 ] && [ ! -s "$viol" ] && pass "17j counter: session sA at L1 + sonnet -> not a violation" || fail "17j" "rc=$rc $out $(cat "$viol" 2>&1)"
+[ "$out" = "{}" ] && [ "$rc" -eq 0 ] && grep -q 'level=light model=sonnet' "$viol" 2>/dev/null && pass "17j counter: session sA at L1 + sonnet -> logged" || fail "17j" "rc=$rc $out $(cat "$viol" 2>&1)"
 cpay sB sonnet | cnts >/dev/null
 grep -q 'level=glm model=sonnet' "$viol" 2>/dev/null && pass "17k counter: session sB on the machine default L2 + sonnet -> logged" || fail "17k" "$(cat "$viol" 2>&1)"
 rm -f "$viol"; cpay ../x sonnet | cnts >/dev/null
