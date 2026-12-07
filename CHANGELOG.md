@@ -2,7 +2,7 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
-## Unreleased
+## 1.62.1
 - Fixed: /bajzi:review sends a review with an unknown tier (no slice file, the usual lone-slice case) to the `worker --reviewer` provider (Kimi/GLM); only an explicit Tier 1 slice stays on Opus. Before, every lone-slice review went to Opus and the switch was never consulted.
 
 ## 1.62.0
