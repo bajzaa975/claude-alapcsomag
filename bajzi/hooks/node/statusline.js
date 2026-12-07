@@ -1,6 +1,6 @@
 'use strict';
 // Claude Code statusLine command. Installed by /bajzi:setup to ~/.claude/bajzi/statusline.js
-// (+ lib/). Line: model (effort) · Lx · branch* · task · ◎ goal N evals Xm · ▓▓░░ NN% /400k · 5h NN% · 7d NN% · GLM NN% · Qn · peak ...
+// (+ lib/). Line: model (effort) · Lx · branch* · task · ◎ goal N evals Xm · <used>k / <window> · Limit: <n>k · 5h NN% · 7d NN% · GLM NN% · Qn · peak ...
 // Missing data = that field is omitted; never an error text. Side effects: writes the ctx
 // bridge <tmpdir>/bajzi-ctx-<session_id>.json ({used_pct, used_tokens, ts}) that hooks/node/context-guard.js reads, and AFTER the
 // line is out, <status dir>/<session_id>.line.json for an external orchestrator (spec §6.5, writeLine).
@@ -55,11 +55,17 @@ function fmtWindow(n) {
   return k >= 1000 ? `${Math.round(k / 100) / 10}M` : `${k}k`;
 }
 
-function bar(used, color, win) {
-  const filled = Math.round(used / 10);
-  const text = '\u2593'.repeat(filled) + '\u2591'.repeat(10 - filled) + ' ' + used + '%' + (win ? ' /' + fmtWindow(win) : '');
+// Same parse rule as context-guard.js limitFrom: a positive integer string, else null.
+const limitFrom = v => (typeof v === 'string' && /^[0-9]+$/.test(v) && Number(v) > 0 ? Number(v) : null);
+const wholeK = n => Math.round(n / 1000) + 'k';
+
+// "<used>k / <window>[ · Limit: <n>k]", green < soft, yellow >= soft, red >= hard (hard only when set).
+function ctxField(tokens, win, env, color) {
+  const lim = limitFrom(env.ORCH_CTX_LIMIT_TOKENS);
+  const hard = limitFrom(env.ORCH_CTX_HARD_TOKENS);
+  const text = wholeK(tokens) + (win ? ' / ' + fmtWindow(win) : '') + (lim ? SEP + 'Limit: ' + wholeK(lim) : '');
   if (!color) return text;
-  const c = used >= 50 ? C.red : used >= 40 ? C.yellow : C.green;
+  const c = hard && tokens >= hard ? C.red : tokens >= (lim || 200000) ? C.yellow : C.green;
   return c + text + C.reset;
 }
 
@@ -102,8 +108,8 @@ function render(input, opts = {}) {
   if (task) out.push(task);
   const goal = parts.goalStatus({ transcriptPath: inp.transcript_path, sessionId: inp.session_id, nowMs });
   if (goal) out.push(`\u25ce goal ${goal.evals} eval${goal.evals === 1 ? '' : 's'} ${fmtMins(goal.setAt === null ? 0 : Math.max(0, Math.floor((nowMs - goal.setAt) / 60000)))}`);
-  const used = usedPct(inp);
-  if (used !== null) out.push(bar(used, color, windowSize(inp)));
+  const tokens = usedTokens(inp);
+  if (tokens !== null) out.push(ctxField(tokens, windowSize(inp), env, color));
   const lim = obj(inp.rate_limits);
   const h5 = numOr(obj(lim.five_hour).used_percentage);
   if (h5 !== undefined) out.push(`5h ${Math.round(h5)}%`);

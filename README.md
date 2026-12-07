@@ -106,7 +106,7 @@ Check the install with `claude plugin list`.
   OS sandbox on top.
 - **Output compression** — `/bajzi:setup` installs `rtk`, which compresses command output. A
   `noise-filter` hook also keeps loud install/build output out of the context (exit code preserved).
-- **Status line** — model, saver level, branch, task, context percentage, GLM share, open
+- **Status line** — model, saver level, branch, task, context tokens, GLM share, open
   review-queue count, plan usage and a peak-window hint.
 - **Context guard** — warns at 200k tokens (or at `ORCH_CTX_LIMIT_TOKENS` tokens) and, when
   `ORCH_CTX_HARD_TOKENS` is set, blocks tool calls from that many tokens except writing or reading
