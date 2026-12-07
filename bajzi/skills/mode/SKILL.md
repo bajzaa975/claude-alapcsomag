@@ -96,23 +96,29 @@ summaries, 4 first-round fixes, 5 implementing.
 | Level | GLM flash rung (`glm_fast_model`) | GLM rung (`glm_model`) | Stays on Claude | Target GLM share |
 |---|---|---|---|---|
 | **L0 Claude** | - | - | everything | 0% |
-| **L1 Light** | 1-3 (replaces haiku) + implement/fix of a simple (Tier 2/3) slice | a Tier 1 / risk-bearing slice, its fix rounds, debugging | the main agent (Opus), haiku search/locate; reviews on Kimi (Claude fallback: Sonnet) | 20-30% |
-| **L2 Optimized** (shown `L2 (Opt.)`) | the L1 rung | the L1 rung + documents > 100 lines | the main agent (Opus); reviews on Kimi (Claude fallback: Sonnet) | 60-70% |
-| **L3 Tight** | tests/lint/build, long-file summaries, implement/fix of a simple slice (locate runs on `glm_model` here) | the L2 rung + locate, orchestration, Tier-2 findings | nothing; the review runs in the session on Kimi (fallback: GLM-5.4 at effort max), SAVER-L3.md | 85-90% build-phase |
+| **L1 Light** | 1-3 (replaces haiku) + implement/fix of a simple (Tier 2/3) slice | a Tier 1 / risk-bearing slice, its fix rounds, debugging | the main agent (Opus), haiku search/locate; reviews on the Sonnet reviewer, effort high | 20-30% |
+| **L2 Optimized** (shown `L2 (Opt.)`) | the L1 rung | the L1 rung + documents > 100 lines | the main agent (Opus); reviews on Kimi (Claude fallback: Sonnet); when GLM fails, the Claude fallback column of the L2 table (Haiku for flash classes, Sonnet for GLM classes) | 60-70% |
+| **L3 Tight** | tests/lint/build, long-file summaries, implement/fix of a simple slice (locate runs on `glm_model` here) | the L2 rung + locate, orchestration | nothing; the review runs in the session on Kimi (fallback: GLM-5.4 at effort max), SAVER-L3.md | 85-90% build-phase |
 
 Claude keeps two roles at L1-L3: the main agent (Opus) and haiku for search/locate. No Claude
-model writes code there: the saver guard refuses every writer sub-agent from L1 up, and at L2/L3
-the main thread's own code writes too. L0 (`worker --level 0`) is the all-Claude override.
+model writes code there by default: the saver guard refuses every writer sub-agent from L1 up, and at L2/L3
+the main thread's own code writes too. One exception, at L2 only: when `glm` exits 75 or a GLM dispatch
+fails twice, the L2 table's Claude fallback column takes the task (`bajzi:implementer`,
+`bajzi:implementer-risk` or `bajzi:fixer` with model haiku or sonnet stated on the dispatch, effort
+high; Haiku for the flash classes, Sonnet for the GLM classes). L0 (`worker --level 0`) is the all-Claude override.
 
 GLM models (`~/.claude/cc-router.json`): a top-level GLM session (the L3 orchestrator) runs on
 `glm_orchestrator_model` (default `glm-5.4[1m]`, effort `high` at L3, `medium` at L2; env `GLM_ORCHESTRATOR_EFFORT` or `glm_orchestrator_effort` overrides it); its sub-agents and every `glm -p` dispatch, GLM rung and
-flash rung alike, run on `glm_model` (default `glm-5.4[1m]`, effort `medium`, `glm_effort`) / `glm_fast_model` (default `glm-5.3-flash`). At L1/L2, at the Z.ai peak (06:00-10:00 UTC) the GLM rung falls back to Claude.
+flash rung alike, run on `glm_model` (default `glm-5.4[1m]`, default effort `medium`, `glm_effort`) / `glm_fast_model` (default `glm-5.3-flash`). At L1/L2, at the Z.ai peak (06:00-10:00 UTC) the GLM rung falls back to Claude.
 At L3 the dispatch lines carry their own `--effort` per task class (`SAVER-L3.md`: locate `glm_model` high; tests, long-file reads and fixing a simple slice flash high; writing a simple slice flash low; a Tier 1 / risk-bearing slice and debugging `glm_model` max).
+At L2 every dispatch line carries `--effort high`, on the flash rung or on `glm_model` (`SAVER-RULES.md`, the L2 table).
 
 Fixed rules, all levels: a risk-bearing slice is implemented on GLM only from `glm_model` up, never
 on the flash rung; GLM never reviews GLM's
 code as a substitute for the external (Kimi) review - the one exception is the L3 fallback on `glm_model` at effort `max` after a failed Kimi launch; elsewhere the review is queued, never downgraded; the GLM
-peak-window ban applies at every level that uses GLM (L1-L3), enforced by the shim: at L2/L3 a peak exit (75) stops the work (no Claude fallback), at L1 the task runs on Claude.
+peak-window ban applies at every level that uses GLM (L1-L3), enforced by the shim: at L3 a peak exit (75)
+stops the work (no Claude fallback), at L2 the task runs on the Claude fallback column of the L2 table
+(Haiku or Sonnet, never Opus), at L1 on the Claude model the day-run table names.
 
 - `worker --level N` sets the level (0=claude, 1=light, 2=glm, 3=tight). Typed by the owner
   as `! worker --level N` in the prompt it sets THIS session's level only - other running sessions keep

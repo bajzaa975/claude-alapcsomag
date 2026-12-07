@@ -1,6 +1,6 @@
 ---
 name: implementer-risk
-description: Implements one Tier 1 slice. L0 only (worker --level 0); at L1-L3 code is written by glm -p.
+description: Implements one Tier 1 slice. L0 (worker --level 0), and at L2 the Claude fallback after a GLM failure (model haiku or sonnet on the dispatch); at L1 and L3 code is written by glm -p.
 model: sonnet
 effort: high
 tools: Read, Edit, Write, Grep, Glob, Bash

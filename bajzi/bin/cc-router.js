@@ -480,7 +480,7 @@ if (provider === 'glm' && process.env.CC_GLM_PEAK_OK !== '1') {
     try { fs.mkdirSync(path.dirname(log), { recursive: true }); fs.appendFileSync(log, now.toISOString() + ' entry=' + entry + '\n'); } catch (_) {}
     die('GLM refused: Z.ai peak window 14:00-18:00 UTC+8 (' + fmtLocal(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 6))) +
         '-' + fmtLocal(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 10))) + ' local) costs 3x quota. ' +
-        'At saver level L2/L3 stop here (no Claude fallback); below L2 do the task on Claude. Set CC_GLM_PEAK_OK=1 to override.', 75);
+        'At saver level L3 stop here (no Claude fallback); at L2 and below do the task on Claude (L2: the fallback column of its table). Set CC_GLM_PEAK_OK=1 to override.', 75);
   }
 }
 

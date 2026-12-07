@@ -3,7 +3,9 @@
 // (started with plain `claude`, not `worker`) may not write code itself; writing is GLM's job
 // (`glm -p`). Active only with the saver gate open (CC_WORKER_MODE set, or day-run on: the same
 // rule as lib-saver-level.sh:saver_resolve) and an Anthropic provider: the write rules need
-// level >= 2, the Agent rule (no Claude writer sub-agent) level >= 1. Edit/Write
+// level >= 2, the Agent rule (no Claude writer sub-agent) level >= 1. One exception at L2: the Claude
+// fallback writers (FALLBACK_WRITERS) pass with model haiku or sonnet stated on the dispatch, and
+// such a sub-agent's own Edit/Write passes. Edit/Write
 // outside runtime/, ~/.claude/ and tmpdir, a writing sub-agent, and an obvious Bash/PowerShell file
 // write are denied (the last not with BAJZI_SANDBOX=1: a Linux `split` session, where the OS sandbox
 // judges shell writes); `worker --level/--set` is denied always (the user types `! worker --level N`).
@@ -21,7 +23,13 @@ const { peakStatus } = require('./lib/peak');
 const RULE = 'saver-guard';
 const EDIT_TOOLS = /^(?:Edit|Write|MultiEdit|NotebookEdit)$/;
 const BUILTIN_AGENTS = new Set(['Explore', 'Plan', 'claude-code-guide']);   // case-sensitive
-const BAJZI_AGENTS = new Set(['bajzi:reviewer', 'bajzi:plan-critic']);   // case-insensitive; no writer agent at any saver level (GLM writes)
+const BAJZI_AGENTS = new Set(['bajzi:reviewer', 'bajzi:plan-critic']);   // case-insensitive; read-only at every saver level
+// The Claude fallback writers of the L2 table (SAVER-RULES.md: after `glm` exit 75 or two failed GLM runs). L2 only, and only
+// with model haiku or sonnet stated on the dispatch (an id of theirs too): no model or opus is refused. The same names, read from
+// `agent_type`, let that sub-agent's own Edit/Write through (inside the project only): a writer that may be dispatched may write.
+// L1 and L3 refuse them.
+const FALLBACK_WRITERS = /(?:^|:)(?:implementer|implementer-risk|fixer)$/i;
+const FALLBACK_MODEL = /^(?:claude-)?(?:haiku|sonnet)(?:-\d.*)?(?:\[1m\])?$/i;   // haiku, sonnet, an id of theirs, the [1m] suffix; nothing else
 const WS = /[ \t\n\v\f\r]/g;
 const WORKER_LEVEL = /(?:^|[\s;&|(`'"/\\])(?:worker(?:\.cmd)?|cc-router(?:\.js)?)(?=[\s;&|)`'"]|$)[^;&|\n]*?(?<![\w-])(?:--?)?(?:level|set)(?![-\w])/i;
 const SEP = String.raw`(?:^|[\s;&|(])`;   // a command word starts the text or follows a space/separator
@@ -41,7 +49,7 @@ const HEREDOC = /(?<!<)<<-?(?!<)[ \t]*(['"]?)([A-Za-z_]\w*)\1[^\n]*[\s\S]*?\n[ \
 const CODE_DIRS = new Set(['skills', 'agents', 'commands', 'hooks']);   // a .md here is plugin code (prompts, hooks), never a note
 const SINKS =/^(?:\/dev\/null|&[\d-]|\$null)$/i;
 
-const blockedReason = n => `saver-guard: this session is at L${n} but runs on Claude (started with plain claude). Writing code is GLM's job here: run it as glm -p with the brief on stdin (Bash run_in_background), or relaunch the session with worker. Risk slices (Tier 1) and debugging: glm -p on glm_model (glm-5.4). A design doc or spec you author yourself: write it under runtime/ (allowed), then have glm -p copy it byte-for-byte to its place (cp, then cmp). Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md) and files the owner lists in ~/.claude/bajzi/saver-data-paths are allowed. Owner override: type ! worker --level 0 in the prompt.`;
+const blockedReason = n => `saver-guard: this session is at L${n} but runs on Claude (started with plain claude). Writing code is GLM's job here: run it as glm -p with the brief on stdin (Bash run_in_background), or relaunch the session with worker. Risk slices (Tier 1) and debugging: glm -p on glm_model (glm-5.4). At L2 only, after glm exit 75 or two failed glm runs, the Claude fallback writers pass: bajzi:implementer, bajzi:implementer-risk or bajzi:fixer with model haiku or sonnet stated on the dispatch (never without a model, never opus). A design doc or spec you author yourself: write it under runtime/ (allowed), then have glm -p copy it byte-for-byte to its place (cp, then cmp). Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md) and files the owner lists in ~/.claude/bajzi/saver-data-paths are allowed. Owner override: type ! worker --level 0 in the prompt.`;
 const PROTECTED_REASON = 'saver-guard: this file controls the saver guard or the saver level; only the owner may change it (type it as a ! command in the prompt, which bypasses hooks).';
 const SPLIT_REASON = 'saver-guard: in a split session write scratch files with the shell; the Edit tools write only <project>/runtime/ and ~/.claude/projects/*/memory/ outside the project, and never <project>/.git or <project>/.githooks; any other file (hooks, git config, settings) is changed by the owner only (type it as a ! command in the prompt).';
 const HOME_VAR = /^(?:~|\$\{HOME\}|\$HOME|\$env:(?:HOME|USERPROFILE))(?=$|[/\\])/i;
@@ -223,6 +231,11 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
     const off = (host !== null && host !== 'anthropic.com' && !host.endsWith('.anthropic.com')) || !gate;
     const idle = off || level < 2;
     if ((off || level < 1) && isAgent) return null;
+    // L2 fallback writer, dispatch: one of the three writer agents with model haiku or sonnet stated.
+    const fallbackDispatch = level === 2 && isAgent
+      && FALLBACK_WRITERS.test(typeof ti.subagent_type === 'string' ? ti.subagent_type : '') && typeof ti.model === 'string' && FALLBACK_MODEL.test(ti.model.trim());
+    // The same, read from agent_type: the sub-agent's own Edit/Write (rule 1 allows it inside the project only).
+    const fallbackAgent = level === 2 && FALLBACK_WRITERS.test(typeof input.agent_type === 'string' ? input.agent_type : '');
 
     // BAJZI_SANDBOX=1 (a Linux `split` session): the Edit tools are the only unsandboxed write path, so they get the narrow list.
     // Anything wider (~/.claude/hooks, ~/.gitconfig) lets a Write turn the excluded `git commit` into an unsandboxed hook run.
@@ -277,6 +290,7 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
     const memOk = r => /^[^/]+\/memory\/./.test(r);
     const inDir = (k, n, mem) => k.startsWith(`${n}/`) && (!mem || memOk(k.slice(n.length + 1)));
     const inProj = k => names(proj).some(n => k.startsWith(`${n}/`));
+    const inGit = fm => [path.join(proj, '.git'), path.join(proj, '.githooks')].some(d => fm.some(k => names(d).some(n => k === n || k.startsWith(`${n}/`))));
     const shellWritable = k => [tmpdir, posixTmp].filter(Boolean).some(r => names(r).some(n => k === n || k.startsWith(`${n}/`)));   // no project exception: the dirs between the root and the project stay shell-writable
     const splitAllowed = a => {
       const [l, ...real] = forms(a);
@@ -341,17 +355,19 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
       if (idle) return protectedPath(raw, true) ? blocked(PROTECTED_REASON) : null;
       if (protectedPath(raw)) return blocked(PROTECTED_REASON);   // never relaxes, not even in peak
       // Outside the project, a tmpdir nested inside it (the shell writes it), and the project's .git/.githooks (the excluded `git commit` runs hooks and git config unsandboxed): no agent or peak relaxation.
+      const fm = forms(abs(raw));
+      // A fallback writer edits INSIDE the project only: every form of the target under <project>, none under its .git/.githooks.
+      // Outside the project, shell writes and the protected files stay denied for it.
+      const writer = fallbackAgent && fm.every(inProj) && !inGit(fm);
       if (sandbox) {
-        const a = abs(raw);
-        const fm = forms(a);
-        const ok = splitAllowed(a);
+        const ok = splitAllowed(abs(raw));
         // Same deny either way; the log tells a harmless scratch file (every form in a shell-writable root, none in the project) from a code write.
-        if ((!ok && !fm.every(inProj)) || fm.some(shellWritable) || [path.join(proj, '.git'), path.join(proj, '.githooks')].some(d => fm.some(k => names(d).some(n => k === n || k.startsWith(`${n}/`))))) return blocked(SPLIT_REASON, fm.every(shellWritable) && !fm.some(inProj) ? 'scratch' : 'blocked');
-        write = !ok;
-      } else write = !allowed(raw);
+        if ((!ok && !fm.every(inProj)) || fm.some(shellWritable) || inGit(fm)) return blocked(SPLIT_REASON, fm.every(shellWritable) && !fm.some(inProj) ? 'scratch' : 'blocked');
+        write = !ok && !writer;
+      } else write = !allowed(raw) && !writer;
     } else if (isAgent) {
       const t = typeof ti.subagent_type === 'string' ? ti.subagent_type : '';
-      write = !(BUILTIN_AGENTS.has(t) || BAJZI_AGENTS.has(t.toLowerCase()));
+      write = !(BUILTIN_AGENTS.has(t) || BAJZI_AGENTS.has(t.toLowerCase()) || fallbackDispatch);
     } else {
       if (typeof ti.command !== 'string') return null;
       const cmd = ti.command.replace(/\\\r?\n/g, ' ');   // bash joins a backslash-newline

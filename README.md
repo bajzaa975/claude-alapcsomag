@@ -90,9 +90,12 @@ Check the install with `claude plugin list`.
 
 - **Saver levels L0-L3** — how much work moves to the cheaper Z.ai GLM models. L0 `claude`: all
   work on Claude (default). L1 `light`: flash-class work (locate/map, tests/lint/build, long-file
-  summaries) goes to GLM. L2 `glm`: also implementation, fixes and document writing (via
-  `glm -p`); risk slices, debugging and every review stay on Claude. L3 `tight`: the whole session
-  runs on GLM and reviews are queued instead of performed. Set with `worker --level 0|1|2|3`.
+  summaries) and a simple slice with its fixes go to the GLM flash model, a risk slice and
+  debugging to `glm_model`; every review runs on the `reviewer` agent on sonnet. L2 `glm`: the same
+  classes plus long documents, all via `glm -p` at effort high, from a Claude main session; reviews
+  on Kimi; when GLM fails, a Claude fallback column (Haiku or Sonnet) takes the task. L3 `tight`:
+  the whole session runs on GLM, with a table of model and effort per task class; reviews run in
+  the session on Kimi (a night run queues them). Set with `worker --level 0|1|2|3`.
 - **`glm` / `worker` / `ccr` shims** — launchers around `cc-router.js`, no daemon. `glm` always
   runs on GLM, `worker` follows the saved saver level, `ccr` is the compatibility entry point.
   Models are set in `~/.claude/cc-router.json` (`glm_orchestrator_model`, `glm_model`,
@@ -121,7 +124,7 @@ Check the install with `claude plugin list`.
   locating, mapping, tests/lint/build and long-file summaries go to haiku; documents and every
   slice (risk-bearing ones too) to sonnet; debugging keeps an opus rung; each sprint's one diff review to the external Kimi reviewer
   (Claude fallback: the `reviewer` agent on sonnet). The table is the L0 base: at the saver levels L1-L3 no Claude model writes
-  code (the slices and their fixes go to `glm -p`; see Saver levels). Design and planning stay on the session's own model. Escalation ladder:
+  code by default (the slices and their fixes go to `glm -p`; at L2 a Claude fallback column applies when GLM fails; see Saver levels). Design and planning stay on the session's own model. Escalation ladder:
   sonnet round 1, fresh sonnet round 2, the orchestrator round 3, then park (debugging keeps an opus rung).
   Each class also carries a subagent effort (Claude Code 2.1.292+), passed as the Agent tool's
   `effort` parameter: low for locating/mapping, tests/lint/build and long-file reads; medium for
@@ -132,7 +135,7 @@ Check the install with `claude plugin list`.
 - **Slice** — one unit of work described in `runtime/slices/<id>.md` (tier, files it may touch,
   acceptance criteria, test command); format in [`docs/slice-format.md`](docs/slice-format.md).
 - **Agents** — `implementer` (sonnet, medium effort, tier 2/3 slices), `implementer-risk` (sonnet,
-  high, tier 1 slices), `fixer` (sonnet, medium, fixes every finding, never sees severity; these three are L0 only),
+  high, tier 1 slices), `fixer` (sonnet, medium, fixes every finding, never sees severity; these three are L0 only, bar the L2 Claude fallback after a GLM failure),
   `reviewer` (sonnet, high, read-only, returns a findings file; the Claude fallback of the external reviewer), `plan-critic` (fable, high, read-only,
   returns failure scenarios for an M/L plan). Findings file format: [`docs/findings-format.md`](docs/findings-format.md).
 - **Review loop** — `/bajzi:implement <id>`, per slice; after the last slice `/bajzi:review <sprint> <range>` (`findings-cli.js sprint`), then

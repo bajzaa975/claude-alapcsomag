@@ -11,9 +11,13 @@
 #           to Sonnet),
 # UNLESS a GLM peak refusal (cc-router, exit 75) was logged in the last 10
 # minutes: then GLM was not available and falling back to Claude is correct.
-# No sub-agent is exempt: the writer agents (bajzi:implementer-risk included)
-# are refused by the saver guard from L1 up. Model names match as substrings, so a full id
-# (claude-haiku-4-5) counts like the alias.
+# ONE exemption: subagent_type=bajzi:reviewer with model sonnet (an id of
+# theirs too) is the review the level itself mandates -- the L1 review and the
+# Sonnet fallback review at L2/L3 (dispatch.md `## External reviewer`) -- so it
+# is never a violation, at any level. Only that pair counts as exempt: the
+# reviewer on haiku, and any other agent on sonnet (the writer agents,
+# bajzi:implementer-risk included), is still counted. Model names match as
+# substrings, so a full id (claude-haiku-4-5) counts like the alias.
 #
 # NO MODEL on the dispatch = the model the AGENT DEFINITION pins. For
 # tool_input.subagent_type=<name> (or <plugin>:<name>) the hook reads ONLY the
@@ -130,6 +134,10 @@ case "$level:$model" in
     light:*haiku* | glm:*haiku* | tight:*haiku* | light:*sonnet* | glm:*sonnet* | tight:*sonnet*) v="yes" ;;
     light:*opus* | glm:*opus* | tight:*opus*) v="yes" ;;
 esac
+# REVIEWER EXEMPTION (see header): bajzi:reviewer on sonnet is the review the level mandates.
+if [ "$v" = "yes" ] && [ "$(printf '%s' "$sub" | tr '[:upper:]' '[:lower:]')" = "bajzi:reviewer" ]; then
+    case "$model" in sonnet | sonnet1m | claude-sonnet-*) v="no" ;; esac
+fi
 
 if [ "$v" = "yes" ]; then
     peak="${CC_PEAK_LOG:-${HOME:-}/.claude/glm-peak-refusals.log}"

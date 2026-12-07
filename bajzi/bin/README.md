@@ -85,7 +85,7 @@ resumes. Tests: `tests/set-zai-project-key.test.js`.
   shell over `cc-router.json`; `worker --status` marks a forced value.
 - `CC_GLM_PEAK_OK=1` — bypass the GLM peak-window refusal. Without it, a GLM-bound launch
   inside the Z.ai peak window (06:00-10:00 UTC = 14:00-18:00 UTC+8, 3x quota) is refused
-  with exit 75 and one line is appended to the peak log. At saver level L2/L3 that exit stops the work (no Claude fallback); at L0/L1 the task runs on Claude.
+  with exit 75 and one line is appended to the peak log. At saver level L3 that exit stops the work (no Claude fallback); at L2 the task runs on the Claude fallback column of the L2 table; at L0/L1 the task runs on Claude.
 - `CC_ROUTER_WORKER=1` — set by the shim on every Claude process it spawns from inside a
   Claude session, so the bajzi hooks can tell a spawned `glm -p` worker session from the
   interactive one (the GLM-WORKER block instead of a saver level).

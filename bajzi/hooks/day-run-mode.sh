@@ -154,7 +154,8 @@ block=""
 
 # REVIEWER MODELS (spec Invariant 3): the reviewer allow-list of the served-model check, validated by
 # hooks/node/lib/reviewer-models.js (the one bajzi validator; BAJZI_HOME defaults to this hook's HOME so
-# the tests' fake home holds). Only on an Anthropic session -- a GLM one queues reviews (SAVER-L3.md).
+# the tests' fake home holds). Only on an Anthropic session -- a GLM one runs the review in the session on
+# the Kimi path and queues it only when $SAVER_QUEUE_FILE is set (SAVER-L3.md).
 # No review is launched on entry [0]: it is the MAIN-SESSION launch default (night-run MODEL, the
 # supervisor tick, the day-run Fable-depletion restart); reviews go to the external reviewer
 # (dispatch.md "External reviewer"), the Claude fallback is Sonnet.
