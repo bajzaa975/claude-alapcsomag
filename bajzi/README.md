@@ -63,9 +63,9 @@ A token-efficient working method for Claude Code and Cowork.
   pre-tool.js / post-tool.js). A warning (once per 5 tool calls) at >= 200k tokens, or at
   `ORCH_CTX_LIMIT_TOKENS` tokens when that variable is set. From `ORCH_CTX_HARD_TOKENS` tokens (never when
   unset) the hard limit allows only the handoff, brain and read tools (exit 2). The soft limit in app panes
-  blocks background launches; a background launch needs a RESULT_FILE line. Unknown or stale (> 60 s) context = allow. **Known limit:** only the
+  blocks background launches; a background launch needs a `RESULT_FILE: runtime/results/<name>.md` line (always, headless sessions included). Unknown or stale (> 60 s) context = allow. **Known limit:** only the
   status line writes the context figure, and headless `claude -p` has no status line, so the
-  guard never blocks a night session; it is a discipline aid, not a security boundary.
+  hard and soft limits never block a night session (only the RESULT_FILE rule applies there); it is a discipline aid, not a security boundary.
 - **Secret guard** — `hooks/node/secret-guard.js`, PreToolUse (via pre-tool.js) on Read, Grep,
   Glob, Bash, PowerShell. Denies reading `.env`, `.env.*` (except `.example/.sample/.template/.dist`),
   `.secrets` and the manifest's `secret_patterns`; the deny names the rule. **Known limit: it is

@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { readInput, runHook, writeAll } = require('./lib/hook-io');
+const { readInput, runHook, writeAll, limitFrom } = require('./lib/hook-io');
 // Libs other than hook-io load inside runHook (F4): a partial install still fails open.
 let resolveLevel, writeBridge, peakStatus, parts;
 function loadLibs() {
@@ -55,8 +55,6 @@ function fmtWindow(n) {
   return k >= 1000 ? `${Math.round(k / 100) / 10}M` : `${k}k`;
 }
 
-// Same parse rule as context-guard.js limitFrom: a positive integer string, else null.
-const limitFrom = v => (typeof v === 'string' && /^[0-9]+$/.test(v) && Number(v) > 0 ? Number(v) : null);
 const wholeK = n => Math.round(n / 1000) + 'k';
 
 // "<used>k / <window>[ · Limit: <n>k]", green < soft, yellow >= soft, red >= hard (hard only when set).

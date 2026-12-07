@@ -57,12 +57,16 @@ test('(a) pre-tool: Read of .env is denied by the secret check, byte-identical t
 });
 
 // The hard block is exit 2 + ONE stderr line, no stdout (the dispatcher propagates it).
-const hardLine = t => `CTX-HARD ${t}/200000: context hard limit. Only the handoff can be written now: run /bajzi:handoff, then stop. The app clears this session and continues you from the handoff.\n`;
+// The line names the absolute handoff file (Rule A), so it is matched, not compared.
+const hard2 = (r, t) => {
+  assert.deepStrictEqual([r.code, r.stdout], [2, '']);
+  assert.match(r.stderr, new RegExp(`^CTX-HARD ${t}/200000: context hard limit\\. Only the handoff can be written now: write /\\S.*/runtime/handoff/[a-z0-9._-]+\\.md \\(run /bajzi:handoff\\), then stop\\. The app clears this session and continues you from the handoff\\.\\n$`));
+};
 
 test('(b) pre-tool: a context block at the hard token limit exits 2 with the one-line reason, identical to context-guard.js', () => {
   const input = pre('Agent', { prompt: 'x' });
   const r = run(PRE, input, 50);
-  assert.deepStrictEqual([r.code, r.stdout, r.stderr], [2, '', hardLine(200000)]);
+  hard2(r, 200000);
   const d = run(path.join(NODE_DIR, 'context-guard.js'), input, 50);
   assert.deepStrictEqual([d.code, d.stdout, d.stderr], [2, '', r.stderr]);
   assert.strictEqual(run(PRE, input, 49).stdout, '');
@@ -83,7 +87,7 @@ test('pre-tool: autopilot marker -> blocking ask_owner and AskUserQuestion denie
 
 test('pre-tool: context hard block and another deny = exit 2 with the one context line only', () => {
   const r = run(PRE, pre('Bash', { command: 'cat .env' }), 55);
-  assert.deepStrictEqual([r.code, r.stdout, r.stderr], [2, '', hardLine(220000)]);
+  hard2(r, 220000);
   assert.match(out(run(PRE, pre('Bash', { command: 'cat .env' }), 49)).permissionDecisionReason, /^\[bajzi:env-file\]/);   // below hard: the other deny alone
 });
 
@@ -132,7 +136,7 @@ test('(e) a check that throws does not hide another check\'s deny or warning', (
   assert.match(out(w).additionalContext, /^\[bajzi:injection-scan\] /);
   const sg = brokenCopy('secret-rules');   // the secret guard throws: the context block still denies
   const d = run(path.join(sg, 'pre-tool.js'), pre('Bash', { command: 'npm test' }), 55);
-  assert.deepStrictEqual([d.code, d.stdout, d.stderr], [2, '', hardLine(220000)]);
+  hard2(d, 220000);
   const ij = brokenCopy('injection-rules');   // the scanner throws: the context warning still arrives
   const c = run(path.join(ij, 'post-tool.js'), post('Read', { file_path: 'a.md' }, INJECT), 45, 234000);
   assert.match(out(c).additionalContext, /^\[bajzi:ctx-warn-40\] [^\n]*$/);
@@ -160,7 +164,7 @@ test('pre-tool: a foreign Edit of a bajzi repo file is denied by the writer guar
   assert.strictEqual(r.stdout, run(path.join(NODE_DIR, 'writer-guard.js'), input).stdout);
   assert.strictEqual(run(PRE, Object.assign({}, input, { cwd: m })).stdout, '');   // the owner
   const hb = run(PRE, input, 55);   // hard block + writer-guard deny: exit 2, context line only
-  assert.deepStrictEqual([hb.code, hb.stdout, hb.stderr], [2, '', hardLine(220000)]);
+  hard2(hb, 220000);
 });
 
 test('pre-tool loads the writer guard on exactly Edit|Write|MultiEdit|NotebookEdit', () => {
@@ -179,7 +183,7 @@ test('a writer guard that throws leaves the other checks\' result unchanged', ()
     const pt = path.join(brokenCopy('writer-guard', atLoad, ''), 'pre-tool.js');
     const input = foreign('Write', { file_path: path.join(bajziRepo(), 'bajzi', 'x.js'), content: 'x' });
     const r = run(pt, input, 55);
-    assert.deepStrictEqual([r.code, r.stdout, r.stderr], [2, '', hardLine(220000)]);
+    hard2(r, 220000);
     assert.match(log(r), / writer-guard broken writer-guard\n$/);
     assert.strictEqual(run(pt, input).stdout, '');   // alone, it fails open
   }
@@ -306,7 +310,7 @@ test('pre-tool: kill-guard runs after secret-guard, its deny joined with its [ba
   const o = out(run(PRE, pre('Bash', { command: 'cat .env; pkill node' })));
   assert.match(o.permissionDecisionReason, /^\[bajzi:env-file\] Bash would read a protected[^\n]*\n\[bajzi:kill-guard\] kill-guard: [^\n]*$/);
   const c = run(PRE, pre('Bash', { command: 'pkill node' }), 55);
-  assert.deepStrictEqual([c.code, c.stdout, c.stderr], [2, '', hardLine(220000)]);
+  hard2(c, 220000);
 });
 
 test('pre-tool: kill-guard covers only Bash and PowerShell and fails open on a throw', () => {

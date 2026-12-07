@@ -152,7 +152,7 @@ The orchestrating session never writes slice code, fixes or reviews itself. Ever
   - ask-owner rule when `ORCH_BUS_PANE` is set;
   - status signal.
 - **PreToolUse (fails closed):**
-  - context-guard: from `ORCH_CTX_HARD_TOKENS` tokens (off when unset) allows only the handoff, brain and read tools (exit 2); the soft limit in app panes blocks background launches, which need a RESULT_FILE line;
+  - context-guard: from `ORCH_CTX_HARD_TOKENS` tokens (off when unset) allows only the handoff, brain and read tools (exit 2); the soft limit in app panes blocks background launches, which need a `RESULT_FILE: runtime/results/<name>.md` line (in every session, headless too);
   - secret-guard: `.env*` and secret patterns;
   - kill-guard: no kills by process name;
   - find-root-guard: no whole-disk `find` on Windows;

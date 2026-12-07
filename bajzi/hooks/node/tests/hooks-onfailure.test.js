@@ -2,7 +2,8 @@
 // hooks.json "onFailure": "block" (Claude Code 2.1.295+): a hook that cannot start, times out or
 // exits with an unexpected code BLOCKS the tool call. Only the pre-tool.js guard hook carries it, so
 // every normal path of pre-tool.js must exit with an expected code (0 = allow/continue; a deny
-// is a JSON envelope on exit 0, bajzi never uses exit 2).
+// is a JSON envelope on exit 0; only the context guard's own denies, CTX-HARD, CTX-SOFT and BG-RESULT-FILE,
+// use exit 2 plus one stderr line).
 const { test } = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');

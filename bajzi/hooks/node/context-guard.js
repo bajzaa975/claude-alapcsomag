@@ -5,20 +5,23 @@
 //   PreToolUse, main session only (a non-empty agent_id = sub-agent = always allow), used tokens >= env
 //     ORCH_CTX_HARD_TOKENS (a positive integer; unset / invalid / no tokens in the bridge = never block):
 //     allow only Read/Grep/Glob, TaskOutput block:false, the handoff skill, Write/Edit/MultiEdit on
-//     <cwd>/runtime/handoff/*.md, <cwd>/runtime/HANDOFF.md or Amy's state file, and Bash `git status|diff --stat|
-//     log|rev-parse` / `date` / ONE `brain digest|note|find` (one plain command); deny everything else
-//     (every Agent, Workflow, background launch, blocking TaskOutput included) with exit 2 and ONE stderr
-//     line (CTX-HARD ...).
+//     <root>/runtime/handoff/<name>.md or <root>/runtime/HANDOFF.md (root = env CLAUDE_PROJECT_DIR, the nearest
+//     .git ancestor of cwd, or cwd) or the one absolute path in env ORCH_CTX_EXTRA_WRITE_PATH, and Bash exactly
+//     `git symbolic-ref --quiet --short HEAD` / ONE `brain digest|note|find` (one plain command); deny everything else (every Agent, Workflow, background
+//     launch, blocking TaskOutput included) with exit 2 and ONE stderr line (CTX-HARD ..., naming the handoff file).
 //   PreToolUse launches: in an app pane (env ORCH_CTX_LIMIT_TOKENS a positive integer) every Agent and Workflow
 //     call counts as a background launch (run_in_background ignored); outside it only Workflow and Agent with
 //     run_in_background === true. Soft first: app pane, tokens known and >= the limit -> deny (CTX-SOFT). Then a
-//     background launch whose prompt has no `RESULT_FILE: <path>` line -> deny (BG-RESULT-FILE), tokens or not.
+//     background launch whose prompt has no `RESULT_FILE: runtime/results/<name>.md` line -> deny (BG-RESULT-FILE),
+//     tokens or not.
 //   Never wired to UserPromptSubmit: prompts and slash commands are never blocked.
 // used = the bridge the status line writes; missing / unparseable / older than 60 s = unknown
 // = allow. Fails open on any internal error.
 const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
-const { readInput, exitBlock, addContext, runHook } = require('./lib/hook-io');
+const { readInput, exitBlock, addContext, runHook, limitFrom } = require('./lib/hook-io');
 // Libs other than hook-io load inside runHook (F4): a partial install still fails open.
 let readBridgeInfo, warnPath;
 function loadLibs() { ({ readBridgeInfo, warnPath } = require('./lib/bridge')); }
@@ -30,53 +33,85 @@ const WARN_EVERY = 5;
 const BRAIN_ARG = '(?:[A-Za-z0-9._:/@=+,-]+|\'[^\']*\'|"[^$`\\\\"]*")';
 const BRAIN_CMD = new RegExp(`^(?:[A-Za-z0-9._/-]*/)?brain[ \\t]+(?:digest|note|find)(?:[ \\t]+${BRAIN_ARG})*$`);
 const BRAIN_TAIL = /[ \t]+2>\/dev\/null$/;
-const SHELL_META = /[|;&><`\r\n]|\$\(/;
 const HANDOFF_SKILLS = new Set(['bajzi:handoff', 'handoff']);
-const AMY_STATE = /^(?:[dD]:\/AI\/amy\/state\.md|\/mnt\/d\/AI\/amy\/state\.md)$/i;
+const HANDOFF_NAME = /^[a-z0-9._-]{1,60}\.md$/;
+const RESULT_LINE = /^RESULT_FILE: runtime\/results\/[a-z0-9._-]+\.md\r?$/m;
+const ABS = /^(?:\/|[A-Za-z]:\/)/;
 const OPEN_TOOLS = new Set(['Read', 'Grep', 'Glob']);
 const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit']);
 
 const slash = p => p.trim().replace(/\\/g, '/');
 
-// <cwd>/runtime/handoff/*.md, <cwd>/runtime/HANDOFF.md (relative or absolute under cwd) or Amy's state
-// file; any '..' segment is refused. shortcut: a Windows cwd is compared case-insensitively, so a
-// case-variant path is accepted there, as the file system does.
-function writeAllowed(file, cwd) {
+// Absolute, slash-normalised ('..' resolved, no trailing slash) form of p; relative paths resolve against base.
+// shortcut: no symlink resolution, a link inside runtime/ can point outside; upgrade with fs.realpathSync.
+const norm = (p, base) => {
+  const f = slash(p);
+  const n = path.posix.normalize(ABS.test(f) ? f : `${base}/${f}`);
+  return n.length > 1 ? n.replace(/\/+$/, '') : n;
+};
+const winCase = p => (/^[A-Za-z]:/.test(p) ? p.toLowerCase() : p);
+
+// The nearest ancestor of cwd (cwd included) holding .git (a folder or a worktree file), else null.
+function gitRoot(cwd) {
+  let d = cwd;
+  for (;;) {
+    if (fs.existsSync(`${d}/.git`)) return d;
+    const up = path.posix.dirname(d);
+    if (up === d) return null;
+    d = up;
+  }
+}
+
+const cwdOf = input => (typeof input.cwd === 'string' && input.cwd.trim() ? norm(input.cwd, '/') : slash(process.cwd()));
+// Canonical handoff root: the app reads runtime/handoff/<slug>.md relative to the pane root.
+const projectDir = env => (typeof env.CLAUDE_PROJECT_DIR === 'string' && ABS.test(slash(env.CLAUDE_PROJECT_DIR)) ? norm(env.CLAUDE_PROJECT_DIR, '/') : null);
+const canonicalRoot = (cwd, env) => projectDir(env) || gitRoot(cwd) || cwd;
+
+// ORCH_CTX_EXTRA_WRITE_PATH: ONE absolute path; unset, empty, relative, with '*' or '..', or ending in a slash = ignored.
+function extraPath(env) {
+  const v = env.ORCH_CTX_EXTRA_WRITE_PATH;
+  if (typeof v !== 'string') return null;
+  const f = slash(v);
+  return ABS.test(f) && !f.includes('*') && !f.split('/').includes('..') && !f.endsWith('/') ? norm(f, '/') : null;
+}
+
+// Write/Edit target allowed at hard: <root>/runtime/handoff/<name>.md (name [a-z0-9._-]{1,60}, direct child),
+// <root>/runtime/HANDOFF.md, or the extra path; root = CLAUDE_PROJECT_DIR, the git root of cwd, or cwd.
+function writeAllowed(file, cwd, env = {}) {
   if (typeof file !== 'string' || !file.trim()) return false;
-  const f = slash(file);
-  if (f.split('/').some(seg => seg === '..')) return false;
-  if (AMY_STATE.test(f)) return true;
-  const base = slash(cwd).replace(/\/+$/, '');
-  const abs = /^(?:\/|[A-Za-z]:\/)/.test(f) ? f : `${base}/${f.replace(/^\.\//, '')}`;
-  const win = /^[A-Za-z]:/.test(base);
-  const pre = `${base}/`;
-  if (!(win ? abs.toLowerCase().startsWith(pre.toLowerCase()) : abs.startsWith(pre))) return false;
-  return /^runtime\/handoff\/[^/]+\.md$/i.test(abs.slice(pre.length)) || /^runtime\/HANDOFF\.md$/i.test(abs.slice(pre.length));
+  const abs = norm(file, cwd);
+  const key = winCase(abs);
+  const extra = extraPath(env);
+  if (extra && key === winCase(extra)) return true;
+  return [projectDir(env), gitRoot(cwd), cwd].some(r => {
+    if (!r) return false;
+    const pre = `${winCase(r)}/runtime/`;
+    if (!key.startsWith(pre)) return false;
+    const rest = abs.slice(pre.length);
+    return /^HANDOFF\.md$/i.test(rest) || (rest.startsWith('handoff/') && HANDOFF_NAME.test(rest.slice(8)));
+  });
 }
 
-// Whitespace split that keeps "..." / '...' tokens whole (quotes dropped). Only ever called on a
-// command already free of shell metacharacters.
-function tokens(cmd) {
-  const out = [];
-  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
-  let m;
-  while ((m = re.exec(cmd)) !== null) out.push(m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3]);
-  return out;
+// Branch -> handoff slug, the same rule as the skill and handoff-load.sh.
+function slugOf(branch) {
+  const s = branch.replace(/[A-Z]/g, c => c.toLowerCase()).replace(/[^a-z0-9._-]/gu, '-').replace(/-+/g, '-').replace(/^-+/, '').replace(/-+$/, '')
+    .slice(0, 60).replace(/-+$/, '');
+  return s || 'default';
 }
 
-// One brain digest|note|find, or one plain read-only command: git status|log|rev-parse, git diff --stat [refs/paths], date. No file-writing
-// options (git --output, --ext-diff; date -s/--set).
+// `git symbolic-ref --quiet --short HEAD` in cwd; a non-zero exit or empty output (detached, not a repo) = default.
+function handoffSlug(cwd) {
+  try {
+    return slugOf(execFileSync('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd, encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }).trim());
+  } catch {
+    return 'default';
+  }
+}
+
+// Exactly `git symbolic-ref --quiet --short HEAD` (the handoff slug) or one plain brain digest|note|find; nothing else.
 function bashAllowed(command) {
   const cmd = typeof command === 'string' ? command.trim() : '';
-  if (BRAIN_CMD.test(cmd.replace(BRAIN_TAIL, ''))) return true;
-  if (!cmd || SHELL_META.test(cmd)) return false;
-  const t = tokens(cmd);
-  const args = t.slice(2);
-  if (t[0] === 'date') return !t.slice(1).some(a => /^(?:-s|--set)/.test(a));
-  if (t[0] !== 'git') return false;
-  if (args.some(a => /^--output(?:=|$)/.test(a) || a === '--ext-diff')) return false;
-  if (t[1] === 'diff') return args[0] === '--stat' && args.slice(1).every(a => !a.startsWith('-'));
-  return t[1] === 'status' || t[1] === 'log' || t[1] === 'rev-parse';
+  return cmd === 'git symbolic-ref --quiet --short HEAD' || BRAIN_CMD.test(cmd.replace(BRAIN_TAIL, ''));
 }
 
 function skillAllowed(tool, ti) {
@@ -100,13 +135,13 @@ function launchText(input) {
 }
 
 // True when this call may run above the hard token limit.
-function allowedAtHard(input) {
+function allowedAtHard(input, env) {
   const tool = input.tool_name;
   const ti = tiOf(input);
   if (background(input)) return false;
   if (OPEN_TOOLS.has(tool)) return true;
   if (tool === 'TaskOutput') return ti.block === false;   // default is blocking
-  if (WRITE_TOOLS.has(tool)) return writeAllowed(ti.file_path, typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd());
+  if (WRITE_TOOLS.has(tool)) return writeAllowed(ti.file_path, cwdOf(input), env);
   if (tool === 'Bash') return bashAllowed(ti.command);
   return skillAllowed(tool, ti);
 }
@@ -136,15 +171,13 @@ function shouldWarn(sessionId, dir) {
   return warn;
 }
 
-// A positive integer from an env value ('200000'), else null: unset or malformed = no limit.
-function limitFrom(v) {
-  return typeof v === 'string' && /^[0-9]+$/.test(v) && Number(v) > 0 ? Number(v) : null;
-}
-
 const fmtTokens = n => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 
-const hardLine = (tokens, hard) =>
-  `CTX-HARD ${tokens}/${hard}: context hard limit. Only the handoff can be written now: run /bajzi:handoff, then stop. The app clears this session and continues you from the handoff.`;
+// Names the absolute handoff file (canonical root + slug), so the session writes it without any Bash step.
+const hardLine = (tokens, hard, input, env) => {
+  const cwd = cwdOf(input);
+  return `CTX-HARD ${tokens}/${hard}: context hard limit. Only the handoff can be written now: write ${canonicalRoot(cwd, env)}/runtime/handoff/${handoffSlug(cwd)}.md (run /bajzi:handoff), then stop. The app clears this session and continues you from the handoff.`;
+};
 
 function decide(input, { nowMs = Date.now(), dir, env = process.env } = {}) {
   if (!input || typeof input !== 'object') return { kind: 'allow' };
@@ -158,15 +191,15 @@ function decide(input, { nowMs = Date.now(), dir, env = process.env } = {}) {
   if (ev === 'PreToolUse') {
     const hard = limitFrom(env.ORCH_CTX_HARD_TOKENS);
     if (hard !== null && tokens !== undefined && tokens >= hard) {
-      return allowedAtHard(input) ? { kind: 'allow' } : block('ctx-block-50', hardLine(tokens, hard));
+      return allowedAtHard(input, env) ? { kind: 'allow' } : block('ctx-block-50', hardLine(tokens, hard, input, env));
     }
     const soft = limitFrom(env.ORCH_CTX_LIMIT_TOKENS);
     if (!launchesBackground(input, soft !== null)) return { kind: 'allow' };
     if (soft !== null && tokens !== undefined && tokens >= soft) {
       return block('ctx-soft', `CTX-SOFT: context is at the soft limit (${tokens}/${soft}) and every Agent or Workflow launch in this pane runs in the background, so its result would land after the handoff; do not launch, finish the step inline or write the handoff with this work as the next step.`);
     }
-    if (!/^\s*RESULT_FILE:\s*\S+/m.test(launchText(input))) {
-      return block('bg-result-file', 'BG-RESULT-FILE: this launch runs in the background; add a line "RESULT_FILE: <path>" to its prompt saying where the sub-agent writes its full result, then launch again.');
+    if (!RESULT_LINE.test(launchText(input))) {
+      return block('bg-result-file', 'BG-RESULT-FILE: this launch runs in the background; add a line "RESULT_FILE: runtime/results/<name>.md" (name: a-z 0-9 . _ - only) to its prompt, where the sub-agent writes its full result, then launch again.');
     }
     return { kind: 'allow' };
   }

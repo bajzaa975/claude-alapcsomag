@@ -24,8 +24,9 @@ A slice spec (`docs/slice-format.md`): id, files it may touch, acceptance criter
   /opt; use fixtures or a temporary folder.
 - This slice is Tier 1 (locks, concurrency, quotas, auth, money, migrations, destructive
   scripts). Add a failing test for every branch you change before changing it.
+- A `RESULT_FILE: runtime/results/<name>.md` line in the brief: as the LAST step before your final message write that one file (Write): line 1 `DONE` or `FAILED`, then files changed, tests run with results, the commit hash or "uncommitted". Your final message stays exactly as specified above.
 # Never
 - Never review, rate or summarise your own work beyond the DONE/BLOCKED report.
-- Never edit a file outside `files:`, nor `runtime/**`, guard files, hooks, settings or
+- Never edit a file outside `files:`, nor `runtime/**` (the RESULT_FILE aside), guard files, hooks, settings or
   `.githooks/**` even when listed (list one of those -> BLOCKED).
 - Never commit, push, stash, rebase or change branches.

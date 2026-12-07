@@ -149,6 +149,12 @@ function runHook(name, fn) {
   process.exitCode = blockExit;
 }
 
+// A positive integer from an env value ('200000'), else null: unset or malformed = no limit.
+// Shared by context-guard.js (the rule) and statusline.js (the display).
+function limitFrom(v) {
+  return typeof v === 'string' && /^[0-9]+$/.test(v) && Number(v) > 0 ? Number(v) : null;
+}
+
 module.exports = {
-  parseInput, readInput, allow, deny, exitBlock, addContext, denyPayload, contextPayload, logError, runChecks, runHook, writeAll, LOG_CAP,
+  limitFrom, parseInput, readInput, allow, deny, exitBlock, addContext, denyPayload, contextPayload, logError, runChecks, runHook, writeAll, LOG_CAP,
 };

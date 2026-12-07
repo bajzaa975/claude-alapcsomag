@@ -110,7 +110,10 @@ Check the install with `claude plugin list`.
   review-queue count, plan usage and a peak-window hint.
 - **Context guard** — warns at 200k tokens (or at `ORCH_CTX_LIMIT_TOKENS` tokens) and, when
   `ORCH_CTX_HARD_TOKENS` is set, blocks tool calls from that many tokens except writing or reading
-  the handoff, read-only git and `brain digest|note|find`, so you can always save state.
+  the handoff, read-only git and `brain digest|note|find`, so you can always save state; the refusal
+  names the handoff file to write. Always on, in every session: a background `Agent` or `Workflow`
+  launch needs a `RESULT_FILE: runtime/results/<name>.md` line in its prompt, and in an app pane every
+  `Agent` call needs it.
 
 ### Orchestration
 

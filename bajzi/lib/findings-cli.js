@@ -544,9 +544,11 @@ acceptance: ${s.acceptance}`);
         }
         lines.push(fixLine);
       }
+      const cls = round === '1' ? 'review' : slice === 'debt' ? 'drain-review' : 'rereview';
+      // The context guard needs this line in every app-pane Agent prompt; the round keeps round 2 from overwriting round 1.
+      lines.push(`RESULT_FILE: runtime/results/${slice}-${cls}-r${round}.md`);
       lines.push('changed files:', git(['diff', '--name-only', base, tip]).trim());
       text = `${lines.join('\n')}\n`;
-      const cls = round === '1' ? 'review' : slice === 'debt' ? 'drain-review' : 'rereview';
       out = path.posix.join(BRIEFS, `${slice}-${cls}.txt`);
     } else {
       die(2, 'usage: brief review <slice> <1|2> <base>..<tip> | brief calibrate');

@@ -23,12 +23,15 @@ function at(pct, input, ageSec = 0, env = HARD, tokens = 234000) {
   return decide(input, { nowMs: now, dir, env });
 }
 
-const LINE = (t, h) => `CTX-HARD ${t}/${h}: context hard limit. Only the handoff can be written now: run /bajzi:handoff, then stop. The app clears this session and continues you from the handoff.`;
+// Rule A: every CTX-HARD refusal names the absolute handoff target (group 1).
+const LINE_RE = (t, h) => new RegExp(`^CTX-HARD ${t}/${h}: context hard limit\\. Only the handoff can be written now: write (/\\S.*?|[A-Za-z]:/.*?) \\(run /bajzi:handoff\\), then stop\\. The app clears this session and continues you from the handoff\\.\\n?$`);
 const ALLOW = { kind: 'allow' };
 
 function denied(d, label, tokens = 234000, hard = 200000) {
-  assert.deepStrictEqual(d, { kind: 'deny', rule: 'ctx-block-50', exit2: true, reason: LINE(tokens, hard) }, label);
+  assert.deepStrictEqual({ ...d, reason: undefined }, { kind: 'deny', rule: 'ctx-block-50', exit2: true, reason: undefined }, label);
+  assert.match(d.reason, LINE_RE(tokens, hard), label);
 }
+const targetOf = d => LINE_RE(234000, 200000).exec(d.reason)[1];
 
 const CWD = '/home/u/repo';
 const atCwd = (tool, ti, extra = {}) => at(55, pre(tool, ti, { cwd: CWD, ...extra }));
@@ -59,18 +62,17 @@ test('hard_denies_bash_exit2_exact_text', () => {
   const r = spawnGuard(JSON.stringify(pre('Bash', { command: 'npm test' })), 60);
   assert.strictEqual(r.code, 2);
   assert.strictEqual(r.stdout, '');
-  assert.strictEqual(r.stderr, LINE(234000, 200000) + '\n');
+  assert.match(r.stderr, LINE_RE(234000, 200000));
   const w = spawnGuard(JSON.stringify(pre('Bash', { command: 'npm test' })), 60, path.join(NODE_DIR, 'pre-tool.js'));   // through the dispatcher
   assert.strictEqual(w.code, 2);
   assert.strictEqual(w.stdout, '');
-  assert.strictEqual(w.stderr, LINE(234000, 200000) + '\n');
+  assert.match(w.stderr, LINE_RE(234000, 200000));
 });
 
 test('hard_allows_handoff_write', () => {
   for (const [tool, p] of [
     ['Write', 'runtime/handoff/x.md'], ['Write', './runtime/handoff/feat-y.md'], ['Write', `${CWD}/runtime/handoff/x.md`],
     ['Edit', 'runtime/HANDOFF.md'], ['MultiEdit', `${CWD}/runtime/HANDOFF.md`],
-    ['Write', 'D:/AI/amy/state.md'], ['Edit', 'D:\\AI\\amy\\state.md'], ['Write', 'd:/AI/amy/state.md'], ['Write', '/mnt/d/AI/amy/state.md'],
   ]) {
     assert.deepStrictEqual(atCwd(tool, { file_path: p }), ALLOW, `${tool} ${p}`);
   }
@@ -83,8 +85,8 @@ test('hard_denies_other_write', () => {
   for (const [tool, p] of [
     ['Write', 'src/app.py'], ['Edit', '/etc/passwd'], ['Write', 'runtime/handoff/../../src/app.py'], ['Write', 'runtime/handoffs/x.md'],
     ['Write', 'runtime/handoff/x.txt'], ['Write', 'runtime/handoff/sub/x.md'], ['Write', 'runtime/handoff/'], ['Write', ''], ['Write', 'src/runtime-handoff.md'],
-    ['Write', '/other/repo/runtime/handoff/x.md'], ['Write', `${CWD}/../u2/runtime/handoff/x.md`], ['Write', 'D:/AI/amy/other.md'],
-    ['Write', 'D:/AI/amy/../x.md'], ['Write', 'E:/AI/amy/state.md'], ['Write', '/mnt/e/AI/amy/state.md'], ['NotebookEdit', 'runtime/handoff/x.md'],
+    ['Write', '/other/repo/runtime/handoff/x.md'], ['Write', `${CWD}/../u2/runtime/handoff/x.md`], ['Write', '/srv/extra/state.md'],
+    ['Write', 'runtime/handoff/../../x.md'], ['Write', 'runtime/handoff/X.md'], ['Write', `runtime/handoff/${'a'.repeat(61)}.md`], ['NotebookEdit', 'runtime/handoff/x.md'],
   ]) {
     denied(atCwd(tool, { file_path: p }), `${tool} ${p}`);
   }
@@ -110,14 +112,17 @@ test('hard: Read, Grep, Glob (any path) and the handoff skill stay allowed; othe
   denied(atCwd('SlashCommand', { command: '/handoffx' }), 'look-alike slash command');
 });
 
-test('hard: Bash allows only plain git status|diff --stat|log|rev-parse and date', () => {
-  for (const cmd of ['git status', 'git status -s -b', 'git diff --stat', 'git diff --stat HEAD~1 src/a.js', 'git log', 'git log --oneline -5',
-    'git rev-parse', 'git rev-parse --abbrev-ref HEAD', 'date', 'date -u +%s', '  git status  ']) {
+test('hard: Bash allows only git symbolic-ref --quiet --short HEAD and one plain brain command; git status|diff|log|rev-parse and date are refused', () => {
+  for (const cmd of ['git symbolic-ref --quiet --short HEAD', '  git symbolic-ref --quiet --short HEAD ']) {
     assert.deepStrictEqual(atCwd('Bash', { command: cmd }), ALLOW, cmd);
   }
-  for (const cmd of ['git status | cat', 'git status; rm -rf x', 'git status && rm -rf x', 'git status || id', 'git log > out.txt', 'git log < in',
+  for (const cmd of ['git status', 'git status -s -b', 'git diff --stat', 'git diff --stat HEAD~1 src/a.js', 'git log', 'git log --oneline -5',
+    'git rev-parse', 'git rev-parse --abbrev-ref HEAD', 'date', 'date -u +%s', '  git status  ', 'git status | cat', 'git status; rm -rf x', 'git status && rm -rf x', 'git status || id', 'git log > out.txt', 'git log < in',
     'git status `id`', 'git status $(id)', 'git status\nrm -rf x', 'git status\r\nid', 'git status &', 'git log 2>/dev/null',
     'git diff', 'git diff HEAD', 'git diff --stat --output=x', 'git diff --stat -p', 'git log --output=x.log', 'git diff --stat --ext-diff',
+    'date -us 2030-01-01', 'date --se=2030-01-01', 'date 010100002020', 'git log --output$A=x.log', 'git log ${A:---output=x.log}',
+    'git log --out=x.log', 'git log --out\\put=x.log', 'git log --out""put=x.log', 'git log --out{put,}=x.log', 'date -d x', 'date +%s -s x',
+    'git symbolic-ref --quiet --short HEAD | tr a b', 'git symbolic-ref --quiet --short HEAD 2>/dev/null', 'git symbolic-ref --quiet --short HEAD main', 'git symbolic-ref --short HEAD',
     'git commit -m x', 'git stash', 'git branch x', 'git mv a b', 'git symbolic-ref HEAD', 'git -C /x status', 'git',
     'date -s 2020-01-01', 'date --set=x', 'rm -rf x', 'npm test', 'mkdir -p runtime/handoff', 'mv a b',
     'env git status', '/usr/bin/git status', 'datex', '', 'brain forget x', 'brain digest x | sh', 'brain note "$(id)"', 'brain digest; id']) {
@@ -159,7 +164,7 @@ test('hard_allows_nonblocking_taskoutput', () => {
 // G1/G3 (Fable 8228c1a7). App pane = ORCH_CTX_LIMIT_TOKENS is a positive integer.
 const APP = { ORCH_CTX_LIMIT_TOKENS: '200000' };
 const SOFT_RE = /^CTX-SOFT: context is at the soft limit \((\d+)\/(\d+)\) and every Agent or Workflow launch in this pane runs in the background, so its result would land after the handoff; do not launch, finish the step inline or write the handoff with this work as the next step\.$/;
-const BG_LINE = 'BG-RESULT-FILE: this launch runs in the background; add a line "RESULT_FILE: <path>" to its prompt saying where the sub-agent writes its full result, then launch again.';
+const BG_LINE = 'BG-RESULT-FILE: this launch runs in the background; add a line "RESULT_FILE: runtime/results/<name>.md" (name: a-z 0-9 . _ - only) to its prompt, where the sub-agent writes its full result, then launch again.';
 const NOFIELD = { prompt: 'x' };
 const launch = (tool, ti, env, tokens) => at(55, pre(tool, ti), 0, env, tokens);
 function isSoft(d, label, tokens = 234000, lim = 200000) {
@@ -207,7 +212,12 @@ test('g1g3_test6: no env, Agent without field and line -> allow at any token cou
 test('g1g3_test7: no env, Agent run_in_background true -> BG-RESULT-FILE without the line, allow with it', () => {
   isBg(launch('Agent', { ...NOFIELD, run_in_background: true }, {}), 'no line');
   assert.deepStrictEqual(launch('Agent', { prompt: RF, run_in_background: true }, {}), ALLOW);
-  assert.deepStrictEqual(launch('Agent', { prompt: '  RESULT_FILE: /x/y.md', run_in_background: true }, {}), ALLOW, 'indented');
+  for (const bad of ['  RESULT_FILE: runtime/results/a.md', 'RESULT_FILE: /x/y.md', 'RESULT_FILE: ../x.md', 'RESULT_FILE: runtime/results/../x.md',
+    'RESULT_FILE: /abs/runtime/results/a.md', 'RESULT_FILE: runtime/results/sub/a.md', 'RESULT_FILE: runtime/results/a.txt', 'RESULT_FILE: runtime/results/A.md',
+    'RESULT_FILE: runtime/results/a.md extra', 'RESULT_FILE: C:/x/runtime/results/a.md']) {
+    isBg(launch('Agent', { prompt: `do it\n${bad}`, run_in_background: true }, {}), bad);
+  }
+  assert.deepStrictEqual(launch('Agent', { prompt: 'a\r\nRESULT_FILE: runtime/results/a-b_c.1.md\r\nb', run_in_background: true }, {}), ALLOW, 'crlf');
   isBg(launch('Agent', { prompt: 'RESULT_FILE:', run_in_background: true }, {}), 'no path');
   isBg(launch('Agent', { prompt: 'see RESULT_FILE: x', run_in_background: true }, {}), 'not at line start');
 });
@@ -347,7 +357,7 @@ test('RF2: context guard survives bad stdin', () => {
   }
   const bom = spawnGuard('\ufeff' + JSON.stringify(pre('Agent', {})), 90);
   assert.strictEqual(bom.code, 2);
-  assert.strictEqual(bom.stderr, LINE(234000, 200000) + '\n');
+  assert.match(bom.stderr, LINE_RE(234000, 200000));
 });
 
 test('end to end: exit-2 block, exempt = no output, warn envelope', () => {
@@ -382,7 +392,8 @@ test('hooks.json wires the guard (via pre-tool.js / post-tool.js) on PreToolUse 
   }
   // The real check is live through the real combined scripts.
   const d = spawnGuard(JSON.stringify(pre('Agent', { prompt: 'x' })), 55, path.join(NODE_DIR, 'pre-tool.js'));
-  assert.deepStrictEqual([d.code, d.stdout, d.stderr], [2, '', LINE(234000, 200000) + '\n']);
+  assert.deepStrictEqual([d.code, d.stdout], [2, '']);
+  assert.match(d.stderr, LINE_RE(234000, 200000));
   const w = JSON.parse(spawnGuard(JSON.stringify(post('Write')), 42, path.join(NODE_DIR, 'post-tool.js')).stdout);
   assert.match(w.hookSpecificOutput.additionalContext, /^\[bajzi:ctx-warn-40\]/);
 });
@@ -402,4 +413,97 @@ test('p95 of 20 runs < 100 ms (exempt path and deny path), best of 3 batches', P
     }
     assert.ok(Math.min(...batches) < 100, `${input.tool_name} p95 per batch ${batches.map(x => x.toFixed(1)).join(' / ')} ms`);
   }
+});
+
+// ---- Fable 5160f767 decision 3: a sub-agent writes its result file while the parent is at hard
+test('F3: sub-agent Write to runtime/results at hard is allowed, the main session is refused; round paths differ', () => {
+  assert.deepStrictEqual(atCwd('Write', { file_path: 'runtime/results/s1-fix-r1.md' }, { agent_id: 'a1' }), ALLOW);
+  denied(atCwd('Write', { file_path: 'runtime/results/s1-fix-r1.md' }), 'main session');
+  denied(atCwd('Write', { file_path: `${CWD}/runtime/results/s1-fix-r1.md` }), 'main session absolute');
+  assert.deepStrictEqual(launch('Agent', { prompt: 'x\nRESULT_FILE: runtime/results/s1-review-r1.md' }, APP, 199999), ALLOW);
+  isBg(launch('Agent', { prompt: 'x\nRESULT_FILE: runtime/results/s1-review-r1.md extra' }, APP, 199999), 'trailing text');
+  assert.ok(BG_LINE.includes('runtime/results/<name>.md'));
+});
+
+// ---- Fable 5160f767 decisions 1, 2, 4: handoff target, anchor roots, extra write path
+const sh = (cwd, ...a) => execFileSync('git', a, { cwd, stdio: 'ignore' });
+function repo(branch) {   // a real git work tree; branch null = detached HEAD
+  const d = fs.realpathSync(tmpDir('bajzi-cgr-')).replace(/\\/g, '/');
+  sh(d, 'init', '-q');
+  if (branch === null) fs.writeFileSync(path.join(d, '.git', 'HEAD'), `${'a'.repeat(40)}\n`);
+  else sh(d, 'symbolic-ref', 'HEAD', `refs/heads/${branch}`);
+  return d;
+}
+const mk = (...p) => { fs.mkdirSync(path.join(...p), { recursive: true }); return path.join(...p).replace(/\\/g, '/'); };
+const hardAt = (cwd, tool, ti, env = {}) => at(55, pre(tool, ti, { cwd }), 0, { ...HARD, ...env });
+
+test('F2: every CTX-HARD refusal names the absolute handoff target; the slug follows the slug rule', () => {
+  const cases = [[null, 'default'], ['Feature/Foo_Bar', 'feature-foo_bar'], ['main', 'main'],
+    [`${'a'.repeat(59)}-${'b'.repeat(10)}`, 'a'.repeat(59)], ['fix/\u00f1x.y', 'fix-x.y']];
+  for (const [branch, slug] of cases) {
+    const d = repo(branch);
+    assert.strictEqual(targetOf(hardAt(d, 'Bash', { command: 'npm test' })), `${d}/runtime/handoff/${slug}.md`, String(branch));
+  }
+  const plain = fs.realpathSync(tmpDir('bajzi-cgn-')).replace(/\\/g, '/');   // not a repo: cwd, default
+  assert.strictEqual(targetOf(hardAt(plain, 'Agent', { prompt: 'x' })), `${plain}/runtime/handoff/default.md`);
+  const d = repo('main');
+  const proj = '/proj/root';
+  assert.strictEqual(targetOf(hardAt(d, 'Agent', {}, { CLAUDE_PROJECT_DIR: proj })), `${proj}/runtime/handoff/main.md`, 'CLAUDE_PROJECT_DIR first');
+  assert.strictEqual(targetOf(hardAt(mk(d, 'web', 'src'), 'Agent', {})), `${d}/runtime/handoff/main.md`, 'git root from a subfolder');
+});
+
+test('F2: Bash at hard allows exactly the symbolic-ref command; the handoff skill hard branch uses only allowed calls', () => {
+  const d = repo('main');
+  assert.deepStrictEqual(hardAt(d, 'Bash', { command: 'git symbolic-ref --quiet --short HEAD' }), ALLOW);
+  denied(hardAt(d, 'Bash', { command: 'git status' }), 'git status refused at hard');
+  for (const [file, cowork] of [['bajzi', false], ['bajzi-cowork', true]]) {
+    const md = fs.readFileSync(path.join(NODE_DIR, '..', '..', '..', file, 'skills', 'handoff', 'SKILL.md'), 'utf8');
+    const sec = /^## At the context hard limit\n([\s\S]*?)(?=^## )/m.exec(md);
+    assert.ok(sec, `${file}: hard branch section`);
+    assert.match(sec[1], /CTX-HARD/);
+    assert.match(sec[1], /no mkdir|No mkdir/);
+    const cmds = [...sec[1].matchAll(/```bash\n([\s\S]*?)```/g)].map(m => m[1].trim());
+    assert.ok(cmds.length <= 1, `${file}: at most one Bash call`);
+    for (const c of cmds) assert.deepStrictEqual(hardAt(d, 'Bash', { command: c }), ALLOW, `${file}: ${c}`);
+    assert.ok(cowork || cmds.length === 1);
+  }
+});
+
+test('F1: handoff write allowed from a repo subfolder, a worktree, CLAUDE_PROJECT_DIR; refused above the nearest .git', () => {
+  const r = repo('main');
+  const sub = mk(r, 'web', 'src');
+  for (const f of [`${r}/runtime/handoff/x.md`, `${r}/runtime/HANDOFF.md`, `${sub}/runtime/handoff/x.md`, 'runtime/handoff/x.md', '../../runtime/handoff/x.md']) {
+    assert.deepStrictEqual(hardAt(sub, 'Write', { file_path: f }), ALLOW, f);
+  }
+  const wt = fs.realpathSync(tmpDir('bajzi-cgw-')).replace(/\\/g, '/');   // worktree: .git is a file
+  fs.writeFileSync(path.join(wt, '.git'), 'gitdir: /somewhere/else\n');
+  assert.deepStrictEqual(hardAt(mk(wt, 'pkg'), 'Edit', { file_path: `${wt}/runtime/handoff/feat-y.md` }), ALLOW, 'worktree file');
+  for (const f of [`${r}/runtime/handoff/sub/x.md`, `${r}/runtime/handoff/x.txt`, `${r}/runtime/handoff/../../x.md`, 'runtime/handoff/../../x.md', `${r}/runtime/handoff/.md`,
+    `${r}/runtime/handoff/`, `${r}/src/runtime/handoff/../x.md`, `${r}/runtime/handoffx/x.md`, `${path.dirname(r)}/runtime/handoff/x.md`]) {
+    denied(hardAt(sub, 'Write', { file_path: f }), f);
+  }
+  const inner = mk(r, 'inner', 'src');
+  fs.mkdirSync(path.join(r, 'inner', '.git'));
+  denied(hardAt(inner, 'Write', { file_path: `${r}/runtime/handoff/x.md` }), 'repo above the nearest .git');
+  assert.deepStrictEqual(hardAt(inner, 'Write', { file_path: `${r}/inner/runtime/handoff/x.md` }), ALLOW, 'nearest .git root');
+  assert.deepStrictEqual(hardAt(inner, 'Write', { file_path: `${r}/runtime/handoff/x.md` }, { CLAUDE_PROJECT_DIR: r }), ALLOW, 'CLAUDE_PROJECT_DIR');
+  denied(hardAt(inner, 'Write', { file_path: `${r}/runtime/handoff/x.md` }, { CLAUDE_PROJECT_DIR: 'relative/dir' }), 'relative CLAUDE_PROJECT_DIR ignored');
+});
+
+test('F4: ORCH_CTX_EXTRA_WRITE_PATH allows exactly one path; unset or malformed is ignored', () => {
+  const X = '/srv/extra/state.md';
+  const w = (file, v) => hardAt(CWD, 'Write', { file_path: file }, v === undefined ? {} : { ORCH_CTX_EXTRA_WRITE_PATH: v });
+  denied(w(X), 'unset');
+  assert.deepStrictEqual(w(X, X), ALLOW);
+  assert.deepStrictEqual(hardAt(CWD, 'Edit', { file_path: X }, { ORCH_CTX_EXTRA_WRITE_PATH: X }), ALLOW, 'Edit');
+  denied(w('/srv/extra/other.md', X), 'sibling');
+  denied(w('/srv/extra/state.md.bak', X), 'suffix');
+  denied(w('/srv/extra/../extra/x.md', X), 'dotdot');
+  for (const bad of ['', 'state.md', './state.md', '/srv/extra/*.md', '/srv/../etc/passwd', '/srv/extra/', '/srv/extra\\', 'x:']) {
+    denied(w(bad || X, bad), JSON.stringify(bad));
+  }
+  const WIN = 'E:/extra/state.md';
+  assert.deepStrictEqual(w('E:\\extra\\state.md', WIN), ALLOW, 'windows backslashes');
+  assert.deepStrictEqual(w('e:/Extra/State.md', WIN), ALLOW, 'windows case-insensitive');
+  denied(w('/srv/extra/state.md', WIN), 'other form');
 });
