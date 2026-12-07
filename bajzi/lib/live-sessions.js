@@ -4,11 +4,14 @@
 // anything: a live session there means the changes may be its own work.
 // CLI: node live-sessions.js <checkout> [--exclude <sid>]... [--exclude-file <path>]... [--max-age-h N]
 // prints `<sid> <state> <entrypoint> <pane_id|-> <host|-> <branch|-> <cwd>` per live session; exit 0 none live, 1 some
-// live, 2 error (callers treat 2 as live). pid liveness is never used: the recorded ppid is a transient shell.
+// live, 2 error (callers treat 2 as live). A session whose Claude process is gone on THIS machine is not live: its winning
+// record carries claude_pid (the CLAUDE_PID of the hook env, not the transient ppid) and an ident equal to ours, and that
+// pid is gone (ESRCH only; EPERM = alive). A record without claude_pid, or from another host/OS/pid namespace, stays live.
 const fs = require('node:fs');
 const path = require('node:path');
 const { statusDir } = require('../hooks/node/lib/session-status');
 const { normPath, within, registryDir, repoOf } = require('../hooks/node/lib/checkout-registry');
+const { ident, pidGone } = require('../hooks/node/lib/proc');
 
 // realpath when the path exists here (symlinks), else the path as written (a foreign-OS spelling); always normPath'd.
 const real = (p) => { try { return normPath(fs.realpathSync(p)); } catch { return normPath(path.isAbsolute(p) || /^[A-Za-z]:|^\\\\/.test(p) ? p : path.resolve(p)); } };
@@ -56,11 +59,13 @@ function liveSessions(checkout, opts = {}) {
   for (const [n, r] of records(statusDir(env), '.event.json')) take(n, r);
   if (repo) for (const [n, r] of records(registryDir(repo), '.json')) take(n, r);
   const out = [];
+  const me = ident();
   for (const { sid, fileSid, r } of best.values()) {
     if (skip.has(sid) || skip.has(fileSid)) continue;
     if (r.state === 'closed') continue;
     // shortcut: a record without a numeric ts counts as live (fail closed), a hand-edited one needs a manual delete.
     if (typeof r.ts === 'number' && now - r.ts > maxAge) continue;
+    if (r.ident === me && Number.isInteger(r.claude_pid) && r.claude_pid > 0 && pidGone(r.claude_pid)) continue;
     const cwd = real(r.cwd);
     // The session's own checkout decides when known: a linked worktree nested inside the checkout is another checkout.
     const own = typeof r.toplevel === 'string' && r.toplevel ? real(r.toplevel) : localTop(r.cwd);

@@ -172,3 +172,28 @@ test('a record whose cwd and toplevel are a linked worktree nested inside the ch
   assert.deepStrictEqual(ids(liveSessions(f.repo, opts(f))), ['main']);
   assert.deepStrictEqual(ids(liveSessions(nested, opts(f))), ['nested', 'nested-status']);
 });
+
+// pid liveness: a record whose Claude process is gone on THIS machine (same ident) is not live; anything else fails closed.
+const { ident } = require('../../hooks/node/lib/proc');
+const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid;   // a child that has exited and been reaped
+
+test('same ident + dead claude_pid is not live; alive pid, foreign ident and no pid stay live', () => {
+  const f = fx();
+  f.rec('dead', { claude_pid: deadPid(), ident: ident() });
+  f.rec('alive', { claude_pid: process.pid, ident: ident() });
+  f.rec('foreign', { claude_pid: deadPid(), ident: 'otherhost|linux|pid:[1]' });
+  f.rec('no-pid', { ident: ident() });
+  f.rec('null-pid', { claude_pid: null, ident: ident() });
+  f.rec('no-ident', { claude_pid: deadPid() });
+  f.rec('bad-pid', { claude_pid: 'x', ident: ident() });
+  assert.deepStrictEqual(ids(liveSessions(f.repo, opts(f))), ['alive', 'bad-pid', 'foreign', 'no-ident', 'no-pid', 'null-pid']);
+});
+
+test('the winning record decides: a newer registry record without a pid keeps a dead-pid event record live', () => {
+  const f = regfx();
+  f.rec('w1', { ts: NOW - 50, claude_pid: deadPid(), ident: ident() }); f.reg('w1', { ts: NOW - 5 });             // registry wins, no pid
+  f.rec('w2', { ts: NOW - 5 }); f.reg('w2', { ts: NOW - 50, claude_pid: process.pid, ident: ident() });          // event wins, no pid
+  f.rec('w3', { ts: NOW - 5 }); f.reg('w3', { ts: NOW - 5, claude_pid: deadPid(), ident: ident() });             // tie: registry wins, dead
+  f.reg('w4', { claude_pid: deadPid(), ident: ident() });                                                         // registry-only, dead
+  assert.deepStrictEqual(ids(liveSessions(f.repo, opts(f))), ['w1', 'w2']);
+});

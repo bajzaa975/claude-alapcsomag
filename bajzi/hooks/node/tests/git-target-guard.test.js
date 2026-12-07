@@ -168,6 +168,20 @@ test('a peer in a linked worktree nested inside the checkout does not block the 
   assert.strictEqual(run('git commit -m x', wt).kind, 'deny');
 });
 
+test('a peer whose Claude process is alive here denies; one whose process is gone (same ident) allows', () => {
+  const { ident } = require('../lib/proc');
+  const dead = spawnSync(process.execPath, ['-e', '']).pid;   // exited and reaped
+  const a = repo();
+  register(a, PEER, { claude_pid: process.pid, ident: ident() });
+  assert.strictEqual(run('git merge --ff-only topic', a).kind, 'deny');
+  const b = repo();
+  register(b, PEER, { claude_pid: dead, ident: ident() });
+  assert.strictEqual(run('git merge --ff-only topic', b), null);
+  const c = repo();
+  register(c, PEER, { claude_pid: dead, ident: 'otherhost|linux|pid:[1]' });   // another machine: fail closed
+  assert.strictEqual(run('git merge --ff-only topic', c).kind, 'deny');
+});
+
 test('rm, mv, apply, forced branch changes and worktree remove/move against a live peer -> deny; dry runs and checks pass', () => {
   const mine = repo();
   const peer = repo();
