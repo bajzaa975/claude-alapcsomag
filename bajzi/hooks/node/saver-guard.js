@@ -37,9 +37,10 @@ const TEE = /(?:^|[;&|(])\s*tee((?:[ \t]+[^\s;&|<>()]+)*)/g;
 const PS_WRITE = new RegExp(String.raw`${SEP}(Set-Content|Add-Content|Out-File|New-Item)(?=\s|$)([^;|\n]*)`, 'gi');
 const PS_PATH_OPT = /^-(?:Path|LiteralPath|FilePath)$/i;
 const HEREDOC = /(?<!<)<<-?(?!<)[ \t]*(['"]?)([A-Za-z_]\w*)\1[^\n]*[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g;   // terminated only: an unterminated <<WORD strips nothing
+const CODE_DIRS = new Set(['skills', 'agents', 'commands', 'hooks']);   // a .md here is plugin code (prompts, hooks), never a note
 const SINKS =/^(?:\/dev\/null|&[\d-]|\$null)$/i;
 
-const blockedReason = n => `saver-guard: this session is at L${n} but runs on Claude (started with plain claude). Writing code is GLM's job here: run it as glm -p with the brief on stdin (Bash run_in_background), or relaunch the session with worker. Risk slices: bajzi:implementer-risk. A design doc or spec you author yourself: write it under runtime/ (allowed), then have glm -p copy it byte-for-byte to its place (cp, then cmp). Owner override: type ! worker --level 0 in the prompt.`;
+const blockedReason = n => `saver-guard: this session is at L${n} but runs on Claude (started with plain claude). Writing code is GLM's job here: run it as glm -p with the brief on stdin (Bash run_in_background), or relaunch the session with worker. Risk slices: bajzi:implementer-risk. A design doc or spec you author yourself: write it under runtime/ (allowed), then have glm -p copy it byte-for-byte to its place (cp, then cmp). Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md) and files the owner lists in ~/.claude/bajzi/saver-data-paths are allowed. Owner override: type ! worker --level 0 in the prompt.`;
 const PROTECTED_REASON = 'saver-guard: this file controls the saver guard or the saver level; only the owner may change it (type it as a ! command in the prompt, which bypasses hooks).';
 const SPLIT_REASON = 'saver-guard: in a split session write scratch files with the shell; the Edit tools write only <project>/runtime/ and ~/.claude/projects/*/memory/ outside the project, and never <project>/.git or <project>/.githooks; any other file (hooks, git config, settings) is changed by the owner only (type it as a ! command in the prompt).';
 const HOME_VAR = /^(?:~|\$\{HOME\}|\$HOME|\$env:(?:HOME|USERPROFILE))(?=$|[/\\])/i;
@@ -119,17 +120,45 @@ const stripHeredoc = cmd => cmd.replace(HEREDOC, m => m.split('\n')[0]);
 // holds no redirect, while a quoted redirect target still resolves to a path).
 const inert = cmd => cmd.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, q => q.slice(1, -1).replace(/[<>|;&]/g, '').replace(/\s/g, '_'));
 
+// The name a link is created at, never its source: `ln SRC NAME` -> NAME; `ln SRC` -> basename(SRC); `ln SRC... DIR` -> DIR and
+// DIR/basename(each SRC); `-t DIR` -> DIR/basename(each SRC). An unclear form counts every operand (fail closed).
+function lnNames(text) {
+  const toks = text.trim().split(/\s+/).filter(Boolean);
+  const ops = [];
+  let dir;
+  for (let i = 0; i < toks.length; i++) {
+    if (toks[i] === '--') { ops.push(...toks.slice(i + 1)); break; }   // every token after -- is an operand
+    const m = /^(?:--target-directory(?:=(\S*))?|-[a-zA-Z]*t(\S*))$/.exec(toks[i]);
+    if (m) { dir = m[1] || m[2] || toks[++i] || ''; continue; }
+    if (!toks[i].startsWith('-')) ops.push(toks[i]);
+  }
+  if (dir !== undefined) return dir ? ops.map(o => path.join(dir, path.basename(o))) : ops;
+  if (ops.length < 2) return ops.map(path.basename);
+  const d = ops.pop();
+  return [d, ...ops.map(o => path.join(d, path.basename(o)))];
+}
+
 // ponytail: a token heuristic over the command text, not a sandbox. A creative write (python -c,
 // git apply, an unknown cmdlet alias) still passes; rm/mv/cp/ln/truncate and the PowerShell forms count only against a protected file. A real shell parser if Claude starts routing
 // around it. Returns 0 (no write), 1 (a write outside the allowed dirs) or 2 (a protected file).
-function shellWrites(cmd, allowed, protectedPath) {
+// This runs BEFORE the command, so a link the command itself plants does not exist yet: a write target that is the name a link gets
+// at in the same command (`lnNames`) is a hit (the real path check cannot see it yet), and so is a target whose real path does not
+// resolve (`unresolved(t)`, a dangling link: its literal name is all there is to judge). `same(a, b)` compares two spellings of one target.
+// A link planted by an EARLIER command, or by anything but `ln` (cp -s, python), is not seen.
+function shellWrites(cmd, allowed, protectedPath, unresolved = () => false, same = (a, b) => a === b) {
   const s = inert(stripHeredoc(cmd));
   let hit = 0;
+  const links = [];   // the name each ln in this command creates its link at
   const target = t => {
     if (SINKS.test(t)) return;
     if (protectedPath(t)) hit = 2;
-    else if (hit < 1 && !allowed(t)) hit = 1;
+    else if (hit < 1 && (!allowed(t) || unresolved(t) || links.some(l => same(t, l)))) hit = 1;
   };
+  for (const m of s.matchAll(DESTRUCT)) {   // before any target is judged: sed -i and perl -i included must see every link name
+    const args = m[1].split(/[\s,]+/).filter(a => a && !a.startsWith('-'));
+    if (args.some(a => protectedPath(a, true) || protectedPath(a, 'list'))) hit = 2;   // a worker-mode file or the data-file list as ANY argument (not bajzi-mode: /bajzi:mode mv -f writes it)
+    if (/^[^A-Za-z]*ln(?=\s)/i.test(m[0])) links.push(...lnNames(m[1]));
+  }
   for (const m of s.matchAll(INPLACE)) {
     const sed = m[1] === 'sed';
     const args = m[2].split(/\s+/).filter(Boolean);
@@ -144,7 +173,6 @@ function shellWrites(cmd, allowed, protectedPath) {
     if (!files.length) hit = Math.max(hit, 1);   // stdin or unclear: deny
     files.forEach(target);
   }
-  for (const m of s.matchAll(DESTRUCT)) if (m[1].split(/[\s,]+/).some(a => a && !a.startsWith('-') && protectedPath(a, true))) hit = 2;   // a worker-mode file as ANY argument (not bajzi-mode: /bajzi:mode mv -f writes it)
   for (const m of s.matchAll(REDIRECT)) if (m[1]) target(m[1]);
   for (const m of s.matchAll(TEE)) m[1].trim().split(/\s+/).forEach(t => { if (t && !t.startsWith('-')) target(t); });
   for (const m of s.matchAll(PS_WRITE)) {
@@ -218,7 +246,28 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
       }
       return ok;
     };
-    const allowed = p => forms(abs(p)).every(allowedK);
+    // Data files: a .md note (not under skills/agents/commands/hooks, not SKILL.md) or a file listed in <home>/.claude/bajzi/saver-data-paths.
+    // Judged per form like the dirs: every form must pass, so a link or a `..` cannot carry a code file through. The list is read on demand in
+    // its own try/catch (any error = no entries, the write stays denied); an entry matches by its literal path only (a link there fails the real forms).
+    // Each form passes on its own, as a note or as a listed file.
+    // A directory segment counts by the name win32 resolves it to: trailing dots/spaces and a `:stream` suffix are not part of it.
+    const seg = s => s.replace(/:[^/]*$/, '').replace(/[. ]+$/, '');
+    const mdOk = k => {
+      const b = path.posix.basename(k).toLowerCase();
+      return b.endsWith('.md') && b !== 'skill.md' && !b.includes(':') && !path.posix.dirname(k).toLowerCase().split('/').some(s => CODE_DIRS.has(seg(s)));
+    };
+    let listed = null;
+    const listOk = k => {
+      if (!listed) {
+        try {
+          listed = new Set(fs.readFileSync(path.join(home, '.claude', 'bajzi', 'saver-data-paths'), 'utf8').split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'))
+            .map(l => (l.startsWith('~/') ? path.join(home, l.slice(2)) : l)).filter(l => path.isAbsolute(l)).map(lex));
+        } catch { listed = new Set(); }
+      }
+      return listed.has(k);
+    };
+    const dataOk = k => mdOk(k) || listOk(k);
+    const allowed = p => { const f = forms(abs(p)); return f.every(allowedK) || f.every(dataOk); };
     // Split session: the lexical form under the LITERAL runtime/ or memory dir, every real form under that dir's real name, and no form in a
     // shell-writable root (a link there can be re-pointed between check and write).
     const memOk = r => /^[^/]+\/memory\/./.test(r);
@@ -235,8 +284,9 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
     const sets = [lex, key].map(f => ({
       f,
       wfiles: [path.join(proj, 'runtime', 'worker-mode'), path.join(cwd, 'runtime', 'worker-mode'), env.CC_WORKER_MODE_FILE || '', path.join(claude, 'worker-mode')].filter(Boolean).map(f),
+      list: [path.join(claude, 'bajzi', 'saver-data-paths')].map(f),
       files: [path.join(proj, 'runtime', 'bajzi-mode'), path.join(cwd, 'runtime', 'bajzi-mode'), path.join(proj, 'runtime', 'worker-mode'), path.join(cwd, 'runtime', 'worker-mode'), env.CC_WORKER_MODE_FILE || '',
-        ...['bajzi-mode', 'worker-mode', 'cc-router.json'].map(n => path.join(claude, n))].filter(Boolean).map(f),
+        ...['bajzi-mode', 'worker-mode', 'cc-router.json'].map(n => path.join(claude, n)), path.join(claude, 'bajzi', 'saver-data-paths')].filter(Boolean).map(f),
       levelDirs: [path.join(env.BAJZI_HOME || home, '.claude', 'bajzi', 'sessions'), path.join(claude, 'bajzi', 'sessions'), env.BAJZI_STATUS_DIR || ''].filter(Boolean).map(f),
       settingsDirs: [claude, path.join(proj, '.claude')].map(f),
       plugins: f(path.join(claude, 'plugins')),
@@ -259,12 +309,17 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
         fs3 = [...fs3, ...forms(v), norm(nat)];
       }
       return sets.some(s => fs3.some(k => {
+        if (onlyWorker === 'list') return s.list.includes(k);   // the data-file list as a remove/move/copy/link argument (active state only)
         if (onlyWorker) return s.wfiles.includes(k);
         const dir = path.dirname(k);
         const base = path.basename(k);
         return s.files.includes(k) || k.startsWith(`${s.plugins}/`) ||
           (s.levelDirs.includes(dir) && base.endsWith('.level')) || (s.settingsDirs.includes(dir) && /^settings.*\.json$/.test(base));
       }));
+    };
+    // The real path of `p` does not resolve (a dangling or looping link, no access).
+    const unresolved = p => {
+      try { realPath(abs(p)); realPath(path.resolve(abs(p))); return false; } catch { return true; }
     };
     const rawDevice = p => process.platform === 'win32' && /^[\\/]{2}[?.][\\/]/.test(p);
     const blocked = (reason, cause = 'blocked') => {
@@ -298,12 +353,13 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
       const cmd = ti.command.replace(/\\\r?\n/g, ' ');   // bash joins a backslash-newline
       // Quoted and heredoc text is data, unless a shell/eval wrapper may run it.
       // Second argument `destruct`: true only for an rm/mv/cp/ln/... argument, which removes or replaces a link instead of writing through it, so an unresolvable (dangling) path is no hit there.
-      if (idle) return env.BAJZI_SANDBOX !== '1' && shellWrites(cmd, () => true, (p, destruct) => protectedPath(p, true) || rawDevice(p) ||
-        (!destruct && (() => { try { realPath(abs(p)); realPath(path.resolve(abs(p))); return false; } catch { return true; } })())) === 2 ? blocked(PROTECTED_REASON) : null;
+      if (idle) return env.BAJZI_SANDBOX !== '1' && shellWrites(cmd, () => true, (p, destruct) => protectedPath(p, true) || rawDevice(p) || (!destruct && unresolved(p))) === 2 ? blocked(PROTECTED_REASON) : null;
       const bare = stripHeredoc(cmd);
       if (WORKER_LEVEL.test(inert(bare)) || [...bare.matchAll(WRAP_ARG)].some(m => WORKER_LEVEL.test(m[1] ?? m[2]))) return blocked(LEVEL_REASON);   // never relaxes, not even in peak
       if (env.BAJZI_SANDBOX === '1') return null;   // Linux `split` session: the OS sandbox judges shell writes, no heuristic false denies
-      const w = shellWrites(cmd, allowed, protectedPath);
+      // A shell write target that does not resolve is denied like an Edit target (fail closed); two spellings of one target compare equal
+      // (fully normalised: ./x, x, a/../x and the absolute form are one target).
+      const w = shellWrites(cmd, allowed, protectedPath, unresolved, (a, b) => lex(abs(a)) === lex(abs(b)));
       if (w === 2) return blocked(PROTECTED_REASON);
       write = w === 1;
     }

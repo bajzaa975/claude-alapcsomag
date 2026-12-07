@@ -2,6 +2,10 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.62.2
+- Changed: the saver guard lets an L2/L3 session on Claude write non-code data files: a `.md` note (not under a `skills`, `agents`, `commands` or `hooks` directory, not `SKILL.md`) and any file listed one absolute path per line in `~/.claude/bajzi/saver-data-paths`. Every path form (links, `..`) must qualify, so a `.md` link that exists and points to a code file is still denied; in the shell a write to a target that does not resolve (a dangling link), or that an `ln` in the same command creates, is denied too. Code stays denied and a split session is unchanged. The list file is a protected control file that only the owner edits: at L2/L3 a write to it, and an `rm`/`mv`/`cp`/`ln` naming it, are denied, in the peak window too. A missing or unreadable list adds nothing. Known limits of the shell check: `cp`/`mv` to a non-protected target passes, and a link planted by an earlier command or by another tool than `ln` is not seen.
+- Changed: with the reviewer switch on `kimi`, /bajzi:review sends every round to Kimi, explicit Tier 1 slices included; Opus reviews only under switch `opus`, Tier 1 under `glm`; when the Kimi launch fails, the fallback reviewer is Sonnet at effort high, no longer Opus.
+
 ## 1.62.1
 - Fixed: /bajzi:review sends a review with an unknown tier (no slice file, the usual lone-slice case) to the `worker --reviewer` provider (Kimi/GLM); only an explicit Tier 1 slice stays on Opus. Before, every lone-slice review went to Opus and the switch was never consulted.
 - Changed: the saver-guard refusal and the L2/L3 session-start text tell a Claude session how to author a design doc itself: write it under runtime/, then glm -p copies it byte-for-byte to its place.

@@ -655,7 +655,9 @@ test('reviewer deny-list and external reviewer path: deny-only file, resolution 
   assert.match(dispatch, /CC_REVIEWER=1 timeout 1200 <provider> -p/);
   assert.match(dispatch, /In the findings header write reviewer: <provider>\./);
   assert.match(dispatch, /second invalid format, or a launch the permission layer refuses/);
-  assert.match(dispatch, /external reviewer <provider> failed \(<reason>\), Opus reviewed this round/);
+  assert.match(dispatch, /bajzi:reviewer Agent with model `sonnet`, effort `high` \(never Opus\)/);
+  assert.match(dispatch, /external reviewer <provider> failed \(<reason>\), Sonnet reviewed this round/);
+  assert.doesNotMatch(dispatch, /Opus reviewed this round/);
   assert.match(dispatch, /GLM reviewer was refused because GLM wrote the code/);
   const review = fs.readFileSync(path.join(BAJZI, 'skills/review/SKILL.md'), 'utf8');
   assert.match(review, /External reviewer/);
@@ -670,12 +672,15 @@ test('reviewer deny-list and external reviewer path: deny-only file, resolution 
   const s612 = spec.slice(spec.indexOf('**Skills (the review/fix loop).**'), spec.indexOf('**Skills (the review/fix loop).**') + 6000);
   assert.match(s612, /external provider/);
   assert.match(s612, /reviewer switch `worker --reviewer`/);
-  assert.match(s612, /fallback to the Opus Agent reviewer/);
+  assert.match(spec, /may instead run the review on an external provider[\s\S]{0,600}fallback to the bajzi:reviewer Agent on model `sonnet` at effort `high` \(never Opus\)/);
+  assert.doesNotMatch(spec, /Opus reviewed this round|fallback to the Opus/);
   assert.match(spec, /\| `\/bajzi:review <slice> <range> \[--round 2\]` \|[^\n]*external provider the reviewer switch names/);
   assert.match(spec, /<session_id>\.reviewer` \|/);
   assert.match(spec, /`--set-kimi-model` \/ `--reviewer <opus\\\|kimi\\\|glm> --global`/);
-  assert.match(spec, /the provider the reviewer switch names on a slice that is not explicit Tier 1; never the provider that wrote the code; an explicit Tier 1 slice always the Agent reviewer/);
-  assert.match(dispatch, /has a `tier: 1` line \(explicit Tier 1\) -> the normal Agent reviewer \(Opus\), whatever the switch\. An unknown or missing tier follows the switch/);
+  assert.match(spec, /the provider the reviewer switch names \(switch `kimi` reviews every tier; an explicit Tier 1 slice stays on the Agent reviewer only under switch `glm` or `opus`\)/);
+  assert.doesNotMatch(spec, /explicit Tier 1 slice always the Agent reviewer|slice file stays on the Agent reviewer\)/);
+  assert.match(dispatch, /has a `tier: 1` line \(explicit Tier 1\) and the switch is not `kimi` -> the normal Agent reviewer \(Opus\)\. An unknown or missing tier, or any tier under switch `kimi`, follows the switch/);
+  assert.doesNotMatch(dispatch, /whatever the switch/);
 });
 
 test('worker deny-list: Bash rules refuse the dangerous spellings, allow ordinary git add/commit; env reads covered through Bash; hand-offs name no denied command', () => {
