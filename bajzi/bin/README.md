@@ -9,8 +9,9 @@ else to GLM); `split ...` starts an L2 split session on the Claude subscription 
 orchestrates, GLM writes: `CC_WORKER_MODE=glm`, `BAJZI_SPLIT=1`), on Linux with bubblewrap +
 socat inside Claude Code's OS sandbox (a `--settings` file under `~/.claude/bajzi/sandbox/`,
 `BAJZI_SANDBOX=1`). In GLM mode the Claude aliases are remapped so callers never change their
-arguments. Five keys in `cc-router.json`: `glm_orchestrator_model` (default `glm-5.4[1m]`), `glm_orchestrator_effort` (default `medium`, passed as `--effort` on a top-level launch unless the arguments already carry one),
+arguments. Five keys in `cc-router.json`: `glm_orchestrator_model` (default `glm-5.4[1m]`), `glm_orchestrator_effort` (default `high` while the level is L3 (`tight`), else `medium`; env `GLM_ORCHESTRATOR_EFFORT` or a value in the file wins; passed as `--effort` on a top-level launch unless the arguments already carry one; `worker --status` marks the L3 default),
 `glm_effort` (default `medium`, env `GLM_EFFORT`, `worker --set-effort`; passed as `--effort` on a nested launch served by `glm_model` only, never for the `haiku` alias, `glm_fast_model` or another explicit id, and never when the arguments already carry one), `glm_model` (default `glm-5.4[1m]`) and `glm_fast_model` (default `glm-5.3-flash`); an explicit value in the file wins.
+Per-dispatch effort: a `--effort <v>` on the command line passes to the launched session unchanged (GLM, Kimi and DeepSeek alike, the flash rung included), so the saver-level dispatch lines set the worker's effort themselves (`skills/mode/SAVER-L3.md`). The router adds none to a `kimi` launch.
 - Top-level launch (not from inside Claude Code): main session and `--model sonnet|opus` -> `glm_orchestrator_model`; sub-agents -> `glm_model`; `haiku` -> `glm_fast_model`.
 - Nested launch (`CLAUDECODE` set, e.g. a `glm -p` worker): main session, `sonnet|opus` and sub-agents -> `glm_model`; `haiku` -> `glm_fast_model`.
 
@@ -42,7 +43,7 @@ The Z.ai peak refusal never applies. `worker --set-kimi-model <id>` writes `kimi
 `worker --reviewer opus|kimi|glm [--global]` stores the review provider: inside a Claude session in
 `<status dir>/<session id>.reviewer`, else (or with `--global`) in `cc-router.json` `reviewer`; with no value it
 prints the resolved one (session file, else `cc-router.json`, else `opus`). `worker --status` shows it. Under `kimi`
-every /bajzi:review round, Tier 1 included, goes to Kimi at L0 and at L2/L3; under `glm` or `opus` an explicit Tier 1 slice stays on the `reviewer` agent (sonnet, effort high). At saver level L1 every round stays on that agent whatever the switch says.
+every /bajzi:review round, Tier 1 included, goes to Kimi at L0 and at L2; under `glm` or `opus` an explicit Tier 1 slice stays on the `reviewer` agent (sonnet, effort high). At saver level L1 every round stays on that agent whatever the switch says. At L3 every round goes to Kimi in the session (`--effort high`, `max` for Tier 1) whatever the switch says; a failed Kimi launch there falls back to `glm_model` at effort `max`, not to Sonnet.
 
 ## Permission guard
 
@@ -84,7 +85,7 @@ resumes. Tests: `tests/set-zai-project-key.test.js`.
   shell over `cc-router.json`; `worker --status` marks a forced value.
 - `CC_GLM_PEAK_OK=1` — bypass the GLM peak-window refusal. Without it, a GLM-bound launch
   inside the Z.ai peak window (06:00-10:00 UTC = 14:00-18:00 UTC+8, 3x quota) is refused
-  with exit 75 and one line is appended to the peak log.
+  with exit 75 and one line is appended to the peak log. At saver level L2/L3 that exit stops the work (no Claude fallback); at L0/L1 the task runs on Claude.
 - `CC_ROUTER_WORKER=1` — set by the shim on every Claude process it spawns from inside a
   Claude session, so the bajzi hooks can tell a spawned `glm -p` worker session from the
   interactive one (the GLM-WORKER block instead of a saver level).

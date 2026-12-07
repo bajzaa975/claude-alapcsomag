@@ -35,7 +35,9 @@ const insideClaude = !!process.env.CLAUDECODE;   // nested launch; read BEFORE t
 function die(msg, code) { process.stderr.write('[' + entry + '] ' + msg + '\n'); process.exit(code); }
 function readConf(raw) { let o = null; try { o = JSON.parse(fs.readFileSync(CONF_FILE, 'utf8')); } catch (_) {} if (!o || typeof o !== 'object' || Array.isArray(o)) o = {}; return raw ? o : Object.assign({}, DEFAULTS, o); }   // raw: the file only, no defaults
 function writeConf(c) { fs.mkdirSync(path.dirname(CONF_FILE), { recursive: true }); fs.writeFileSync(CONF_FILE, JSON.stringify(c, null, 2) + '\n'); }
-function models() { const c = readConf(); return { orch: process.env.GLM_ORCHESTRATOR_MODEL || c.glm_orchestrator_model, effort: process.env.GLM_ORCHESTRATOR_EFFORT || c.glm_orchestrator_effort, geffort: process.env.GLM_EFFORT || c.glm_effort, big: process.env.GLM_MODEL || c.glm_model, fast: process.env.GLM_FAST_MODEL || c.glm_fast_model }; }
+// L3 (tight): the default orchestrator effort of the level is high (medium everywhere else); env GLM_ORCHESTRATOR_EFFORT or a cc-router.json value wins.
+const l3EffortDefault = () => resolveMode().mode === 'tight' ? 'high' : 'medium';
+function models() { const c = readConf(); if (!process.env.GLM_ORCHESTRATOR_EFFORT && !readConf(true).glm_orchestrator_effort) c.glm_orchestrator_effort = l3EffortDefault(); return { orch: process.env.GLM_ORCHESTRATOR_MODEL || c.glm_orchestrator_model, effort: process.env.GLM_ORCHESTRATOR_EFFORT || c.glm_orchestrator_effort, geffort: process.env.GLM_EFFORT || c.glm_effort, big: process.env.GLM_MODEL || c.glm_model, fast: process.env.GLM_FAST_MODEL || c.glm_fast_model }; }
 // kimi: model and base URL = env, else cc-router.json, else the default. Unverified until the live test.
 function kimiModel() { return process.env.KIMI_MODEL || readConf(true).kimi_model || 'kimi-k3'; }
 function kimiBase() { return process.env.KIMI_BASE_URL || readConf(true).kimi_base_url || 'https://api.kimi.ai/coding/'; }
@@ -427,7 +429,7 @@ function workerAdmin() {
     console.log('level           L' + LEVEL_OF[md] + ' (' + md + ')   (' + src + ')');
     console.log('mode            ' + md);
     console.log('orchestrator    ' + m.orch + (process.env.GLM_ORCHESTRATOR_MODEL ? '   (forced by GLM_ORCHESTRATOR_MODEL)' : ''));
-    console.log('orch. effort    ' + m.effort + (process.env.GLM_ORCHESTRATOR_EFFORT ? '   (forced by GLM_ORCHESTRATOR_EFFORT)' : ''));
+    console.log('orch. effort    ' + m.effort + (process.env.GLM_ORCHESTRATOR_EFFORT ? '   (forced by GLM_ORCHESTRATOR_EFFORT)' : readConf(true).glm_orchestrator_effort ? '' : LEVEL_OF[md] === 3 ? '   (tight-mode default)' : ''));
     console.log('glm effort      ' + m.geffort + (process.env.GLM_EFFORT ? '   (forced by GLM_EFFORT)' : ''));
     console.log('glm model       ' + m.big + (process.env.GLM_MODEL ? '   (forced by GLM_MODEL)' : ''));
     console.log('glm fast model  ' + m.fast + (process.env.GLM_FAST_MODEL ? '   (forced by GLM_FAST_MODEL)' : ''));
@@ -478,7 +480,7 @@ if (provider === 'glm' && process.env.CC_GLM_PEAK_OK !== '1') {
     try { fs.mkdirSync(path.dirname(log), { recursive: true }); fs.appendFileSync(log, now.toISOString() + ' entry=' + entry + '\n'); } catch (_) {}
     die('GLM refused: Z.ai peak window 14:00-18:00 UTC+8 (' + fmtLocal(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 6))) +
         '-' + fmtLocal(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 10))) + ' local) costs 3x quota. ' +
-        'Do this task on Claude instead, or set CC_GLM_PEAK_OK=1 to override.', 75);
+        'At saver level L2/L3 stop here (no Claude fallback); below L2 do the task on Claude. Set CC_GLM_PEAK_OK=1 to override.', 75);
   }
 }
 

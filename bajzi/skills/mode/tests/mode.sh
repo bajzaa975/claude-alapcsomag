@@ -550,11 +550,18 @@ expect "11q5 BAJZI_SANDBOX=1: scratch line in the saver block" "$out" "$SCR"
 expect_msg "11q5 BAJZI_SANDBOX=1: scratch line not in the systemMessage" "$out" "L2 $MM" "$SCR"
 expect "11q5 no BAJZI_SANDBOX: no scratch line" "$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=glm)" 'SAVER LEVEL L2' "$SCR"
 expect "11q5 BAJZI_SPLIT=1 alone (no sandbox): no scratch line" "$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=glm BAJZI_SPLIT=1)" 'SAVER LEVEL L2' "$SCR"
-# 11q3: the injected L3 block on a Claude session must not forbid the Claude fallback at a peak exit 75.
+# 11q3: a GLM peak exit (75) stops L2 and L3: no Claude fallback on a Claude session or on a GLM one; L1 keeps its Claude line.
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=tight)"
-expect "11q3 L3 on Claude: peak line allows the Claude fallback" "$out" 'ORIGINAL Agent call' 'There is no Claude fallback at L3'
+expect "11q3 L3 on Claude: peak line stops, no Claude fallback" "$out" 'STOP development' 'ORIGINAL Agent call'
+expect "11q3''' L3 block: write a simple slice = flash, effort low" "$out" 'WRITE a simple (Tier 2/3) slice -> glm_fast_model'
+expect "11q3'''' L3 block: Tier 1 / debugging = glm_model, effort max" "$out" 'debugging -> glm_model (glm-5.4\[1m\]), effort max: glm -p .*--effort max'
+expect "11q3''''' L3 block: review in the session on Kimi" "$out" 'review runs IN THIS SESSION on the Kimi external path'
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" "$ZAI")"
 expect "11q3 L3 on a GLM session: no Claude to fall back to" "$out" 'no Claude to fall back to'
+out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=glm)"
+expect "11q3' L2 on Claude: peak line stops, no Claude fallback" "$out" 'STOP development' 'do that task on the Claude model'
+out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=light)"
+expect "11q3'' L1: peak line keeps the Claude task model" "$out" 'do that task on the Claude model the day-run table names'
 rm -f "$FAKE_HOME/.claude/worker-mode"
 
 # --- case 12: routing-violation counter (PostToolUse on Agent) ---

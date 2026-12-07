@@ -17,8 +17,7 @@ UNCHANGED, still Anthropic: the main agent (Opus) and all ORCH-ONLY work; every 
 reviewer (dispatch.md `## External reviewer`); Claude fallback bajzi:reviewer with model sonnet, effort high.
 ESCALATION LADDER for the GLM classes becomes: glm r1 -> fresh glm r2 -> ORCH r3 -> park (no Claude rung: Opus never implements, never reviews by default; a review fix has one wave, then the close). No sonnet rung: the saver guard blocks Claude writer agents.
 On a Claude session at L1/L2/L3 the saver guard refuses every Claude writer agent (bajzi:implementer, bajzi:implementer-risk, bajzi:fixer, general-purpose); at L2/L3 it also blocks your own code writes (Edit/Write and the shell write forms); that is by design, not something to work around. You may write `.md` files yourself, a design doc or spec included, except under skills/, agents/, commands/, hooks/ or as SKILL.md; the owner may list other files in `~/.claude/bajzi/saver-data-paths`. Any other file you author (code, another format): write it under runtime/ (allowed), then have `glm -p` copy it byte-for-byte to its place (cp, then cmp).
-PEAK: if `glm` exits 75 (Z.ai peak window), do that task on the Claude model the day-run table names
-(flash classes -> haiku, glm classes -> sonnet); do not retry GLM until the window closes.
+PEAK: if `glm` exits 75 (Z.ai peak window), STOP development: there is no Claude fallback at L2 (no Claude writer is reachable here). Finish the current step only, write the handoff, mark the sprint BUILT (or PARKED), and tell the owner to switch level (e.g. `worker --level 0`) or wait for the window to close.
 Dispatch first line: model: glm -- saver mode.   DAY-RUN.log: model=glm.
 After superpowers:writing-plans never ask the execution method; use superpowers:subagent-driven-development + the bajzi review loop (one review per sprint).
 CLOSING REPORT: run `worker --usage <session start ISO>` and paste its last two lines.

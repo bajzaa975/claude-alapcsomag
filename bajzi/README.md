@@ -139,7 +139,7 @@ own work or `glm -p`). Claude keeps the main agent (Opus) and haiku for search/l
 saver guard refuses every Claude writer sub-agent from L1 up (own code writes from L2 up).
 Every review goes to the external Kimi reviewer; its Claude fallback is the `reviewer` agent
 on sonnet. Exception: at L1 every review stays on that `reviewer` agent (sonnet, effort high),
-whatever the reviewer switch says. L3 runs the whole session on GLM and queues the reviews it cannot run. L0
+whatever the reviewer switch says. L3 runs the whole session on GLM (`glm-5.4[1m]`, effort high) with a routing table of model and effort per task class, and reviews in the session on Kimi (fallback after a failed Kimi launch: GLM-5.4 at effort max); only a night run still queues its reviews. A GLM peak refusal (exit 75) stops the work at L2/L3: there is no Claude fallback, finish the step, write the handoff and switch level or wait. L0
 (`worker --level 0`) is the all-Claude override.
 `worker --status` shows the active level; `worker --usage <since> --until <t>` reports the
 Anthropic/GLM weighted-token split. The shim behind these commands is documented in

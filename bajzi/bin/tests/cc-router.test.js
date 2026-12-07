@@ -501,6 +501,45 @@ test('worker --set-orchestrator-effort: valid value is stored and shown; invalid
   assert.strictEqual(bad.code, 2);
   assert.match(bad.stderr, /usage: worker --set-orchestrator-effort/);
 });
+
+// R4 (1.63.0): a tight-mode (L3) main session runs the orchestrator at effort high unless env or
+// cc-router.json overrides it; L2 and every other mode keep medium; nested launches are not affected.
+test('R4 tight-mode orchestrator effort defaults to high; env and config override win; L2 stays medium', () => {
+  const last = r => r.rawArgv.slice(-2);
+  assert.deepStrictEqual(last(runFull(['-p', 'x'], { CLAUDECODE: '', CC_WORKER_MODE: 'tight' })), ['--effort', 'high']);
+  assert.deepStrictEqual(last(runFull(['-p', 'x'], { CLAUDECODE: '', CC_WORKER_MODE: 'tight', GLM_ORCHESTRATOR_EFFORT: 'max' })), ['--effort', 'max']);
+  assert.deepStrictEqual(last(runFull(['-p', 'x'], { CLAUDECODE: '', CC_WORKER_MODE: 'tight', GLM_EFFORT: 'low' })), ['--effort', 'high']);   // glm_effort never reaches a main session
+  assert.deepStrictEqual(last(runFull(['-p', 'x', '--effort', 'low'], { CLAUDECODE: '', CC_WORKER_MODE: 'tight' })), ['--effort', 'low']);
+  for (const mode of ['claude', 'light', 'glm']) assert.deepStrictEqual(last(runFull(['-p', 'x'], { CLAUDECODE: '', CC_WORKER_MODE: mode })), ['--effort', 'medium'], mode);
+  assert.deepStrictEqual(last(runFull(['-p', 'x'], { CLAUDECODE: '', BAJZI_SESSION_LEVEL: 'tight' })), ['--effort', 'high']);
+  assert.deepStrictEqual(last(runFull(['-p', 'x'], { CLAUDECODE: '1', CC_WORKER_MODE: 'tight' })), ['--effort', 'medium']);   // a nested worker takes glm_effort
+  const set = run('worker', ['--set-orchestrator-effort', 'low'], { CC_WORKER_MODE: 'tight' });
+  const cfg = path.join(set.dir, 'cc-router.json');
+  assert.match(run('worker', ['--status'], { CC_WORKER_MODE: 'tight', CC_ROUTER_CONFIG: cfg }).stdout, /^orch\. effort\s+low$/m);
+  assert.deepStrictEqual(last(runFull(['-p', 'x'], { CLAUDECODE: '', CC_WORKER_MODE: 'tight', CC_ROUTER_CONFIG: cfg })), ['--effort', 'low']);
+  const st = run('worker', ['--status'], { CC_WORKER_MODE: 'tight' }).stdout;
+  assert.match(st, /^orch\. effort\s+high\s+\(tight-mode default\)$/m);
+  assert.match(run('worker', ['--status'], { CC_WORKER_MODE: 'tight', GLM_ORCHESTRATOR_EFFORT: 'max' }).stdout, /^orch\. effort\s+max\s+\(forced by GLM_ORCHESTRATOR_EFFORT\)$/m);
+});
+
+// R5 (1.63.0): the effort of one `glm -p` dispatch is set on the dispatch line (`--effort`), flash
+// rung included; the router passes it through once and adds nothing.
+test('R5 per-dispatch effort: --effort on the command line passes once (haiku too); GLM_EFFORT serves glm_model only', () => {
+  const eff = a => a.filter(x => /^--effort/.test(x)).join(' ');
+  const nested = (args, extra = {}) => runFull(args, Object.assign({ CLAUDECODE: '1' }, extra));
+  assert.deepStrictEqual(nested(['-p', 'x', '--model', 'haiku', '--effort', 'low']).rawArgv.slice(-2), ['--effort', 'low']);
+  assert.strictEqual(eff(nested(['-p', 'x', '--model', 'haiku', '--effort', 'low', '--effort', 'max']).rawArgv), '--effort --effort');   // the caller's args are never rewritten
+  assert.deepStrictEqual(nested(['-p', 'x', '--effort', 'max'], { GLM_EFFORT: 'low' }).rawArgv.slice(-2), ['--effort', 'max']);
+  assert.ok(!nested(['-p', 'x', '--model', 'haiku'], { GLM_EFFORT: 'max' }).rawArgv.includes('--effort'));   // why the flash lines carry --effort themselves
+  // every `glm -p` command in SAVER-L3.md carries exactly the model + effort of its row
+  const l3 = fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'mode', 'SAVER-L3.md'), 'utf8');
+  const got = [...l3.matchAll(/^ +(.*) -> (glm_\w+) [^\n]*?: (glm -p [^\n]*")$/gm)].map((m) => [m[2], (m[3].match(/--effort (\w+)/) || [])[1], m[3].split('--effort').length - 1, /--model haiku/.test(m[3])]);
+  assert.deepStrictEqual(got, [['glm_model', 'high', 1, false], ['glm_fast_model', 'high', 1, true], ['glm_fast_model', 'low', 1, true], ['glm_fast_model', 'high', 1, true], ['glm_model', 'max', 1, false]]);
+  // the Kimi reviewer launch passes its --effort through unchanged
+  const k = run('kimi', ['-p', 'x', '--effort', 'max'], { KIMI_API_KEY: 'k' });
+  assert.strictEqual(k.code, 0, k.stderr);
+  assert.deepStrictEqual(k.childArgv.slice(-2), ['--effort', 'max']);
+});
 test('worker --usage counts glm-5.3-flash and glm-5.3 both in the GLM share', () => {
   const sb0 = run('worker', ['--status']);
   const pj = path.join(sb0.dir, 'projects', 'p'); fs.mkdirSync(pj, { recursive: true });
@@ -909,7 +948,7 @@ test('perm: headless -p with auto from settings, the ccr deepseek entry and the 
   const c = permCtx();
   assert.deepStrictEqual(c.go(['code', '-p', 'x', '--model', 'deepseek-v4-pro', '--permission-mode', 'auto'], 'ccr', { DEEPSEEK_API_KEY: 'k' }).childArgv,
     BYPASS.concat('--settings', DENY, '-p', 'x', '--model', 'deepseek-v4-pro'));
-  assert.deepStrictEqual(c.go(['-p', 'x', '--permission-mode', 'auto'], 'worker', { CC_WORKER_MODE: 'tight' }).childArgv, BYPASS.concat('--settings', DENY, '-p', 'x'));
+  assert.deepStrictEqual(c.go(['-p', 'x', '--permission-mode', 'auto'], 'worker', { CC_WORKER_MODE: 'tight' }).childArgv, BYPASS.concat('--settings', DENY, '-p', 'x', '--effort', 'high'));   // the L3 main session: orchestrator effort high (R4)
   assert.deepStrictEqual(c.go(['-p', 'x', '--permission-mode', 'auto'], 'worker', { CC_WORKER_MODE: 'claude' }).childArgv, ['-p', 'x', '--permission-mode', 'auto']);   // Claude provider
   const s = c.go(['-p', 'x', '--permission-mode', 'auto'], 'split', { PATH: '/nonexistent' });
   assert.ok(s.childArgv === null || s.childArgv.join(' ').includes('--permission-mode auto'), 'split keeps auto');

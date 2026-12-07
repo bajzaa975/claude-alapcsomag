@@ -669,21 +669,75 @@ test('L1 reviews stay on Sonnet: dispatch.md L1 rule first, SAVER-L1.md, review 
   const BAJZI = path.join(__dirname, '..', '..', '..');
   const dispatch = fs.readFileSync(path.join(BAJZI, 'skills/lib/dispatch.md'), 'utf8');
   const section = dispatch.split(/^## External reviewer$/m)[1].split(/^## /m)[0];
-  const rules = [...section.matchAll(/^(\d)\. (.*)$/gm)].map((m) => m[2]);
+  const rules = [...section.matchAll(/^([1-9])\. (.*)$/gm)].map((m) => m[2]);
   assert.match(rules[0], /`level` line of `worker --status`\) is L1 -> the normal Agent reviewer/);
   assert.match(rules[0], /model `sonnet`, effort `high`/);
   assert.match(rules[0], /L1 reviews stay on Sonnet/);
   assert.match(rules[0], /even when the switch names Kimi or GLM, and whatever the tier is/);
   const switchRule = rules.findIndex((r) => /`worker --reviewer`/.test(r));
   assert.ok(switchRule > 0, 'the switch rules must follow the L1 rule');
-  assert.match(section, /L2 or L3 only/);
-  const l1 = fs.readFileSync(path.join(BAJZI, 'skills/mode/SAVER-L1.md'), 'utf8');
+  assert.match(section, /External Kimi and GLM reviewers run at L2 only \(at L3 rule 0 decides\)/);
+  const l1 =fs.readFileSync(path.join(BAJZI, 'skills/mode/SAVER-L1.md'), 'utf8');
   assert.match(l1, /every review -> bajzi:reviewer with model sonnet, effort high \(not Kimi, whatever the reviewer switch says;/);
   assert.doesNotMatch(l1, /external Kimi reviewer/);
   const template = fs.readFileSync(path.join(BAJZI, 'skills/mode/templates/dispatch-review.md'), 'utf8');
   assert.doesNotMatch(template, /allow-list \[0\]/);
   assert.match(template, /dispatch\.md `## External reviewer`/);
   assert.match(template, /bajzi:reviewer on sonnet, effort high/);
+});
+
+const MODE = (f) => fs.readFileSync(path.join(__dirname, '..', '..', '..', 'skills/mode', f), 'utf8');
+// R1: the L3 routing table names the model AND the effort of every task class (1.63.0).
+test('R1 SAVER-L3.md carries the L3 routing table: model + effort per class', () => {
+  const l3 = MODE('SAVER-L3.md');
+  const row = (re) => assert.match(l3, re);
+  const cmd = (model) => `glm -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" ${model ? '--model haiku ' : ''}--effort`;
+  row(new RegExp(`locate / map / search -> glm_model \\(glm-5\\.4\\[1m\\], NOT flash\\), effort high: ${cmd()} high "<task>"`));
+  row(new RegExp(`tests/lint/build[^\\n]*? -> glm_fast_model \\(glm-5\\.3-flash\\), effort high: ${cmd('haiku')} high "<task>"`));
+  row(new RegExp(`WRITE a simple \\(Tier 2/3\\) slice -> glm_fast_model \\(glm-5\\.3-flash\\), effort low: ${cmd('haiku')} low "<task>"`));
+  row(new RegExp(`FIX the findings of a simple \\(Tier 2/3\\) slice -> glm_fast_model \\(glm-5\\.3-flash\\), effort high: ${cmd('haiku')} high "<task>"`));
+  row(new RegExp(`Tier 1 or risk-bearing slice[^\\n]*?debugging -> glm_model \\(glm-5\\.4\\[1m\\]\\), effort max: ${cmd()} max "<task>"`));
+  assert.match(l3, /top-level session = glm_orchestrator_model \(glm-5\.4\[1m\], effort high/);
+  assert.match(l3, /review -> Kimi on the external reviewer path[^:\n]*: effort high for a Tier 2\/3 review, max for Tier 1/);
+  assert.match(l3, /Kimi launch failed -> the GLM-5\.4 reviewer fallback of that path \(glm_model, effort max\)/);
+  assert.match(l3, /review runs IN THIS SESSION on the Kimi external path/);
+  assert.match(l3, /when \$SAVER_QUEUE_FILE is set, a night runner owns the review: keep queueing/);
+  assert.match(l3, /writer != reviewer rule is lifted only for the GLM-5\.4 \(effort max\) fallback/);
+});
+
+// R2: a GLM peak exit (75) stops L2 and L3; there is no Claude fallback there. L1 keeps its line.
+test('R2 peak text: L2 and L3 stop with no Claude fallback; L1 unchanged', () => {
+  for (const f of ['SAVER-L3.md', 'SAVER-RULES.md']) {
+    const t = MODE(f);
+    const peak = t.slice(t.indexOf('PEAK:')).split('\n')[0];
+    assert.match(peak, /`glm` exits 75 \(Z\.ai peak window\), STOP development/, f);
+    assert.match(peak, /no Claude fallback/i, f);
+    assert.doesNotMatch(t, /do that task on the Claude model the day-run table names/, f);
+    assert.match(t, /Finish the current step only, write the handoff, mark the sprint BUILT \(or PARKED\)/, f);
+  }
+  assert.match(MODE('SAVER-L1.md'), /PEAK: if `glm` exits 75 \(Z\.ai peak window\), do that task on the Claude model the day-run table names\n\(flash classes -> haiku, GLM classes -> sonnet\); do not retry GLM until the window closes\./);
+});
+
+// R3: at L3 the review runs in the session on the Kimi path (high for Tier 2/3, max for Tier 1);
+// its fallback is GLM-5.4 at effort max there, at L3 only.
+test('R3 dispatch.md: L3 Kimi review effort and the GLM-5.4 max fallback at L3 only', () => {
+  const dispatch = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'skills/lib/dispatch.md'), 'utf8');
+  const section = dispatch.split(/^## External reviewer$/m)[1].split(/^## /m)[0];
+  const rule0 = (section.match(/^0\. (.*)$/m) || [])[1];
+  assert.ok(rule0, 'the L3 rule comes first, as rule 0');
+  assert.match(rule0, /level is L3 -> the external Kimi path/);
+  assert.match(rule0, /`--effort high`/);
+  assert.match(rule0, /`--effort max`/);
+  assert.match(rule0, /for every tier and even when the switch is not `kimi`/);
+  assert.match(rule0, /never the normal Agent reviewer there/);
+  const rules = [...section.matchAll(/^([1-9])\. (.*)$/gm)].map((m) => m[2]);
+  assert.match(rules.find((r) => /Switch `glm` while the session level is L2 or L3/.test(r)), /refused because GLM wrote the code/);
+  const fallback = section.split('**Fallback**:')[1];
+  assert.match(fallback, /at saver level L3 run the same brief file on GLM-5\.4 \(`glm_model`\) at effort `max`[\s\S]{0,400}--strict-mcp-config --effort max </);
+  assert.match(fallback, /At every other level run the same round through the bajzi:reviewer Agent/);
+  assert.match(fallback, /GLM-5\.4 reviewed this round/);
+  assert.match(fallback, /model `sonnet`, effort `high` \(never Opus\)/);
+  assert.match(section, /lifted[^.\n]*L3[^.\n]*fallback only/);
 });
 
 test('reviewer deny-list and external reviewer path: deny-only file, resolution order and fallback texts', () => {
@@ -720,7 +774,7 @@ test('reviewer deny-list and external reviewer path: deny-only file, resolution 
   const s612 = spec.slice(spec.indexOf('**Skills (the review/fix loop).**'), spec.indexOf('**Skills (the review/fix loop).**') + 6000);
   assert.match(s612, /external provider/);
   assert.match(s612, /reviewer switch `worker --reviewer`/);
-  assert.match(spec, /may instead run the review on an external provider[\s\S]{0,600}fallback to the bajzi:reviewer Agent on model `sonnet` at effort `high` \(never Opus\)/);
+  assert.match(spec, /may instead run the review on an external provider[\s\S]{0,900}fallback to the bajzi:reviewer Agent on model `sonnet` at effort `high` \(never Opus\)/);
   assert.doesNotMatch(spec, /Opus reviewed this round|fallback to the Opus/);
   assert.match(spec, /\| `\/bajzi:review <slice> <range> \[--round 2\]` \|[^\n]*external provider the reviewer switch names/);
   assert.match(spec, /<session_id>\.reviewer` \|/);
