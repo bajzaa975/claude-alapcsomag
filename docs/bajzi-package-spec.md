@@ -65,7 +65,7 @@ the findings; Tier 3 = the gate only, e.g. docs).
 | Autopilot marker and guard (`autopilot-guard` pre-tool check; marker written by `autopilot-state.js on\|off\|status`) | `bajzi/hooks/node/autopilot-guard.js`, `bajzi/hooks/node/lib/autopilot.js`, `bajzi/hooks/node/pre-tool.js` `CHECKS`, `bajzi/skills/autopilot/autopilot-state.js`, `bajzi/skills/autopilot/SKILL.md` | `node --test bajzi/hooks/node/tests/autopilot-guard.test.js bajzi/skills/autopilot/tests/autopilot-state.test.js bajzi/skills/autopilot/tests/autopilot.test.js` | 2 | Under autopilot the guard refuses `blocking=true` owner questions and AskUserQuestion (take the default, log it). Marker contract in §6.5. |
 | Which hooks fail closed (`"onFailure": "block"`) | `bajzi/hooks/hooks.json`: only the PreToolUse `.*` -> `pre-tool.js` entry (timeout 10); `dispatch-guard.sh` stays fail-open (timeout 5) | `node --test bajzi/hooks/node/tests/hooks-onfailure.test.js` (also pins the `pre-tool.js` exit codes); mode.sh 13m pins the dispatch-guard wiring | 1 | §5.3 "Fail-closed wiring". Every normal path of `pre-tool.js` must exit 0 (or 2), else every tool call blocks. Never add the key to a non-guard entry. |
 | Context warn/block thresholds (token limits; 200k warn default) | `bajzi/hooks/node/context-guard.js` `DEFAULT_WARN_TOKENS`/`WARN_EVERY`, `limitFrom` (env `ORCH_CTX_LIMIT_TOKENS`, `ORCH_CTX_HARD_TOKENS`), `bajzi/hooks/node/lib/bridge.js` (`used_tokens`), `bajzi/hooks/node/statusline.js` `usedTokens` (runs from `pre-tool.js`/`post-tool.js`) | `node --test bajzi/hooks/node/tests/context-guard.test.js bajzi/hooks/node/tests/bridge.test.js bajzi/hooks/node/tests/statusline.test.js` | 1 | Also stated in §6.6: keep the doc in sync. |
-| What is allowed above the hard token limit | `context-guard.js` `isHandoffPath`, `commandCheck`, `BRAIN_CMD`, `commandRule`, `mvRule`, `skillRule`, `exemptCheck` | same, tests `RF4:*`, `I1a/I1b/I1c:*`, `I-1: shell escapes...`, `brain digest\|note\|find stay allowed...` | 1 | The `PLAIN_WORD` whitelist covers only `mkdir`/`mv`/`git mv` argument tokens; `BRAIN_CMD` is Bash only. `isHandoffPath` itself is not anchored to the repo root — an accepted limit (§9.2). |
+| What is allowed above the hard token limit, background-launch rules (CTX-SOFT, BG-RESULT-FILE), exit-2 deny | `context-guard.js` `allowedAtHard`, `writeAllowed`, `bashAllowed`, `BRAIN_CMD`, `skillAllowed`, `launchesBackground`, `decide`; `lib/hook-io.js` `exitBlock`; `pre-tool.js` (propagates exit 2) | same, tests `hard_*`, `below_hard_allows`, `env_missing_allows`, `g1g3_test*`, `brain_note_allowed_at_hard`, `subagent_call_at_parent_hard_allowed`; `tool-hooks.test.js` (b) | 1 | Exit 2 + one stderr line, no stdout; a sub-agent (`agent_id`) is never denied. `BRAIN_CMD` is Bash only. |
 | Status-line fields/order | `bajzi/hooks/node/statusline.js` `render()`, `bajzi/hooks/node/lib/status-parts.js` | `node --test bajzi/hooks/node/tests/statusline.test.js bajzi/hooks/node/tests/status-parts.test.js` | 2 | Missing data = the field is **omitted**, never an error string (`RF5`). The model field carries `effort.level` as ` (<level>)` when present. `◎ goal N evals Xm` (`goalStatus()`, stdin `transcript_path`, cache `<tmpdir>/bajzi-goal-<session_id>.json`) sits after the task field while a Claude Code `/goal` is active; the rule is CC's own: the last goal record decides, active iff `met === false && failed !== true` (§6.5 field 4a). `5h N%` / `7d N%` (`rate_limits.five_hour` / `.seven_day` `.used_percentage`, rounded) follow the context bar, plain text, omitted when absent or non-numeric. GLM share only rendered at level ≥ 1; at level ≥ 2 a share below 60 gets a `!` suffix (`GLM 42%!`, the minimum-share alarm; the cache format is unchanged). |
 | Session status records for an external workbench (`<id>.event.json`, `<id>.line.json`, `<id>.artifacts.jsonl`, redacted hook samples; the contract is in §6.5) | `bajzi/hooks/node/session-signal.js` `handle` (the state table, idle rule, resume rule, Artifact append), `sample` (`hook-samples.on`), `check` (the `post-tool.js` `CHECKS` row, every tool), `release` (Stop/StopFailure/SessionEnd call `file-lock.js` `releaseAll`, §6.21; never changes the hook's behaviour); `bajzi/hooks/node/lib/session-status.js` `statusDir`/`writeJson`/`appendLine`/`prune`; `bajzi/hooks/node/lib/checkout-registry.js` (the per-checkout registry: `writeRecord`, `pruneDir`, `normPath`, `within`); `bajzi/hooks/node/statusline.js` `writeLine` (+ `render()`'s `opts.facts`); wired in `bajzi/hooks/hooks.json` (SessionStart, UserPromptSubmit, Notification, Stop, StopFailure, SessionEnd) | `node --test bajzi/hooks/node/tests/session-signal.test.js bajzi/hooks/node/tests/session-status.test.js bajzi/lib/tests/live-sessions.test.js bajzi/hooks/node/tests/statusline.test.js bajzi/hooks/node/tests/tool-hooks.test.js`; `bash bajzi/skills/mode/tests/mode.sh` (13m2) | 1 | Runs in every session: write-only, never stdout/stderr, exit 0 on anything, every entry `timeout: 5`. The contract is shared with external readers: renaming a field or adding a state changes both sides, and `"v"` moves on an incompatible change. Ids outside `SAFE_ID` write nothing; `prune` deletes only the three record kinds (+ stale tmp files), never a foreign file, so a wrong `BAJZI_STATUS_DIR` deletes nothing else. The status line writes its file only after stdout is out (a missing lib or failed write never blanks the line). Not the `bajzi-ctx-<id>.json` bridge: that one is untouched. |
 | Secret patterns (protected paths) | `bajzi/hooks/node/lib/secret-rules.js` `matchProtected` `commandReadsProtected`; `manifest.json` `secret_patterns` (runs from `pre-tool.js`) | `node --test bajzi/hooks/node/tests/secret-guard.test.js` | 1 | Globs, brace lists, PowerShell comma arrays and `rtk` wrappers must all stay covered (§6.7). The pipe-into-reader rule must fire only when a downstream pipeline stage (any, not just the next) reads paths from stdin (§6.7). |
@@ -190,10 +190,10 @@ from PowerShell: always launch bash suites from **Git Bash itself**, not from th
    the tool call when the `pre-tool.js` process cannot start, times out or
    exits other than 0/2 (`"onFailure": "block"` on that hooks.json entry, CC 2.1.295+,
    §5.3 "Fail-closed wiring"); their internal errors still exit 0 as above.
-2. The context block (hard token limit) must **never deadlock the handoff**: `runtime/handoff/**`,
-   `runtime/HANDOFF.md`, the `bajzi:handoff` skill, a fixed small set of read-only git
+2. The context block (hard token limit) must **never deadlock the handoff**: `runtime/handoff/*.md`,
+   `runtime/HANDOFF.md`, the `bajzi:handoff` skill, Read/Grep/Glob, a fixed small set of read-only git
    commands and `brain digest|note|find` stay allowed above the limit (`context-guard.js`
-   `exemptCheck`, RF4 tests).
+   `allowedAtHard`, `hard_*` tests).
 3. Every diff review and every whole-branch review runs on a reviewer that is a claude- id from `reviewer_models`, or the provider the reviewer switch names on a Tier 2/3 slice; never the provider that wrote the code; Tier 1 always the Agent reviewer (never the implementing model's own choice). The **reviewer
    allow-list** is ONE config
    key, read by the day-run rule injection, the routing counter's reviewer check, the setup drift
@@ -364,7 +364,7 @@ PreToolUse
   matcher Bash                          -> noise-filter.sh   (unrelated: output compression)
   matcher .*                            -> pre-tool.js       (ONE node process; in-process checks,
                                                               each on its old matcher, CHECKS order:)
-      every tool                        -> context-guard.js  check (reads the bridge; deny at ORCH_CTX_HARD_TOKENS)
+      every tool                        -> context-guard.js  check (reads the bridge; exit-2 deny at ORCH_CTX_HARD_TOKENS)
       Read|Grep|Glob|Bash|PowerShell    -> secret-guard.js   check (secret-read deny)
       Bash|PowerShell                   -> kill-guard.js     check (by-name process kill deny, §6.7a)
       Bash|PowerShell                   -> git-target-guard.js check (git on a live peer's worktree deny, §6.7b)
@@ -1293,50 +1293,52 @@ variable unset or invalid, when used tokens ≥ `DEFAULT_WARN_TOKENS` (200000). 
 ("Context is at 234k tokens (warn at 200k)") and says: finish the current slice, take on no new
 scope, write the handoff or compact.
 
-**PreToolUse, used tokens ≥ `ORCH_CTX_HARD_TOKENS`**: deny **every** tool call, Agent/Task included
-(an unset or invalid variable, or a bridge without `used_tokens`, never blocks; the percentage
-never blocks), except:
-- `Write`/`Edit`/`MultiEdit`/`Read` on `runtime/handoff/**` or `runtime/HANDOFF.md`, relative or
-  absolute, Windows or POSIX separators, case-insensitive (`isHandoffPath()`) — `..`
-  traversal and directory-only paths are rejected.
+**PreToolUse, main session only** (a non-empty `agent_id` in the hook input marks a sub-agent call:
+always allowed, never denied for the parent's context). Order: hard rules, then CTX-SOFT, then
+BG-RESULT-FILE. Every deny below is **exit code 2 with ONE stderr line and no stdout**
+(`hook-io.js` `exitBlock()`; `pre-tool.js` propagates it, and when several checks deny, the context
+deny wins and only its line is printed).
+
+*Hard*: used tokens ≥ `ORCH_CTX_HARD_TOKENS` (unset or invalid variable, or a bridge without
+`used_tokens`, never blocks). Allowed, silently (`allowedAtHard()`):
+- `Read`, `Grep`, `Glob`, any path; `TaskOutput` with `block: false` (a missing `block` counts as
+  blocking, so it is denied).
 - The `Skill` tool invoking `bajzi:handoff`/`handoff`, or the `SlashCommand`
-  `/bajzi:handoff`/`/handoff` (`skillRule()`).
-- A **single** `Bash`/`PowerShell` command containing **no shell metacharacters**
-  (`SHELL_META = /[;&|<>\`$()\r\n]/`; a trailing `2>/dev/null`/`2>nul` is stripped first):
-  `git status|diff|log|rev-parse|check-ignore` (any args except `--output=`/`--ext-diff`),
-  `git symbolic-ref [-q|--quiet] [--short] HEAD`, `mkdir [-p] runtime/handoff`, and `mv`/`git mv`
-  moving a handoff file into `runtime/handoff/`.
-  - `mkdir`/`mv`/`git mv` additionally go through a **plain-character whitelist**
-    (`PLAIN_WORD`: `^(["']?)[A-Za-z0-9._/-]+\1$` for Bash, with `\` also allowed for
-    PowerShell) on every whitespace-separated word — any embedded quote, brace expansion, glob,
-    `~`, or drive letter refuses the whole command (`refused: 'path-chars'`); plus a repo-root
-    anchor that refuses absolute paths and `git -C` on a mutating command (`refused:
-    'path-scope'`). The whitelist is what stops quote, brace and backslash spellings of `..`
-    from reaching outside `runtime/handoff/`; the test suite has a refusal row per bypass form
-    (`refusedBy('path-chars', ...)`, `context-guard.test.js`).
-- **Bash only**: a single `brain digest|note|find` command (`BRAIN_CMD`, rule `ctx-allow-brain`;
-  the binary is `brain` or a path ending in `/brain`) so the handoff can be prepared from the
-  Brain. Every argument is a plain word `[A-Za-z0-9._:/@=+,-]+`, a single-quoted string with no
-  `'` inside, or a double-quoted string with no `$`, backtick, `\` or `"` inside; arguments are
-  separated by blanks, a trailing ` 2>/dev/null` is allowed, and nothing outside quotes may be a
-  shell metacharacter (no chaining, pipes, redirects, substitution). PowerShell never gets this
-  allowance (curly quotes are quote characters there).
+  `/bajzi:handoff`/`/handoff` (`skillAllowed()`).
+- `Write`/`Edit`/`MultiEdit` only on `<cwd>/runtime/handoff/*.md` (a `.md` file directly in that
+  folder), `<cwd>/runtime/HANDOFF.md` (relative or absolute under `cwd`), or Amy's state file
+  `D:/AI/amy/state.md` (also with backslashes, drive letter case-insensitive) or
+  `/mnt/d/AI/amy/state.md`; any `..` segment is refused (`writeAllowed()`).
+- `Bash` only, one plain command (`bashAllowed()`): `git status` (any flags), `git diff --stat`
+  (then only ref/path words, no flags), `git log`, `git rev-parse`, `date` (any args except
+  `-s`/`--set`; `git --output`/`--ext-diff` refused), none containing `|`, `;`, `&`, `>`, `<`,
+  a backtick, `$(` or a line break; or a **single** `brain digest|note|find` command
+  (`BRAIN_CMD`: the binary is `brain` or a path ending in `/brain`; every argument is a plain word
+  `[A-Za-z0-9._:/@=+,-]+`, a single-quoted string, or a double-quoted string with no `$`, backtick,
+  `\` or `"` inside; blanks only between arguments, a trailing ` 2>/dev/null` allowed). Brain is
+  allowed so the Stop gate that demands a brain note cannot deadlock the handoff.
+- Everything else is denied, in particular every `Agent`/`Task`/`Workflow` call, any tool call with
+  `run_in_background: true`, `PowerShell`, `NotebookEdit`, `mcp__*`, `WebFetch`/`WebSearch`. Deny line
+  (rule `ctx-block-50`), integers without k formatting:
+  `CTX-HARD {tokens}/{hard}: context hard limit. Only the handoff can be written now: run /bajzi:handoff, then stop. The app clears this session and continues you from the handoff.`
 
-The deny reason (rule `ctx-block-50`, kept as the id log consumers key on) names the tokens and
-the limit, says to write the handoff now (`/bajzi:handoff` or directly to the file) and then stop
-starting new work, that in an orchestrator pane the app clears the session and outside the app the
-session is compacted, and lists what is still allowed, brain commands included. It never
-tells the model to ask or tell the user anything. It names the exact handoff path for the current branch,
-`runtime/handoff/<slug>.md`, computed **without spawning git** (`currentBranch()`:
-walks up to `.git`, follows a worktree/submodule `gitdir:` file if needed, reads `HEAD` directly,
-honours `GIT_CEILING_DIRECTORIES`) — a spawn costs ~40 ms on Windows and this runs on every
-denied call. `slugify()` matches `handoff-load.sh`'s slug rule (the handoff file, §7.2).
+*Launch rules* (`launchesBackground()`): an **app pane** is a session whose `ORCH_CTX_LIMIT_TOKENS`
+is a positive integer. In an app pane every `Agent`/`Task` and `Workflow` call counts as a background
+launch (`run_in_background` ignored, an explicit `false` included); outside the app only `Workflow`
+and `Agent` with `run_in_background === true` do.
+1. `CTX-SOFT` (rule `ctx-soft`): app pane, tokens known and ≥ `ORCH_CTX_LIMIT_TOKENS`, background
+   launch -> deny. Outside the app the soft limit blocks nothing.
+2. `BG-RESULT-FILE` (rule `bg-result-file`): a background launch whose prompt has no line matching
+   `^\s*RESULT_FILE:\s*\S+` (Agent: `prompt`; Workflow: `script`, else the stringified `args`) ->
+   deny. Needs neither tokens nor env.
+The two deny texts start with their code and are one line each (see `context-guard.js`).
 
-**Outputs**: `decide()` returns `{kind:'allow'}`, `{kind:'deny', rule:'ctx-block-50', reason}`, or
-`{kind:'context', text}` (text starts `[bajzi:ctx-warn-40]`); `check(input)` = `loadLibs()` +
-`decide()`, the export `pre-tool.js`/`post-tool.js` call; `main()` (direct run) translates the
-same result to the `hook-io.js` `deny()`/`addContext()` envelopes (deny reason prefixed
-`[bajzi:ctx-block-50]`).
+The guard is never wired to `UserPromptSubmit`; prompts and slash commands are never blocked.
+
+**Outputs**: `decide()` returns `{kind:'allow'}`, `{kind:'deny', rule, exit2:true, reason}` (reason =
+the one stderr line), or `{kind:'context', text}` (text starts `[bajzi:ctx-warn-40]`); `check(input)` =
+`loadLibs()` + `decide()`, the export `pre-tool.js`/`post-tool.js` call; `main()` (direct run) prints
+the reason with `exitBlock()` (exit 2) and `addContext()` for warnings.
 
 **Headless sessions**: the bridge is written **only** by the status line,
 which does not run in headless `claude -p`. A night session therefore has no bridge,
@@ -1349,7 +1351,7 @@ story.
 (`context-guard.js`); env `ORCH_CTX_LIMIT_TOKENS` (warn) and `ORCH_CTX_HARD_TOKENS` (block), unset by default.
 
 **Tests**: `node --test bajzi/hooks/node/tests/context-guard.test.js` — RF1 (unsafe session ids),
-RF2 (bad stdin), RF4 (handoff never deadlocks), plus named rule assertions so a test can't stay
+RF2 (bad stdin), `hard_*` (handoff never deadlocks, exact exit-2 line), `g1g3_test1..11` (launch rules), plus named rule assertions so a test can't stay
 green after the security check itself is deleted.
 
 ### 6.7 Secret guard — technical
@@ -2828,9 +2830,9 @@ written, so that run leaves no trace.
   leftover process per 5 minutes, self-clearing.
 - Outside any project the status line shows the home directory's own branch when the home
   directory is itself a git worktree — correct behaviour.
-- The handoff-path regexes of the context guard are not anchored to the repo root against an
-  absolute path, `~`, a drive letter or `git -C` reaching another repo's `runtime/handoff/`,
-  and the Bash glob-dotdot forms are safe only under Bash ≥ 5.2's `globskipdots`.
+- The context guard's hard-limit write allowance is anchored to the hook input's `cwd`, but a symlink
+  inside `runtime/handoff/` is not resolved, and `git log`/`git diff --stat` arguments are not
+  checked beyond `--output`/`--ext-diff` (a configured `textconv` driver could still run).
 - The secret guard's accepted limits: §6.7. The kill guard's: §6.7a. The git target guard's: §6.7b. The dispatch guard's: §6.4.
 - The reviewer allow-list (`~/.claude/bajzi/config.json`) is **session-writable**: an interactive session, or a night-run session, can edit it. Mitigation: only `claude-` ids are valid (a GLM id voids the list). `BAJZI_HOME` is honoured by every reader, so a persistent user env var set by a session would point later readers at a session-chosen file: the same limit, the same mitigation.
 

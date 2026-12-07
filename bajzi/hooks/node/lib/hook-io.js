@@ -9,6 +9,7 @@ const path = require('node:path');
 
 const LOG_CAP = 256 * 1024;
 let emitted = false;
+let blockExit = 0;
 
 function parseInput(raw) {
   if (typeof raw !== 'string') return null;
@@ -69,6 +70,15 @@ function denyPayload(reason, rule) {
 
 function contextPayload(event, text) {
   return { hookSpecificOutput: { hookEventName: event, additionalContext: text } };
+}
+
+// Hard block (exit 2): ONE stderr line, no stdout JSON. Claude Code shows stderr to the model and
+// blocks the tool call. Only for a decision made on purpose; every failure path still exits 0.
+function exitBlock(line) {
+  if (emitted) return;
+  emitted = true;
+  blockExit = 2;
+  try { fs.writeSync(2, `${line}\n`); } catch { /* nothing more to do: exit code 2 alone still blocks */ }
 }
 
 function deny(reason, rule) { write(denyPayload(reason, rule)); }
@@ -136,9 +146,9 @@ function runHook(name, fn) {
   } catch (err) {
     logError(name, err);
   }
-  process.exitCode = 0;
+  process.exitCode = blockExit;
 }
 
 module.exports = {
-  parseInput, readInput, allow, deny, addContext, denyPayload, contextPayload, logError, runChecks, runHook, writeAll, LOG_CAP,
+  parseInput, readInput, allow, deny, exitBlock, addContext, denyPayload, contextPayload, logError, runChecks, runHook, writeAll, LOG_CAP,
 };

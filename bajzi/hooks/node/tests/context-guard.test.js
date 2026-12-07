@@ -7,7 +7,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { NODE_DIR, tmpDir, runScript, p95, probeCopy } = require('./helpers');
 const { writeBridge } = require('../lib/bridge');
-const { decide, slugify } = require('../context-guard');
+const { decide } = require('../context-guard');
 
 const SCRIPT = path.join(NODE_DIR, 'context-guard.js');
 const pre = (tool_name, tool_input, extra = {}) => Object.assign({ session_id: 's1', hook_event_name: 'PreToolUse', tool_name, tool_input }, extra);
@@ -23,254 +23,243 @@ function at(pct, input, ageSec = 0, env = HARD, tokens = 234000) {
   return decide(input, { nowMs: now, dir, env });
 }
 
-function allowedBy(rule, d, label) {
-  assert.deepStrictEqual(d, { kind: 'allow', rule }, label);
+const LINE = (t, h) => `CTX-HARD ${t}/${h}: context hard limit. Only the handoff can be written now: run /bajzi:handoff, then stop. The app clears this session and continues you from the handoff.`;
+const ALLOW = { kind: 'allow' };
+
+function denied(d, label, tokens = 234000, hard = 200000) {
+  assert.deepStrictEqual(d, { kind: 'deny', rule: 'ctx-block-50', exit2: true, reason: LINE(tokens, hard) }, label);
 }
 
-function denied(d, label) {
-  assert.strictEqual(d.kind, 'deny', label);
-  assert.strictEqual(d.rule, 'ctx-block-50', label);
-}
+const CWD = '/home/u/repo';
+const atCwd = (tool, ti, extra = {}) => at(55, pre(tool, ti, { cwd: CWD, ...extra }));
 
-test('RF4: handoff writes stay allowed at 55%', () => {
-  for (const [tool, p] of [
-    ['Write', 'runtime/handoff/x.md'],
-    ['Write', 'D:\\repo\\runtime\\handoff\\x.md'],
-    ['Write', '/home/u/repo/runtime/handoff/feat-y.md'],
-    ['Edit', 'runtime/HANDOFF.md'],
-    ['Edit', '/home/u/repo/runtime/HANDOFF.md'],
-    ['MultiEdit', 'D:\\repo\\runtime\\HANDOFF.md'],
-    ['Read', 'runtime/handoff/x.md'],
-    ['Read', 'D:/repo/runtime/HANDOFF.md'],
-  ]) {
-    allowedBy('ctx-allow-handoff-file', at(55, pre(tool, { file_path: p })), `${tool} ${p}`);
+test('below_hard_allows', () => {
+  const dir = tmpDir('bajzi-cg-');
+  writeBridge('s1', 40, Date.now(), dir, 199999);
+  for (const input of [pre('Agent', {}), pre('Bash', { command: 'rm -rf x' }), pre('Write', { file_path: 'src/a.js' })]) {
+    assert.deepStrictEqual(decide(input, { nowMs: Date.now(), dir, env: HARD }), ALLOW, input.tool_name);
   }
+  assert.deepStrictEqual(at(59, pre('Agent', {}), 0, HARD, 199999), ALLOW);
+  denied(at(59, pre('Agent', {}), 0, HARD, 200000), 'boundary', 200000);
 });
 
-test('RF4: git status allowed, git status && rm -rf x denied', () => {
-  for (const [tool, cmd] of [
-    ['Bash', 'git status'], ['Bash', 'git diff --stat'], ['Bash', '/usr/bin/git log --oneline -5'],
-    ['PowerShell', 'git log -5'], ['Bash', 'git -C "D:\\repo" status'],
-  ]) {
-    allowedBy('ctx-allow-git-read', at(55, pre(tool, { command: cmd })), cmd);
-  }
-  for (const cmd of ['git status && rm -rf x', 'git status; rm -rf x', 'git log | cat', 'git diff --output=x.patch',
-    'git status $(rm -rf x)', 'git stash', 'git commit -m x', 'rm -rf x']) {
-    denied(at(55, pre('Bash', { command: cmd })), cmd);
-  }
-});
-
-test('I1a: the Skill tool invoking bajzi:handoff is allowed at 55%, other skills are not', () => {
-  for (const ti of [{ skill: 'bajzi:handoff' }, { skill: 'handoff' }, { name: 'bajzi:handoff' }, { skill: 'bajzi:handoff', args: 'x' },
-    { skill: '/bajzi:handoff' }]) {
-    allowedBy('ctx-allow-handoff-skill', at(55, pre('Skill', ti)), JSON.stringify(ti));
-  }
-  allowedBy('ctx-allow-handoff-skill', at(55, pre('SlashCommand', { command: '/bajzi:handoff note' })), 'SlashCommand');
-  allowedBy('ctx-allow-handoff-skill', at(55, pre('SlashCommand', { command: '/bajzi:handoff --quiet' })), 'SlashCommand quiet');
-  for (const ti of [{ skill: 'bajzi:mode' }, { skill: 'superpowers:brainstorming' }, { skill: 'bajzi:handoffx' }, { skill: 'other:handoff' }, {}]) {
-    denied(at(55, pre('Skill', ti)), JSON.stringify(ti));
-  }
-});
-
-test('I1b: the handoff skill snippets are allowed as single commands', () => {
-  for (const [rule, cmd] of [
-    ['ctx-allow-handoff-mkdir', 'mkdir -p runtime/handoff'],
-    ['ctx-allow-handoff-mkdir', 'mkdir -p runtime/handoff/'],
-    ['ctx-allow-git-read', 'git symbolic-ref --quiet --short HEAD'],
-    ['ctx-allow-git-read', 'git symbolic-ref --quiet --short HEAD 2>/dev/null'],
-    ['ctx-allow-git-read', 'git rev-parse --show-toplevel'],
-    ['ctx-allow-git-read', 'git check-ignore -q runtime/'],
-    ['ctx-allow-git-read', 'git status --porcelain 2>/dev/null'],
-    ['ctx-allow-handoff-mv', 'git mv runtime/HANDOFF.md runtime/handoff/feat-x.md'],
-    ['ctx-allow-handoff-mv', 'mv runtime/HANDOFF.md runtime/handoff/feat-x.md'],
-    ['ctx-allow-handoff-mv', 'git mv "runtime/HANDOFF.md" "runtime/handoff/feat-x.md"'],
-  ]) {
-    allowedBy(rule, at(55, pre('Bash', { command: cmd })), cmd);
-  }
-  // PowerShell keeps backslashes as path separators: the same snippets stay allowed there.
-  for (const [rule, cmd] of [
-    ['ctx-allow-handoff-mkdir', 'mkdir runtime\\handoff'],
-    ['ctx-allow-handoff-mv', 'git mv runtime\\HANDOFF.md runtime\\handoff\\feat-x.md'],
-    ['ctx-allow-handoff-mv', 'mv runtime/HANDOFF.md runtime/handoff/feat-x.md'],
-  ]) {
-    allowedBy(rule, at(55, pre('PowerShell', { command: cmd })), cmd);
-  }
-});
-
-test('I1b: look-alikes and chains of the handoff snippets are denied', () => {
-  for (const cmd of [
-    'mkdir -p src', 'mkdir -p runtime/handoff/../../src', 'mkdir -p runtime/handoff && rm -rf x', 'mkdir -p runtime/handoff runtime/x',
-    'git symbolic-ref HEAD refs/heads/evil', 'git symbolic-ref --short HEAD; rm -rf x',
-    'git mv src/app.py runtime/handoff/x.md', 'git mv runtime/HANDOFF.md src/x.md', 'git mv runtime/HANDOFF.md runtime/handoff/../../x.md',
-    'git mv runtime/HANDOFF.md runtime/handoff/', 'git mv -f runtime/HANDOFF.md runtime/handoff/x.md', 'mv src/app.py runtime/handoff/x.md',
-    'git -c core.fsmonitor=evil status', 'git -ccore.fsmonitor=evil status', 'git --exec-path=/tmp/evil status','git status `rm -rf x`', 'git status 2>/dev/null && rm -rf x', 'git status > out.txt',
-    'git rev-parse HEAD | xargs rm', 'git diff --ext-diff',
-    "b=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || printf '')",
-  ]) {
-    denied(at(55, pre('Bash', { command: cmd })), cmd);
-  }
-});
-
-function refusedBy(refused, d, label) {
-  denied(d, label);
-  assert.strictEqual(d.refused, refused, label);
-}
-
-test('I-1: shell escapes, quotes, braces and globs never reach the mv / git mv / mkdir allowances', () => {
-  // The shell turns each of these into '..' (or a glob match) that norm() and the '..' check never see:
-  // they would overwrite src/app.py or move it away. Only plain path characters are accepted.
-  for (const [tool, cmd] of [
-    ['Bash', 'mv runtime/HANDOFF.md runtime/handoff/.\\./.\\./src/app.py'],
-    ['Bash', 'mv runtime/handoff/.\\./.\\./src/app.py runtime/handoff/x.md'],
-    ['Bash', 'git mv runtime/HANDOFF.md runtime/handoff/.\\./.\\./src/app.py'],
-    ['Bash', 'git mv runtime/handoff/.\\./.\\./src/app.py runtime/handoff/x.md'],
-    ['Bash', 'mkdir -p runtime\\handoff'],
-    ['Bash', "mv runtime/HANDOFF.md runtime/handoff/'..'/'..'/src/app.py"],
-    ['Bash', 'mv runtime/HANDOFF.md runtime/handoff/".."/".."/src/app.py'],
-    ['Bash', "mv runtime/HANDOFF.md runtime/handoff/.''./.''./src/app.py"],
-    ['Bash', "git mv runtime/HANDOFF.md runtime/handoff/'..'/'..'/src/app.py"],
-    ['Bash', "mv runtime/handoff/'..'/'..'/src/app.py runtime/handoff/x.md"],
-    ['Bash', 'mv runtime/handoff/{y,.}./{y,.}./src/app.py runtime/handoff/{y,.}./{y,.}./other'],
-    ['Bash', 'mv runtime/HANDOFF.md runtime/handoff/.?/.?/src/app.py'],
-    ['Bash', 'mv runtime/HANDOFF.md runtime/handoff/.[.]/.[.]/src/app.py'],
-    ['Bash', "mkdir -p 'runtime'/handoff"],
-    ['PowerShell', "mv runtime/HANDOFF.md runtime/handoff/'..'/'..'/src/app2.py"],
-    ['Bash', 'mv runtime/HANDOFF.md ~/runtime/handoff/x.md'],
-    ['Bash', 'mkdir -p ~/runtime/handoff'],
-    ['Bash', 'mv runtime/HANDOFF.md C:/other/runtime/handoff/x.md'],
-    ['PowerShell', 'mv runtime\\HANDOFF.md C:\\other\\runtime\\handoff\\x.md'],
-  ]) {
-    refusedBy('path-chars', at(55, pre(tool, { command: cmd })), `${tool} ${cmd}`);
-  }
-  // Repo-relative only: absolute paths and git -C point at SOME runtime/handoff, not this repo's.
-  for (const [tool, cmd] of [
-    ['Bash', 'mv runtime/HANDOFF.md /d/other/runtime/handoff/x.md'],
-    ['Bash', 'mv /d/other/runtime/HANDOFF.md runtime/handoff/x.md'],
-    ['Bash', 'git mv /d/other/runtime/HANDOFF.md runtime/handoff/x.md'],
-    ['Bash', 'mkdir -p /d/other/runtime/handoff'],
-    ['Bash', 'git -C .. mv runtime/HANDOFF.md runtime/handoff/x.md'],
-    ['PowerShell', 'git -C ../other mv runtime/HANDOFF.md runtime/handoff/x.md'],
-  ]) {
-    refusedBy('path-scope', at(55, pre(tool, { command: cmd })), `${tool} ${cmd}`);
-  }
-  // '.' and empty segments inside runtime/handoff/ are refused on their own too (any shell).
-  for (const tool of ['Bash', 'PowerShell']) {
-    for (const cmd of ['mv runtime/HANDOFF.md runtime/handoff/./x.md', 'git mv runtime/HANDOFF.md runtime/handoff//x.md',
-      'mv runtime/handoff/./x.md runtime/handoff/y.md']) {
-      refusedBy('not-allowlisted', at(55, pre(tool, { command: cmd })), `${tool} ${cmd}`);
-    }
-  }
-});
-
-test('M-1: newline, CRLF and spaced ; chains are refused by the shell-metacharacter check itself', () => {
-  for (const cmd of ['git status\nrm -rf x', 'git status\r\nrm -rf x', 'git status ; rm -rf x', 'git status && rm -rf x']) {
-    refusedBy('shell-meta', at(55, pre('Bash', { command: cmd })), JSON.stringify(cmd));
-  }
-  refusedBy('not-allowlisted', at(55, pre('Bash', { command: 'git stash' })), 'git stash');
-});
-
-test('M-9: the mkdir allowance is case-insensitive like the other handoff paths', () => {
-  allowedBy('ctx-allow-handoff-mkdir', at(55, pre('Bash', { command: 'mkdir -p Runtime/Handoff' })), 'mkdir Runtime/Handoff');
-});
-
-test('I1c: the deny reason names runtime/handoff/<slug>.md for the current branch', () => {
-  const repo = tmpDir('bajzi-cgr-');
-  const g = (...a) => execFileSync('git', ['-c', 'init.defaultBranch=main', '-C', repo, ...a], { stdio: 'ignore' });
-  g('init');
-  g('checkout', '-b', 'Feat/Ctx--Guard_X.y');
-  const d = at(55, pre('Agent', {}, { cwd: repo }));
-  denied(d, 'repo');
-  assert.match(d.reason, /runtime\/handoff\/feat-ctx-guard_x\.y\.md/);
-  fs.mkdirSync(path.join(repo, 'sub', 'dir'), { recursive: true });              // found from a subdirectory
-  assert.match(at(55, pre('Agent', {}, { cwd: path.join(repo, 'sub', 'dir') })).reason, /runtime\/handoff\/feat-ctx-guard_x\.y\.md/);
-  const none = at(55, pre('Agent', {}, { cwd: tmpDir('bajzi-cgn-') }));          // not a repo
-  assert.match(none.reason, /runtime\/handoff\/default\.md/);
-  const wt = tmpDir('bajzi-cgw-');                                                // worktree: .git is a gitdir: file
-  const wtGit = tmpDir('bajzi-cgwg-');
-  fs.writeFileSync(path.join(wtGit, 'HEAD'), 'ref: refs/heads/wt/Branch\n');
-  fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${wtGit}\n`);
-  assert.match(at(55, pre('Agent', {}, { cwd: wt })).reason, /runtime\/handoff\/wt-branch\.md/);
-  fs.writeFileSync(path.join(wtGit, 'HEAD'), '0123456789abcdef0123456789abcdef01234567\n');  // detached
-  assert.match(at(55, pre('Agent', {}, { cwd: wt })).reason, /runtime\/handoff\/default\.md/);
-});
-
-test('I1c: slugify matches the handoff skill derivation', () => {
-  for (const [b, s] of [
-    ['', 'default'], [null, 'default'], ['main', 'main'], ['Feat/X', 'feat-x'], ['--a//b--', 'a-b'], ['---', 'default'],
-    ['a'.repeat(59) + '/b', 'a'.repeat(59)], ['x'.repeat(80), 'x'.repeat(60)], ['\u00c9t\u00e9', 't'],
-  ]) {
-    assert.strictEqual(slugify(b), s, String(b));
-  }
-});
-
-test('handoff path traversal and look-alikes are denied at 55%', () => {
-  for (const p of ['runtime/handoff/../../src/app.py', 'runtime/handoffs/x.md', 'src/runtime-handoff.md', '', 'runtime/handoff/']) {
-    assert.strictEqual(at(55, pre('Write', { file_path: p })).rule, 'ctx-block-50', p);
-  }
-});
-
-test('brain commands are listed as allowed only on a blocked Bash call', () => {
-  assert.match(at(55, pre('Bash', { command: 'npm test' })).reason, /brain digest\|note\|find/);
-  for (const tool of ['PowerShell', 'Write']) {
-    const d = at(55, pre(tool, { command: 'npm test', file_path: 'src/a.py' }));
-    denied(d, tool);
-    assert.doesNotMatch(d.reason, /brain digest/, tool);
-  }
-});
-
-test('every other tool is denied at 55% (Agent and Task included)', () => {
-  for (const t of ['Write', 'Edit', 'Read', 'Grep', 'Glob', 'Agent', 'Task', 'WebFetch', 'mcp__token-savior__find_symbol']) {
-    const d = at(55, pre(t, { file_path: 'src/app.py', pattern: 'x', prompt: 'x' }));
-    denied(d, t);
-    assert.match(d.reason, /234k tokens/);
-    assert.match(d.reason, /200k/);
-    assert.match(d.reason, /\/bajzi:handoff/);
-    assert.match(d.reason, /runtime\/handoff\/default\.md|runtime\/handoff\/[a-z0-9._-]+\.md/);
-    assert.doesNotMatch(d.reason, /brain digest/);
-    assert.match(d.reason, /compact/);
-    assert.doesNotMatch(d.reason, /\/clear/);
-    assert.doesNotMatch(d.reason, /\b(?:the user|the owner|ask|tell)\b/i);
-  }
-});
-
-test('token limit: 234k tokens at 59% with no env allows; HARD=200000 denies; boundaries; no tokens or bad env never block', () => {
-  assert.deepStrictEqual(at(59, pre('Agent', {}), 0, {}), { kind: 'allow' });
-  const d = at(59, pre('Agent', {}), 0, { ORCH_CTX_HARD_TOKENS: '200000' });
-  denied(d, 'hard');
-  assert.doesNotMatch(d.reason, /\/clear/);
-  assert.deepStrictEqual(at(59, pre('Agent', {}), 0, { ORCH_CTX_HARD_TOKENS: '234000' }), { kind: 'deny', rule: 'ctx-block-50', reason: d.reason.replace(/200k/, '234k') });
-  assert.deepStrictEqual(at(59, pre('Agent', {}), 0, { ORCH_CTX_HARD_TOKENS: '234001' }), { kind: 'allow' });
+test('env_missing_allows', () => {
+  assert.deepStrictEqual(at(99, pre('Agent', {}), 0, {}), ALLOW);
+  assert.deepStrictEqual(at(99, pre('Bash', { command: 'npm test' }), 0, { ORCH_CTX_LIMIT_TOKENS: '100' }), ALLOW);   // the soft limit never blocks
   for (const bad of ['', '0', '-5', 'abc', '1.5', '2e5', ' 200000', '200000x']) {
-    assert.deepStrictEqual(at(99, pre('Agent', {}), 0, { ORCH_CTX_HARD_TOKENS: bad }), { kind: 'allow' }, JSON.stringify(bad));
+    assert.deepStrictEqual(at(99, pre('Agent', {}), 0, { ORCH_CTX_HARD_TOKENS: bad }), ALLOW, JSON.stringify(bad));
   }
   const dir = tmpDir('bajzi-cg-');                          // bridge without used_tokens
   writeBridge('s1', 99, Date.now(), dir);
-  assert.deepStrictEqual(decide(pre('Agent', {}), { nowMs: Date.now(), dir, env: HARD }), { kind: 'allow' });
+  assert.deepStrictEqual(decide(pre('Agent', {}), { nowMs: Date.now(), dir, env: HARD }), ALLOW);
 });
 
-test('brain digest|note|find stay allowed while blocked; chains, substitution and look-alikes are denied', () => {
-  for (const cmd of [
-    'brain digest', 'brain digest --since 2d', 'brain find handoff', '/usr/local/bin/brain find x', './brain digest 2>/dev/null',
+test('hard_denies_bash_exit2_exact_text', () => {
+  denied(atCwd('Bash', { command: 'npm test' }), 'decide');
+  const r = spawnGuard(JSON.stringify(pre('Bash', { command: 'npm test' })), 60);
+  assert.strictEqual(r.code, 2);
+  assert.strictEqual(r.stdout, '');
+  assert.strictEqual(r.stderr, LINE(234000, 200000) + '\n');
+  const w = spawnGuard(JSON.stringify(pre('Bash', { command: 'npm test' })), 60, path.join(NODE_DIR, 'pre-tool.js'));   // through the dispatcher
+  assert.strictEqual(w.code, 2);
+  assert.strictEqual(w.stdout, '');
+  assert.strictEqual(w.stderr, LINE(234000, 200000) + '\n');
+});
+
+test('hard_allows_handoff_write', () => {
+  for (const [tool, p] of [
+    ['Write', 'runtime/handoff/x.md'], ['Write', './runtime/handoff/feat-y.md'], ['Write', `${CWD}/runtime/handoff/x.md`],
+    ['Edit', 'runtime/HANDOFF.md'], ['MultiEdit', `${CWD}/runtime/HANDOFF.md`],
+    ['Write', 'D:/AI/amy/state.md'], ['Edit', 'D:\\AI\\amy\\state.md'], ['Write', 'd:/AI/amy/state.md'], ['Write', '/mnt/d/AI/amy/state.md'],
+  ]) {
+    assert.deepStrictEqual(atCwd(tool, { file_path: p }), ALLOW, `${tool} ${p}`);
+  }
+  assert.deepStrictEqual(at(55, pre('Write', { file_path: 'D:\\repo\\runtime\\handoff\\x.md' }, { cwd: 'D:\\repo' })), ALLOW, 'windows cwd');
+  const r = spawnGuard(JSON.stringify(pre('Write', { file_path: 'runtime/handoff/x.md' }, { cwd: CWD })), 60);
+  assert.deepStrictEqual([r.code, r.stdout, r.stderr], [0, '', ''], 'silent allow');
+});
+
+test('hard_denies_other_write', () => {
+  for (const [tool, p] of [
+    ['Write', 'src/app.py'], ['Edit', '/etc/passwd'], ['Write', 'runtime/handoff/../../src/app.py'], ['Write', 'runtime/handoffs/x.md'],
+    ['Write', 'runtime/handoff/x.txt'], ['Write', 'runtime/handoff/sub/x.md'], ['Write', 'runtime/handoff/'], ['Write', ''], ['Write', 'src/runtime-handoff.md'],
+    ['Write', '/other/repo/runtime/handoff/x.md'], ['Write', `${CWD}/../u2/runtime/handoff/x.md`], ['Write', 'D:/AI/amy/other.md'],
+    ['Write', 'D:/AI/amy/../x.md'], ['Write', 'E:/AI/amy/state.md'], ['Write', '/mnt/e/AI/amy/state.md'], ['NotebookEdit', 'runtime/handoff/x.md'],
+  ]) {
+    denied(atCwd(tool, { file_path: p }), `${tool} ${p}`);
+  }
+});
+
+test('agent_id (sub-agent call) is always allowed at the hard limit', () => {
+  for (const [tool, ti] of [['Bash', { command: 'rm -rf x' }], ['Write', { file_path: 'src/a.js' }], ['Agent', {}], ['mcp__s__x', {}]]) {
+    assert.deepStrictEqual(at(55, pre(tool, ti, { agent_id: 'a1b2' })), ALLOW, tool);
+  }
+  denied(at(55, pre('Agent', {}, { agent_id: '' })), 'empty agent_id is the main session');
+});
+
+test('hard: Read, Grep, Glob (any path) and the handoff skill stay allowed; other skills are denied', () => {
+  for (const [tool, ti] of [['TaskOutput', { block: false }], ['Read', { file_path: '/etc/hosts' }], ['Read', { file_path: 'src/app.py' }], ['Grep', { pattern: 'x', path: '/' }], ['Glob', { pattern: '**/*' }]]) {
+    assert.deepStrictEqual(atCwd(tool, ti), ALLOW, tool);
+  }
+  for (const ti of [{ skill: 'bajzi:handoff' }, { skill: 'handoff' }, { skill: '/bajzi:handoff' }, { skill: 'bajzi:handoff', args: 'x' }]) {
+    assert.deepStrictEqual(atCwd('Skill', ti), ALLOW, JSON.stringify(ti));
+  }
+  for (const c of ['/bajzi:handoff', '/handoff', '/bajzi:handoff --quiet']) assert.deepStrictEqual(atCwd('SlashCommand', { command: c }), ALLOW, c);
+  for (const ti of [{ skill: 'bajzi:mode' }, { skill: 'bajzi:handoffx' }, { skill: 'other:handoff' }, {}]) denied(atCwd('Skill', ti), JSON.stringify(ti));
+  denied(atCwd('SlashCommand', { command: '/bajzi:mode' }), 'other slash command');
+  denied(atCwd('SlashCommand', { command: '/handoffx' }), 'look-alike slash command');
+});
+
+test('hard: Bash allows only plain git status|diff --stat|log|rev-parse and date', () => {
+  for (const cmd of ['git status', 'git status -s -b', 'git diff --stat', 'git diff --stat HEAD~1 src/a.js', 'git log', 'git log --oneline -5',
+    'git rev-parse', 'git rev-parse --abbrev-ref HEAD', 'date', 'date -u +%s', '  git status  ']) {
+    assert.deepStrictEqual(atCwd('Bash', { command: cmd }), ALLOW, cmd);
+  }
+  for (const cmd of ['git status | cat', 'git status; rm -rf x', 'git status && rm -rf x', 'git status || id', 'git log > out.txt', 'git log < in',
+    'git status `id`', 'git status $(id)', 'git status\nrm -rf x', 'git status\r\nid', 'git status &', 'git log 2>/dev/null',
+    'git diff', 'git diff HEAD', 'git diff --stat --output=x', 'git diff --stat -p', 'git log --output=x.log', 'git diff --stat --ext-diff',
+    'git commit -m x', 'git stash', 'git branch x', 'git mv a b', 'git symbolic-ref HEAD', 'git -C /x status', 'git',
+    'date -s 2020-01-01', 'date --set=x', 'rm -rf x', 'npm test', 'mkdir -p runtime/handoff', 'mv a b',
+    'env git status', '/usr/bin/git status', 'datex', '', 'brain forget x', 'brain digest x | sh', 'brain note "$(id)"', 'brain digest; id']) {
+    denied(atCwd('Bash', { command: cmd }), JSON.stringify(cmd));
+  }
+  denied(atCwd('PowerShell', { command: 'git status' }), 'PowerShell');
+});
+
+test('hard: every other tool is denied (Agent, Task, mcp__*, web)', () => {
+  for (const t of ['Agent', 'Task', 'WebFetch', 'WebSearch', 'mcp__token-savior__find_symbol', 'mcp__orch-bus__ask_owner', 'SomeFutureTool']) {
+    denied(atCwd(t, { prompt: 'x', url: 'https://x.test' }), t);
+  }
+});
+
+test('the hard block exists only on PreToolUse: UserPromptSubmit and other events never deny, and hooks.json does not wire the guard there', () => {
+  assert.deepStrictEqual(at(99, { session_id: 's1', hook_event_name: 'UserPromptSubmit', prompt: '/bajzi:mode' }), ALLOW);
+  const h = JSON.parse(fs.readFileSync(path.join(NODE_DIR, '..', 'hooks.json'), 'utf8')).hooks;
+  assert.ok(!JSON.stringify(h.UserPromptSubmit).match(/context-guard|pre-tool|post-tool/));
+});
+
+const RF = 'do the work\nRESULT_FILE: runtime/results/a.md';
+const soft = (tool, ti, env, extra = {}) => at(55, pre(tool, ti, { cwd: CWD, ...extra }), 0, env);
+
+test('hard_denies_agent_and_blocking_taskoutput', () => {
+  for (const [tool, ti] of [['Agent', { prompt: 'x' }], ['Agent', { prompt: RF, run_in_background: true }], ['Task', { prompt: 'x' }],
+    ['Workflow', { script: RF }], ['TaskOutput', { block: true }], ['TaskOutput', {}], ['Bash', { command: 'git status', run_in_background: true }],
+    ['Bash', { command: 'npm test', run_in_background: true }]]) {
+    denied(atCwd(tool, ti), `${tool} ${JSON.stringify(ti)}`);
+  }
+  // hard wins over soft; the hard line is used
+  denied(soft('Agent', { prompt: 'x' }, { ORCH_CTX_HARD_TOKENS: '200000', ORCH_CTX_LIMIT_TOKENS: '100000' }), 'hard over soft');
+});
+
+test('hard_allows_nonblocking_taskoutput', () => {
+  assert.deepStrictEqual(atCwd('TaskOutput', { block: false }), ALLOW);
+  assert.deepStrictEqual(atCwd('TaskOutput', { task_id: 't1', block: false }), ALLOW);
+});
+
+// G1/G3 (Fable 8228c1a7). App pane = ORCH_CTX_LIMIT_TOKENS is a positive integer.
+const APP = { ORCH_CTX_LIMIT_TOKENS: '200000' };
+const SOFT_RE = /^CTX-SOFT: context is at the soft limit \((\d+)\/(\d+)\) and every Agent or Workflow launch in this pane runs in the background, so its result would land after the handoff; do not launch, finish the step inline or write the handoff with this work as the next step\.$/;
+const BG_LINE = 'BG-RESULT-FILE: this launch runs in the background; add a line "RESULT_FILE: <path>" to its prompt saying where the sub-agent writes its full result, then launch again.';
+const NOFIELD = { prompt: 'x' };
+const launch = (tool, ti, env, tokens) => at(55, pre(tool, ti), 0, env, tokens);
+function isSoft(d, label, tokens = 234000, lim = 200000) {
+  assert.strictEqual(d.kind, 'deny', label);
+  assert.strictEqual(d.rule, 'ctx-soft', label);
+  assert.ok(d.exit2, label);
+  assert.match(d.reason, SOFT_RE, label);
+  assert.ok(d.reason.includes(`(${tokens}/${lim})`), label);
+}
+function isBg(d, label) {
+  assert.deepStrictEqual(d, { kind: 'deny', rule: 'bg-result-file', exit2: true, reason: BG_LINE }, label);
+}
+
+test('g1g3_test1: app pane at soft, Agent with no field, false, true -> CTX-SOFT each', () => {
+  for (const f of [{}, { run_in_background: false }, { run_in_background: true }]) isSoft(launch('Agent', { ...NOFIELD, ...f }, APP), JSON.stringify(f));
+  isSoft(launch('Task', NOFIELD, APP), 'Task');
+  const r = spawnGuard(JSON.stringify(pre('Agent', NOFIELD)), 60, SCRIPT, APP);   // exit 2, one stderr line
+  assert.strictEqual(r.code, 2);
+  assert.strictEqual(r.stdout, '');
+  assert.match(r.stderr, /^CTX-SOFT: [^\n]*\n$/);
+});
+test('g1g3_test2: app pane at soft, Agent with RESULT_FILE -> still CTX-SOFT', () => {
+  isSoft(launch('Agent', { prompt: RF }, APP), 'RF');
+});
+test('g1g3_test3: app pane at soft, Workflow -> CTX-SOFT', () => {
+  isSoft(launch('Workflow', { script: RF }, APP), 'Workflow');
+});
+test('g1g3_test4: app pane below soft, Agent without the line -> BG-RESULT-FILE (field or not); with the line -> allow', () => {
+  for (const f of [{}, { run_in_background: false }, { run_in_background: true }]) {
+    isBg(launch('Agent', { ...NOFIELD, ...f }, APP, 199999), JSON.stringify(f));
+    assert.deepStrictEqual(launch('Agent', { prompt: RF, ...f }, APP, 199999), ALLOW, `RF ${JSON.stringify(f)}`);
+  }
+});
+test('g1g3_test5: app pane, tokens unknown, Agent without the line -> BG-RESULT-FILE, never CTX-SOFT', () => {
+  const dir = tmpDir('bajzi-cg-');   // no bridge
+  isBg(decide(pre('Agent', NOFIELD), { nowMs: Date.now(), dir, env: APP }), 'no bridge');
+  writeBridge('s1', 99, Date.now(), dir);   // bridge without used_tokens
+  isBg(decide(pre('Agent', NOFIELD), { nowMs: Date.now(), dir, env: APP }), 'no tokens');
+  assert.deepStrictEqual(decide(pre('Agent', { prompt: RF }), { nowMs: Date.now(), dir, env: APP }), ALLOW);
+});
+test('g1g3_test6: no env, Agent without field and line -> allow at any token count', () => {
+  for (const tokens of [0, 1000, 234000, 5000000]) assert.deepStrictEqual(launch('Agent', NOFIELD, {}, tokens), ALLOW, String(tokens));
+  assert.deepStrictEqual(launch('Agent', { ...NOFIELD, run_in_background: false }, {}), ALLOW);
+});
+test('g1g3_test7: no env, Agent run_in_background true -> BG-RESULT-FILE without the line, allow with it', () => {
+  isBg(launch('Agent', { ...NOFIELD, run_in_background: true }, {}), 'no line');
+  assert.deepStrictEqual(launch('Agent', { prompt: RF, run_in_background: true }, {}), ALLOW);
+  assert.deepStrictEqual(launch('Agent', { prompt: '  RESULT_FILE: /x/y.md', run_in_background: true }, {}), ALLOW, 'indented');
+  isBg(launch('Agent', { prompt: 'RESULT_FILE:', run_in_background: true }, {}), 'no path');
+  isBg(launch('Agent', { prompt: 'see RESULT_FILE: x', run_in_background: true }, {}), 'not at line start');
+});
+test('g1g3_test8: no env, Workflow without the line -> BG-RESULT-FILE', () => {
+  isBg(launch('Workflow', { script: 'x' }, {}), 'script');
+  isBg(launch('Workflow', { args: { a: 1 } }, {}), 'args');
+  isBg(launch('Workflow', {}, {}), 'empty');
+  assert.deepStrictEqual(launch('Workflow', { script: RF }, {}), ALLOW);
+  assert.deepStrictEqual(decide(pre('Workflow', { script: 'x' }, { agent_id: 'a1' }), { nowMs: Date.now(), dir: tmpDir('bajzi-cg-'), env: {} }), ALLOW, 'sub-agent');
+});
+test('g1g3_test9: ORCH_CTX_LIMIT_TOKENS "abc", "0" or empty counts as unset', () => {
+  for (const v of ['abc', '0', '', '-1', '1.5', ' 100']) {
+    const env = { ORCH_CTX_LIMIT_TOKENS: v };
+    assert.deepStrictEqual(launch('Agent', NOFIELD, env), ALLOW, JSON.stringify(v));
+    isBg(launch('Agent', { ...NOFIELD, run_in_background: true }, env), JSON.stringify(v));
+  }
+});
+test('g1g3_test10: app pane at soft, Bash or Read -> allow', () => {
+  for (const [tool, ti] of [['Bash', { command: 'npm test' }], ['Bash', { command: 'npm test', run_in_background: true }], ['Read', { file_path: 'a.js' }], ['Write', { file_path: 'a.js' }]]) {
+    assert.deepStrictEqual(launch(tool, ti, APP), ALLOW, tool);
+  }
+});
+test('g1g3_test11: each deny text is one line starting with its code', () => {
+  const bg = launch('Agent', NOFIELD, APP, 199999);
+  const sf = launch('Agent', NOFIELD, APP);
+  assert.ok(/^BG-RESULT-FILE: [^\n]*$/.test(bg.reason));
+  assert.ok(/^CTX-SOFT: [^\n]*$/.test(sf.reason));
+  assert.ok(/^CTX-HARD \d+\/\d+: [^\n]*$/.test(atCwd('Bash', { command: 'npm test' }).reason));
+});
+test('g1g3: hard wins over soft (T3 / G2 line); soft wins over the RESULT_FILE rule', () => {
+  denied(soft('Agent', NOFIELD, { ORCH_CTX_HARD_TOKENS: '200000', ORCH_CTX_LIMIT_TOKENS: '100000' }), 'hard over soft');
+  isSoft(launch('Agent', NOFIELD, { ORCH_CTX_HARD_TOKENS: '300000', ORCH_CTX_LIMIT_TOKENS: '100000' }, 234000), 'soft', 234000, 100000);
+});
+
+test('subagent_call_at_parent_hard_allowed', () => {
+  for (const [tool, ti] of [['Agent', { prompt: 'x' }], ['Workflow', { script: 'x' }], ['TaskOutput', { block: true }], ['Bash', { command: 'npm test', run_in_background: true }]]) {
+    assert.deepStrictEqual(atCwd(tool, ti, { agent_id: 'sub-1' }), ALLOW, tool);
+  }
+});
+
+test('brain_note_allowed_at_hard', () => {
+  for (const cmd of ['brain digest', 'brain digest --since 2d', 'brain find handoff', '/usr/local/bin/brain find x', './brain digest 2>/dev/null',
     'brain note "Handoff: fix (guard); tokens, limits"', "brain note 'ctx guard (a; b), c | d && e $x `y`'",
-    'brain note decision:ctx-guard.tokens=200k "multi word, with (parens); and semicolons"', "brain note 'a' \"b\" c_d",
-    '  brain digest  ',
-  ]) {
-    allowedBy('ctx-allow-brain', at(59, pre('Bash', { command: cmd })), cmd);
+    'brain note decision:ctx-guard.tokens=200k "multi word, with (parens); and semicolons"', '  brain digest  ']) {
+    assert.deepStrictEqual(atCwd('Bash', { command: cmd }), ALLOW, cmd);
   }
-  for (const cmd of [
-    'brain note "x"; rm -rf ~', 'brain note "$(id)"', 'brain digest x | sh', "brain note 'a' && curl y", 'brain note "a`id`"',
-    'brain note "a\\"b"', 'brain note "$HOME"', "brain note 'a'b", 'brain note "a"b', 'brain digest > out', 'brain digest < in',
-    'brain digest\nrm -rf x', 'brain digest $(id)', 'brain digest x 2>/dev/null; id', 'brain forget x', 'brain',
-    'xbrain digest', 'brain/x digest', 'brain digest ~', 'brain digest {a,b}', 'brain digest *', 'brain digest &',
-    "brain note 'a' 'b", 'brain note x 2>&1', 'env brain digest', 'brain  note "x" ; id',
-  ]) {
-    denied(at(59, pre('Bash', { command: cmd })), JSON.stringify(cmd));
+  for (const cmd of ['brain note "x"; rm -rf ~', 'brain note "$(id)"', 'brain digest x | sh', "brain note 'a' && curl y", 'brain note "a`id`"', 'brain note "$HOME"',
+    'brain digest > out', 'brain digest\nrm -rf x', 'brain digest x 2>/dev/null; id', 'brain forget x', 'brain', 'xbrain digest', 'env brain digest', 'brain note x 2>&1']) {
+    denied(atCwd('Bash', { command: cmd }), JSON.stringify(cmd));
   }
-  // PowerShell never gets the allowance (curly quotes are quote characters there).
-  denied(at(59, pre('PowerShell', { command: 'brain digest' })), 'PowerShell');
-  denied(at(59, pre('PowerShell', { command: 'brain note ‘a’; id; ‘b’' })), 'PowerShell curly');
-  // Not blocked = no exemption needed.
-  assert.deepStrictEqual(at(59, pre('Bash', { command: 'brain digest' }), 0, {}), { kind: 'allow' });
+  denied(atCwd('PowerShell', { command: 'brain digest' }), 'PowerShell');
+  assert.deepStrictEqual(atCwd('Bash', { command: 'brain digest', run_in_background: true }).kind, 'deny', 'background brain');
 });
 
 test('unknown context = allow: no bridge, stale (61 s), corrupt, unsafe id', () => {
@@ -342,10 +331,10 @@ test('unknown hook_event_name = allow', () => {
   assert.deepStrictEqual(at(90, { session_id: 's1', hook_event_name: 'Stop' }), { kind: 'allow' });
 });
 
-function spawnGuard(stdin, pct, script = SCRIPT) {
+function spawnGuard(stdin, pct, script = SCRIPT, env = HARD) {
   const tmp = tmpDir('bajzi-cgt-');
   if (pct !== undefined) writeBridge('s1', pct, Date.now(), tmp, 234000);
-  return runScript(script, stdin, { TMPDIR: tmp, ...HARD, ORCH_CTX_LIMIT_TOKENS: undefined });
+  return runScript(script, stdin, { TMPDIR: tmp, ORCH_CTX_LIMIT_TOKENS: undefined, ...env });
 }
 
 test('RF2: context guard survives bad stdin', () => {
@@ -357,13 +346,13 @@ test('RF2: context guard survives bad stdin', () => {
     assert.strictEqual(r.stderr, '', stdin);
   }
   const bom = spawnGuard('\ufeff' + JSON.stringify(pre('Agent', {})), 90);
-  assert.strictEqual(bom.code, 0);
-  assert.match(JSON.parse(bom.stdout).hookSpecificOutput.permissionDecisionReason, /^\[bajzi:ctx-block-50\]/);
+  assert.strictEqual(bom.code, 2);
+  assert.strictEqual(bom.stderr, LINE(234000, 200000) + '\n');
 });
 
-test('end to end: deny envelope, exempt = no output, warn envelope', () => {
-  const d = JSON.parse(spawnGuard(JSON.stringify(pre('Agent', { prompt: 'x' })), 60).stdout);
-  assert.strictEqual(d.hookSpecificOutput.permissionDecision, 'deny');
+test('end to end: exit-2 block, exempt = no output, warn envelope', () => {
+  const d = spawnGuard(JSON.stringify(pre('Agent', { prompt: 'x' })), 60);
+  assert.deepStrictEqual([d.code, d.stdout], [2, '']);
   const ok = spawnGuard(JSON.stringify(pre('Skill', { skill: 'bajzi:handoff' })), 60);
   assert.strictEqual(ok.code, 0);
   assert.strictEqual(ok.stdout, '');
@@ -392,8 +381,8 @@ test('hooks.json wires the guard (via pre-tool.js / post-tool.js) on PreToolUse 
     }
   }
   // The real check is live through the real combined scripts.
-  const d = JSON.parse(spawnGuard(JSON.stringify(pre('Agent', { prompt: 'x' })), 55, path.join(NODE_DIR, 'pre-tool.js')).stdout);
-  assert.match(d.hookSpecificOutput.permissionDecisionReason, /^\[bajzi:ctx-block-50\]/);
+  const d = spawnGuard(JSON.stringify(pre('Agent', { prompt: 'x' })), 55, path.join(NODE_DIR, 'pre-tool.js'));
+  assert.deepStrictEqual([d.code, d.stdout, d.stderr], [2, '', LINE(234000, 200000) + '\n']);
   const w = JSON.parse(spawnGuard(JSON.stringify(post('Write')), 42, path.join(NODE_DIR, 'post-tool.js')).stdout);
   assert.match(w.hookSpecificOutput.additionalContext, /^\[bajzi:ctx-warn-40\]/);
 });

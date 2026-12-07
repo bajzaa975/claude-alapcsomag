@@ -4,7 +4,7 @@
 // Every check fails open on its own: a throw (a missing lib included) is logged under the
 // check's name and never hides another check's deny. Denies are joined in CHECKS order (context
 // first) into one envelope; a single deny is byte-identical to the check run directly.
-const { readInput, deny, runChecks, runHook } = require('./lib/hook-io');
+const { readInput, deny, exitBlock, runChecks, runHook } = require('./lib/hook-io');
 
 // [name, the old hooks.json matcher as a tool-name test, loader]. Loaders run inside runHook
 // (F4): a missing check module is that check's failure only.
@@ -29,6 +29,9 @@ function main() {
     // file-lock runs only when no other check refused the edit: a refused edit must not leave a lock behind.
     let denies = runChecks(CHECKS.filter(c => c[0] !== 'file-lock'), input).filter(r => r.kind === 'deny');
     if (!denies.length) denies = runChecks(CHECKS.filter(c => c[0] === 'file-lock'), input).filter(r => r.kind === 'deny');
+    // The context hard limit (exit 2 + one stderr line) wins over every other deny: stdout is ignored on exit 2.
+    const hard = denies.find(d => d.exit2);
+    if (hard) return exitBlock(hard.reason);
     const [first, ...rest] = denies;
     if (first) deny([first.reason, ...rest.map(d => `[bajzi:${d.rule}] ${d.reason}`)].join('\n'), first.rule);
   });
