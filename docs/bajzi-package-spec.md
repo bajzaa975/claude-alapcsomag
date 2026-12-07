@@ -2856,9 +2856,10 @@ written, so that run leaves no trace.
 - Outside any project the status line shows the home directory's own branch when the home
   directory is itself a git worktree — correct behaviour.
 - The context guard's hard-limit write allowance is anchored to `CLAUDE_PROJECT_DIR`, the git root of
-  `cwd` or `cwd`, but a symlink inside `runtime/handoff/` is not resolved, and `git log`/`git diff --stat`
-  arguments are not checked beyond `--output`/`--ext-diff` and their abbreviations (a configured
-  `textconv` driver could still run).
+  `cwd` or `cwd`, but a symlink inside `runtime/handoff/` is not resolved.
+- The machine-path test (`no-machine-paths.test.js`) scans only for the maintainer's drive-letter `AI` folder
+  (its `D:` and `/mnt/d/` spellings), not every `/mnt/d/` path: a plain `/mnt/d/` stays in the generic Windows-drive path normalisation code
+  and its tests.
 - The secret guard's accepted limits: §6.7. The kill guard's: §6.7a. The git target guard's: §6.7b. The dispatch guard's: §6.4.
 - The reviewer allow-list (`~/.claude/bajzi/config.json`) is **session-writable**: an interactive session, or a night-run session, can edit it. Mitigation: only `claude-` ids are valid (a GLM id voids the list). `BAJZI_HOME` is honoured by every reader, so a persistent user env var set by a session would point later readers at a session-chosen file: the same limit, the same mitigation.
 
