@@ -29,6 +29,7 @@ A token-efficient working method for Claude Code and Cowork.
 - `handoff-load.sh` — reloads the HANDOFF after `/clear`, `/compact`, `resume`
 - `methodology-guard.sh` — records per repo which methodology leads, and puts it into the context
 - `day-run-mode.sh` — injects the day-run rules and the saver-level block
+- `concise-rule.sh` — puts the concise-talk rule into the context on every start, `/clear` and compaction
 
 **PreToolUse(Bash)**
 - `noise-filter.sh` + `noise-run.sh` — keeps loud, low-information output out of the context.
