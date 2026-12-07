@@ -4,6 +4,8 @@ Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](doc
 
 ## 1.62.1
 - Fixed: /bajzi:review sends a review with an unknown tier (no slice file, the usual lone-slice case) to the `worker --reviewer` provider (Kimi/GLM); only an explicit Tier 1 slice stays on Opus. Before, every lone-slice review went to Opus and the switch was never consulted.
+- Changed: the saver-guard refusal and the L2/L3 session-start text tell a Claude session how to author a design doc itself: write it under runtime/, then glm -p copies it byte-for-byte to its place.
+- Changed: the talk-concisely rule exempts owner question cards: every option is explained in plain words with its consequence.
 
 ## 1.62.0
 - Added: a SessionStart hook (`concise-rule.sh`, every source) gives every session a mandatory talk-concisely rule; requested reports stay complete.

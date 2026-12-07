@@ -16,7 +16,7 @@ If no day-run routing table is in your context, everything not listed here stays
 UNCHANGED, still Anthropic exactly as in the table: risk-bearing slices (sonnet, bajzi:implementer-risk), every review
 (REVIEWER, the reviewer allow-list), and all ORCH-ONLY work. Debugging stays opus here, even with a repro.
 ESCALATION LADDER for the GLM-rung classes becomes: glm r1 -> fresh glm r2 -> ORCH r3 -> park (no opus rung: opus only reviews; a review fix has one wave, then the close). No sonnet rung: the saver guard blocks Claude writer agents.
-On a Claude session at L2/L3 the saver guard blocks your own Edit/Write and the writer agents; that is by design, not something to work around.
+On a Claude session at L2/L3 the saver guard blocks your own Edit/Write and the writer agents; that is by design, not something to work around. A design doc or spec you author yourself: write it under runtime/ (allowed), then have `glm -p` copy it byte-for-byte to its place (cp, then cmp).
 PEAK: if `glm` exits 75 (Z.ai peak window), do that task on the Claude model the day-run table names
 (flash classes -> haiku, glm classes -> sonnet); do not retry GLM until the window closes.
 Dispatch first line: model: glm -- saver mode.   DAY-RUN.log: model=glm.

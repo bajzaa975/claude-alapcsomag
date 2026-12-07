@@ -399,7 +399,7 @@ Sub-agent dispatch, e.g. Bash: glm -p "<task>"
      must not orchestrate)
 ```
 
-**Concise-talk rule** — `concise-rule.sh` puts one fixed text into every session's context, starting `TALK CONCISELY - MANDATORY`: as few words as the content needs, no recaps, no restating the question, no option tours, no closing summaries, no filler; code, commands and requested reports stay complete. It is sent again on `clear` and `compact`, so it survives `/clear` and compaction. Not configurable, not gated by saver level or worker mode.
+**Concise-talk rule** — `concise-rule.sh` puts one fixed text into every session's context, starting `TALK CONCISELY - MANDATORY`: as few words as the content needs, no recaps, no restating the question, no option tours, no closing summaries, no filler; code, commands and requested reports stay complete. Owner question cards (`ask_owner`) are exempt: every option is explained in plain words with what it does and its consequence, so the owner can decide from the card alone. It is sent again on `clear` and `compact`, so it survives `/clear` and compaction. Not configurable, not gated by saver level or worker mode.
 
 **Fail-closed wiring.** The PreToolUse security-guard entry `.*` -> `pre-tool.js` (secret,
 writer, saver and context guards) carries
@@ -2445,8 +2445,9 @@ on a sub-agent's call). `check(input, {env, home, now, tmpdir})` defaults to `pr
 **Outputs**: rule `saver-guard`, so the reason is prefixed `[bajzi:saver-guard]`. Write deny:
 "saver-guard: this session is at L<n> but runs on Claude (started with plain claude). Writing code
 is GLM's job here: run it as glm -p with the brief on stdin (Bash run_in_background), or relaunch
-the session with worker. Risk slices: bajzi:implementer-risk. Owner override: type ! worker
---level 0 in the prompt." Level deny: "saver-guard: only the owner may change the saver level. Ask
+the session with worker. Risk slices: bajzi:implementer-risk. A design doc or spec you author
+yourself: write it under runtime/ (allowed), then have glm -p copy it byte-for-byte to its place
+(cp, then cmp). Owner override: type ! worker --level 0 in the prompt." Level deny: "saver-guard: only the owner may change the saver level. Ask
 the owner to type ! worker --level <n> in the prompt (it bypasses hooks), or /bajzi:level <n>." Every deny appends
 `<ISO-UTC>\tlevel=<word>\tcause=blocked\ttool=<tool_name>`, and every peak allow the same line
 with `cause=peak`, to `<project>/runtime/routing-violations.log` (§6.3; `runtime/` created as needed).
