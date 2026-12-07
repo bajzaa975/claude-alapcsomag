@@ -42,7 +42,7 @@ The Z.ai peak refusal never applies. `worker --set-kimi-model <id>` writes `kimi
 `worker --reviewer opus|kimi|glm [--global]` stores the review provider: inside a Claude session in
 `<status dir>/<session id>.reviewer`, else (or with `--global`) in `cc-router.json` `reviewer`; with no value it
 prints the resolved one (session file, else `cc-router.json`, else `opus`). `worker --status` shows it. Under `kimi`
-every /bajzi:review round, Tier 1 included, goes to Kimi; under `glm` or `opus` an explicit Tier 1 slice stays on Opus.
+every /bajzi:review round, Tier 1 included, goes to Kimi at L0 and at L2/L3; under `glm` or `opus` an explicit Tier 1 slice stays on the `reviewer` agent (sonnet, effort high). At saver level L1 every round stays on that agent whatever the switch says.
 
 ## Permission guard
 

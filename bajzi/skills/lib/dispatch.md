@@ -62,10 +62,11 @@ argument you pass to it or to git (`"<slice-id>"`); `FC` refuses slice ids and c
 Used only by `/bajzi:review` (class `review` or `rereview`), decided per round, in this order. The
 "normal Agent reviewer" below is `bajzi:reviewer` with model `sonnet`, effort `high`: never Opus and never entry [0] of the reviewer allow-list (the main-session launch default).
 
-1. The slice file `runtime/slices/<slice-id>.md` exists and has a `tier: 1` line (explicit Tier 1) and the switch is not `kimi` -> the normal Agent reviewer (Sonnet). An unknown or missing tier, or any tier under switch `kimi`, follows the switch (rules 2-4).
-2. Else read the switch with `worker --reviewer`: `opus`, or `worker` missing -> the normal Agent reviewer.
-3. Switch `glm` while the session level (the `level` line of `worker --status`) is L2 or L3 -> the normal Agent reviewer; print one line saying the GLM reviewer was refused because GLM wrote the code.
-4. Switch `kimi` or `glm` -> external path: write the `${CLAUDE_PLUGIN_ROOT}/agents/reviewer.md` body without its frontmatter, a line `---`, then the brief verbatim, then a last line `In the findings header write reviewer: <provider>.`, to `runtime/briefs/<slice>-<class>.<provider>.txt`. From the repo root run
+1. The session level (the `level` line of `worker --status`) is L1 -> the normal Agent reviewer (`bajzi:reviewer`, model `sonnet`, effort `high`), even when the switch names Kimi or GLM, and whatever the tier is; print one line saying `L1 reviews stay on Sonnet`. External Kimi and GLM reviewers run at L2 or L3 only; at L0 rules 2-5 apply.
+2. Else the slice file `runtime/slices/<slice-id>.md` exists and has a `tier: 1` line (explicit Tier 1) and the switch is not `kimi` -> the normal Agent reviewer (Sonnet). An unknown or missing tier, or any tier under switch `kimi`, follows the switch (rules 3-5).
+3. Else read the switch with `worker --reviewer`: `opus`, or `worker` missing -> the normal Agent reviewer.
+4. Switch `glm` while the session level is L2 or L3 -> the normal Agent reviewer; print one line saying the GLM reviewer was refused because GLM wrote the code.
+5. Switch `kimi` or `glm` -> external path: write the `${CLAUDE_PLUGIN_ROOT}/agents/reviewer.md` body without its frontmatter, a line `---`, then the brief verbatim, then a last line `In the findings header write reviewer: <provider>.`, to `runtime/briefs/<slice>-<class>.<provider>.txt`. From the repo root run
    `CC_REVIEWER=1 timeout 1200 <provider> -p --permission-mode bypassPermissions --settings "${CLAUDE_PLUGIN_ROOT}/lib/reviewer-deny.settings.json" --strict-mcp-config < runtime/briefs/<slice>-<class>.<provider>.txt` with `run_in_background`. `CC_REVIEWER=1` tells the session hook this headless session is a reviewer, not a worker, so it is not told to skip reviewing.
    Its stdout is the reviewer's final message: save it where the table says, then `FC log <class> <provider>:reviewer runtime/briefs/<slice>-<class>.<provider>.txt allow`, then `FC validate` as in the review skill (one re-dispatch on the external path with the error lines appended).
 

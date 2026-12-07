@@ -7,7 +7,7 @@ The worker cannot see this session: give it the repo path, file paths, acceptanc
 <=40-line report contract in the prompt.
 If no day-run routing table is in your context, everything not listed here stays on your session's model.
 UNCHANGED, on Claude: the main agent (Opus), haiku for locate/map (the Explore agent is allowed), all ORCH-ONLY work, and reviews:
-every review -> the external Kimi reviewer (dispatch.md `## External reviewer`); Claude fallback bajzi:reviewer with model sonnet, effort high.
+every review -> bajzi:reviewer with model sonnet, effort high (not Kimi, whatever the reviewer switch says; dispatch.md `## External reviewer` rule 1).
 No Claude writer at L1: the saver guard refuses bajzi:implementer, bajzi:implementer-risk, bajzi:fixer, general-purpose and every other
 sub-agent; run that brief as `glm -p` (dispatch.md step 3, `saver-guard:` exception). Your own Edit/Write stays allowed at L1.
 PEAK: if `glm` exits 75 (Z.ai peak window), do that task on the Claude model the day-run table names

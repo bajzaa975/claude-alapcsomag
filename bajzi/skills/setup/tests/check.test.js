@@ -663,6 +663,29 @@ test('worker deny-list: valid, deny-only, blocks push and the env files; every b
   assert.ok(/glm -p --permission-mode bypassPermissions --settings "\$\{CLAUDE_PLUGIN_ROOT\}\/lib\/worker-deny\.settings\.json" </.test(dispatch));
 });
 
+// Since 1.63.0: at saver level L1 every review round stays on the Agent reviewer (sonnet, effort
+// high), whatever the reviewer switch says, so that rule comes before the switch rules.
+test('L1 reviews stay on Sonnet: dispatch.md L1 rule first, SAVER-L1.md, review template names no allow-list [0]', () => {
+  const BAJZI = path.join(__dirname, '..', '..', '..');
+  const dispatch = fs.readFileSync(path.join(BAJZI, 'skills/lib/dispatch.md'), 'utf8');
+  const section = dispatch.split(/^## External reviewer$/m)[1].split(/^## /m)[0];
+  const rules = [...section.matchAll(/^(\d)\. (.*)$/gm)].map((m) => m[2]);
+  assert.match(rules[0], /`level` line of `worker --status`\) is L1 -> the normal Agent reviewer/);
+  assert.match(rules[0], /model `sonnet`, effort `high`/);
+  assert.match(rules[0], /L1 reviews stay on Sonnet/);
+  assert.match(rules[0], /even when the switch names Kimi or GLM, and whatever the tier is/);
+  const switchRule = rules.findIndex((r) => /`worker --reviewer`/.test(r));
+  assert.ok(switchRule > 0, 'the switch rules must follow the L1 rule');
+  assert.match(section, /L2 or L3 only/);
+  const l1 = fs.readFileSync(path.join(BAJZI, 'skills/mode/SAVER-L1.md'), 'utf8');
+  assert.match(l1, /every review -> bajzi:reviewer with model sonnet, effort high \(not Kimi, whatever the reviewer switch says;/);
+  assert.doesNotMatch(l1, /external Kimi reviewer/);
+  const template = fs.readFileSync(path.join(BAJZI, 'skills/mode/templates/dispatch-review.md'), 'utf8');
+  assert.doesNotMatch(template, /allow-list \[0\]/);
+  assert.match(template, /dispatch\.md `## External reviewer`/);
+  assert.match(template, /bajzi:reviewer on sonnet, effort high/);
+});
+
 test('reviewer deny-list and external reviewer path: deny-only file, resolution order and fallback texts', () => {
   const BAJZI = path.join(__dirname, '..', '..', '..');
   const rd = JSON.parse(fs.readFileSync(path.join(BAJZI, 'lib', 'reviewer-deny.settings.json'), 'utf8'));

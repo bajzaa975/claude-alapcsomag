@@ -85,12 +85,17 @@ test('live rules/prompt files name no version-named model (reviewer prose goes t
   assert.deepStrictEqual(hits, []);
 });
 
-// F5: the review dispatch template's model line is the allow-list entry, not a model alias.
-test('dispatch-review.md launches REVIEWER (allow-list [0]), never a bare alias', () => {
+// F5: the review dispatch template's model line names the reviewer dispatch.md resolves (the
+// external Kimi reviewer, else the Agent reviewer on sonnet), never allow-list entry [0] (the
+// main-session launch default, which no reviewer takes).
+test('dispatch-review.md names the dispatch.md reviewer, never allow-list [0]', () => {
   const f = path.join(__dirname, '..', '..', '..', 'skills', 'mode', 'templates', 'dispatch-review.md');
   const first = fs.readFileSync(f, 'utf8').split(/\r?\n/)[0];
-  assert.match(first, /^model: REVIEWER \(reviewer allow-list \[0\]\)/);
-  assert.doesNotMatch(first, /\b(?:opus|fable|sonnet|haiku)\b/i);
+  assert.match(first, /^model: REVIEWER \(/);
+  assert.match(first, /external Kimi reviewer per dispatch\.md `## External reviewer`/);
+  assert.match(first, /bajzi:reviewer on sonnet, effort high/);
+  assert.doesNotMatch(first, /allow-list/);
+  assert.doesNotMatch(first, /\b(?:opus|fable|haiku)\b/i);
 });
 
 test('offListServed: sub-agent transcript models, <synthetic> skipped, resolvedModel fallback, bad shapes', () => {

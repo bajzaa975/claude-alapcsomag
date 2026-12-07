@@ -138,7 +138,8 @@ slice, its fix rounds and debugging run on `glm_model` (at L1 debugging is the m
 own work or `glm -p`). Claude keeps the main agent (Opus) and haiku for search/locate; the
 saver guard refuses every Claude writer sub-agent from L1 up (own code writes from L2 up).
 Every review goes to the external Kimi reviewer; its Claude fallback is the `reviewer` agent
-on sonnet. L3 runs the whole session on GLM and queues the reviews it cannot run. L0
+on sonnet. Exception: at L1 every review stays on that `reviewer` agent (sonnet, effort high),
+whatever the reviewer switch says. L3 runs the whole session on GLM and queues the reviews it cannot run. L0
 (`worker --level 0`) is the all-Claude override.
 `worker --status` shows the active level; `worker --usage <since> --until <t>` reports the
 Anthropic/GLM weighted-token split. The shim behind these commands is documented in

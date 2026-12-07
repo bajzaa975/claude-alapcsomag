@@ -1,4 +1,4 @@
-model: REVIEWER (reviewer allow-list [0]) - independent review, always fresh, never implementer or fixer.
+model: REVIEWER (the external Kimi reviewer per dispatch.md `## External reviewer`, else the Agent reviewer bajzi:reviewer on sonnet, effort high) - independent review, always fresh, never implementer or fixer.
 
 Use this template for every round of the review-and-fix loop. Dispatch a NEW
 reviewer agent each round; a reviewer is never reused across rounds.
