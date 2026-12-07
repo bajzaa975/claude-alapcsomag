@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.61.2
+- Fixed: the git target guard and the live-session readers no longer count a session whose Claude process is gone on this machine as live. Session-status and checkout-registry records now carry `claude_pid` and a machine identity (`ident`); a record from this machine whose pid no longer exists is skipped. Records without a pid, or from another machine, still count as live.
+
 ## 1.61.1
 - Fixed: the installed status line copy (`~/.claude/bajzi/statusline.js`) is refreshed on every session start (startup, clear, compact, resume), not only at startup, so a plugin update reaches the status line and the context guard's token bridge without a full restart.
 - Added: `setup --check` reports `DRIFT statusline-stale` when an installed status line copy's version stamp is missing or older than the plugin; nothing when no copy is installed.
