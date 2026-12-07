@@ -1661,7 +1661,10 @@ writes, creates or deletes anything (test `check.js is read-only: no file under 
   - Out of scope: night-run tick processes still run with `bypassPermissions`; this baseline only
     governs interactive auto mode.
   - `statusLine.command` must reference `/.claude/bajzi/statusline.js` → `statusline-missing` /
-    `statusline-foreign <command>`; the file itself → `statusline-file-missing`.
+    `statusline-foreign <command>`; the file itself → `statusline-file-missing`; when the file
+    exists, a `statusline.version` stamp missing or older than the running plugin's version →
+    `statusline-stale <stamp|unstamped>, plugin <version>` (the session-start refresh did not
+    run; a newer stamp is fine). No file, no version check.
   - `~/.claude.json` `mcpServers` must contain every `user_mcps` name → `mcp-missing`.
   - `rtk` on PATH (`.exe/.cmd/.bat` on Windows) → `rtk-missing`; the rtk config
     (`%APPDATA%\rtk\config.toml` on Windows, `$XDG_CONFIG_HOME` or `~/.config/rtk/config.toml`

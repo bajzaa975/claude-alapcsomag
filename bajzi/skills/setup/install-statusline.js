@@ -138,4 +138,4 @@ if (require.main === module && process.argv[2] === 'refresh') {
   }
 }
 
-module.exports = { install, refresh, stamp };
+module.exports = { install, refresh, stamp, pluginVersion, semver, cmp };
