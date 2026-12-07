@@ -674,7 +674,8 @@ test('reviewer deny-list and external reviewer path: deny-only file, resolution 
   assert.match(spec, /\| `\/bajzi:review <slice> <range> \[--round 2\]` \|[^\n]*external provider the reviewer switch names/);
   assert.match(spec, /<session_id>\.reviewer` \|/);
   assert.match(spec, /`--set-kimi-model` \/ `--reviewer <opus\\\|kimi\\\|glm> --global`/);
-  assert.match(spec, /the provider the reviewer switch names on a Tier 2\/3 slice; never the provider that wrote the code; Tier 1 always the Agent reviewer/);
+  assert.match(spec, /the provider the reviewer switch names on a slice that is not explicit Tier 1; never the provider that wrote the code; an explicit Tier 1 slice always the Agent reviewer/);
+  assert.match(dispatch, /has a `tier: 1` line \(explicit Tier 1\) -> the normal Agent reviewer \(Opus\), whatever the switch\. An unknown or missing tier follows the switch/);
 });
 
 test('worker deny-list: Bash rules refuse the dangerous spellings, allow ordinary git add/commit; env reads covered through Bash; hand-offs name no denied command', () => {

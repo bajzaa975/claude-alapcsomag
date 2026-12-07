@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## Unreleased
+- Fixed: /bajzi:review sends a review with an unknown tier (no slice file, the usual lone-slice case) to the `worker --reviewer` provider (Kimi/GLM); only an explicit Tier 1 slice stays on Opus. Before, every lone-slice review went to Opus and the switch was never consulted.
+
 ## 1.62.0
 - Added: a SessionStart hook (`concise-rule.sh`, every source) gives every session a mandatory talk-concisely rule; requested reports stay complete.
 
