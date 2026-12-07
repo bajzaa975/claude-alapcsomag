@@ -69,7 +69,7 @@ fi
     fs.mkdirSync(b, { recursive: true });
     for (const t of BASICS) fs.symlinkSync(which(t), path.join(b, t));
     put('bash', `#!/bin/sh\ncase "$1" in -lc) shift; set -- -c "$@";; -l) shift;; esac\nexec ${REAL_BASH} "$@"\n`, b);
-    put('wslpath', '#!/bin/sh\n[ -n "$2" ] || exit 1\necho /mnt/d/proj\n', b);
+    put('wslpath', '#!/bin/sh\n[ -n "$2" ] || exit 1\necho /mnt/e/proj\n', b);
     for (const t of tools) {
       put(t, {
         claude: '#!/bin/sh\nexit "${STUB_CLAUDE_EXIT:-0}"\n',
@@ -149,7 +149,7 @@ test('check: equal versions print the KEY=VALUE lines', () => {
   assert.strictEqual(r.status, 0, r.stderr);
   const kv = Object.fromEntries(r.stdout.trim().split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
   assert.strictEqual(kv.DISTRO, 'Ubuntu');
-  assert.strictEqual(kv.WSL_CWD, '/mnt/d/proj');
+  assert.strictEqual(kv.WSL_CWD, '/mnt/e/proj');
   assert.strictEqual(kv.WSL_PLUGIN_ROOT, s.plugin);
   assert.strictEqual(kv.WSL_VERSION, '1.42.0');
   assert.strictEqual(kv.WIN_VERSION, '1.42.0');
@@ -176,23 +176,23 @@ test('check: GitHub cannot see the project repo -> exit 7 with a plain reason', 
 
 test('run passes the step byte-for-byte on stdin after the CLAUDE_PLUGIN_ROOT prefix and the exit code through', () => {
   const s = sandbox({ STUB_RUN_EXIT: '7' });
-  const step = "cat > /mnt/d/x <<'EOF'\nhello \"q\" $HOME\nEOF\necho '/mnt/d/x \"q\" $HOME'\n";
+  const step = "cat > /mnt/e/x <<'EOF'\nhello \"q\" $HOME\nEOF\necho '/mnt/e/x \"q\" $HOME'\n";
   const r = s.sh(['run'], step);
   assert.strictEqual(r.status, 7);
   const log = s.log();
   const m = log.match(/STDIN-BEGIN\n([\s\S]*)STDIN-END/);
   assert.ok(m, log);
   const [prefix, ...rest] = m[1].split('\n');
-  assert.match(prefix, new RegExp('^export CLAUDE_PLUGIN_ROOT=' + s.plugin.replace(/[.*+?^${}()|[\\]\\\\\/]/g, '\\$&') + '; cd /mnt/d/proj;$'));
+  assert.match(prefix, new RegExp('^export CLAUDE_PLUGIN_ROOT=' + s.plugin.replace(/[.*+?^${}()|[\\]\\\\\/]/g, '\\$&') + '; cd /mnt/e/proj;$'));
   assert.strictEqual(rest.join('\n'), step);
   assert.match(log, /ARGV:-d Ubuntu --cd C:\\stub\\.* -- bash -l -s/);
 });
 
 test('run with DISTRO, WSL_CWD and WSL_PLUGIN_ROOT in the env skips every lookup', () => {
-  const s = sandbox({ DISTRO: 'Ubuntu', WSL_CWD: '/mnt/d/p', WSL_PLUGIN_ROOT: '/r/1.42.0' });
+  const s = sandbox({ DISTRO: 'Ubuntu', WSL_CWD: '/mnt/e/p', WSL_PLUGIN_ROOT: '/r/1.42.0' });
   assert.strictEqual(s.sh(['run'], 'true\n').status, 0);
   assert.strictEqual(s.log().split('\n').filter((l) => l.startsWith('ARGV:')).length, 1);
-  assert.match(s.log(), /export CLAUDE_PLUGIN_ROOT=\/r\/1\.42\.0; cd \/mnt\/d\/p;/);
+  assert.match(s.log(), /export CLAUDE_PLUGIN_ROOT=\/r\/1\.42\.0; cd \/mnt\/e\/p;/);
 });
 
 // launch.sh as PHASE C renders it: the deadline is a local "YYYY-MM-DD HH:MM".

@@ -1237,8 +1237,8 @@ a repo shares it; whole-file tmp + rename like the status records; same `SAFE_ID
 tool call), with the same `state` as the status record. A `cwd` outside a git repo writes nothing; the write never
 outputs and never fails the hook; the two git calls (`rev-parse --show-toplevel`, `branch --show-current`) time out at 2 s.
 ```json
-{"v":1,"session_id":"…","state":"working","host":"wsl:Ubuntu","toplevel":"/mnt/d/proj","branch":"feat/x",
- "cwd":"/mnt/d/proj/sub","pane_id":"p-3","entrypoint":"cli","ts":1759340000}
+{"v":1,"session_id":"…","state":"working","host":"wsl:Ubuntu","toplevel":"/mnt/e/proj","branch":"feat/x",
+ "cwd":"/mnt/e/proj/sub","pane_id":"p-3","entrypoint":"cli","ts":1759340000}
 ```
 `host` = `os.hostname()`, or `wsl:<WSL_DISTRO_NAME>` when that variable is set; `toplevel` = `git rev-parse --show-toplevel` of
 `cwd`, `branch` = the current branch or `""` (detached); `pane_id` = `ORCH_PANE_ID` or `""`; `ts` is Unix seconds.
@@ -1246,7 +1246,7 @@ outputs and never fails the hook; the two git calls (`rev-parse --show-toplevel`
 files) older than 7 days from that registry. Sub-agents share the parent's `session_id`: one session, one file. A session is
 live when `state` is not `closed` and `ts` is at most the reader's max age (24 h for `live-sessions.js`). Readers compare paths
 after `normPath` (`checkout-registry.js`): `/mnt/<x>/rest`, `<X>:/rest`, `<X>:\rest` and `\\wsl$\<distro>\...` all become
-`<x>:/rest` (drive letter lower-case, forward slashes, no trailing slash), so `/mnt/d/a`, `D:/a` and `D:\a` are one path.
+`<x>:/rest` (drive letter lower-case, forward slashes, no trailing slash), so `/mnt/e/a`, `E:/a` and `E:\a` are one path.
 
 `<id>.artifacts.jsonl` — one line per `PostToolUse` on the Artifact tool: `{"v":1,"url":"https://claude.ai/…","title":"…","ts":…}`
 (`url` = first `https://claude.ai/` URL found in the tool response, trailing punctuation dropped; no URL = no line;
@@ -1320,7 +1320,7 @@ deny wins and only its line is printed).
   `runtime/handoff/<slug>.md` relative to the pane root. `ORCH_CTX_EXTRA_WRITE_PATH` allows exactly one
   absolute path (the app sets it only in a pane that must write one extra state file, in that
   pane's own path form); unset, empty, relative, containing `*` or `..`, or ending in a slash = ignored.
-  The public tree holds no machine path (`no-machine-paths.test.js`).
+  The public tree holds no machine path: `no-machine-paths.test.js` scans for the drive-d `AI` folder (both slash forms) and any WSL path on drive d.
 - `Bash` only, one plain command (`bashAllowed()`): exactly `git symbolic-ref --quiet --short HEAD`
   (the handoff skill's slug command; trimmed text equality, nothing appended; every other git command
   and `date` is refused at the hard limit, in every form); or a **single** `brain digest|note|find` command
@@ -2857,9 +2857,6 @@ written, so that run leaves no trace.
   directory is itself a git worktree — correct behaviour.
 - The context guard's hard-limit write allowance is anchored to `CLAUDE_PROJECT_DIR`, the git root of
   `cwd` or `cwd`, but a symlink inside `runtime/handoff/` is not resolved.
-- The machine-path test (`no-machine-paths.test.js`) scans only for the maintainer's drive-letter `AI` folder
-  (its `D:` and `/mnt/d/` spellings), not every `/mnt/d/` path: a plain `/mnt/d/` stays in the generic Windows-drive path normalisation code
-  and its tests.
 - The secret guard's accepted limits: §6.7. The kill guard's: §6.7a. The git target guard's: §6.7b. The dispatch guard's: §6.4.
 - The reviewer allow-list (`~/.claude/bajzi/config.json`) is **session-writable**: an interactive session, or a night-run session, can edit it. Mitigation: only `claude-` ids are valid (a GLM id voids the list). `BAJZI_HOME` is honoured by every reader, so a persistent user env var set by a session would point later readers at a session-chosen file: the same limit, the same mitigation.
 

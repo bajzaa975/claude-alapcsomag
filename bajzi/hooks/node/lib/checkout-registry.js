@@ -11,7 +11,7 @@ const { repoOf } = require('../file-lock');
 const GIT_MS = 2000;
 const TMP_OR_JSON = /^[A-Za-z0-9_-]{1,128}\.json(?:\.\d+\.[0-9a-f]+\.tmp)?$/;
 
-// One spelling for a path across OSes: `/mnt/d/a`, `D:/a`, `D:\a` and `\\wsl$\<distro>\mnt\d\a` -> `d:/a`;
+// One spelling for a path across OSes: `/mnt/e/a`, `E:/a`, `E:\a` and `\\wsl$\<distro>\mnt\e\a` -> `e:/a`;
 // other paths keep their form with forward slashes, no trailing slash.
 function normPath(p) {
   let s = String(p).replace(/\\/g, '/').replace(/^\/\/wsl(?:\$|\.localhost)\/[^/]+(?=\/|$)/i, '');
