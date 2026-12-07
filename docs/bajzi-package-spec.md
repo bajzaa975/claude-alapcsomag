@@ -2450,8 +2450,12 @@ on a sub-agent's call). `check(input, {env, home, now, tmpdir})` defaults to `pr
    file are denied. The list is read on demand in its own try/catch: a missing, unreadable or directory list is an empty list (the write is
    judged as without it), never an allow. The shell forms are judged on the command text BEFORE it runs, and an unresolvable target would
    be judged by its literal name alone, so in the active state two more shell rules close that: a write target whose real path does not
-   resolve (a dangling or looping link) is denied like an Edit target, and a write target that is an operand of an `ln` in the same command
-   (`ln -s src/app.py notes.md && echo x > notes.md`) is denied; both hold for every shell write target, a data file or an allowed dir alike.
+   resolve (a dangling or looping link) is denied like an Edit target, and a write target that is the name an `ln` in the same command
+   creates its link at (`ln -s src/app.py notes.md && echo x > notes.md`) is denied. Only that name counts, never the link's source
+   (`ln SRC NAME` -> NAME, `ln SRC` -> basename(SRC), `ln SRC... DIR` -> DIR and DIR/basename(each SRC), `-t DIR` ->
+   DIR/basename(each SRC); an unclear form counts every operand). The link names are all collected before any target is judged, so
+   the rule holds for every shell write target, `sed -i` and `perl -i` included, a data file or an allowed dir alike; two spellings
+   of one target (`./notes.md`, `notes.md`, the absolute form) compare equal after full normalisation.
    The list file is a protected control file (rule 0b): an Edit or shell write to it is denied with `PROTECTED_REASON`, in the peak window
    too, and in the active state an `rm`/`mv`/`cp`/`ln`/`truncate` or PowerShell remove/move/copy/rename/clear command with it as any
    argument is a protected hit too, like a `worker-mode` file (while idle only the `worker-mode` files are). Known limits (the token

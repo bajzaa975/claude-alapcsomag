@@ -1067,6 +1067,29 @@ test('data files: a shell write to an unresolvable .md target (dangling link) or
   assert.strictEqual(bash(c, 'echo x > runtime/new.md'), null, 'a file that does not exist yet resolves');
 });
 
+// r2 F1/F6/F7: a fresh context with no notes.md and no dangling-link fixture, so each deny below comes from the same-command ln rule.
+test('data files: same-command ln link names (r2 F1/F6/F7)', () => {
+  const c = L2();
+  put(path.join(c.cwd, 'src', 'app.py'), '');
+  // F1: spellings of one target compare equal after full normalisation.
+  for (const cmd of ['ln -s src/app.py notes.md && echo x > ./notes.md', 'ln -s src/app.py ./notes.md && echo x | tee notes.md',
+    // F6: every link name is known before an in-place write target is judged.
+    'ln -s src/app.py notes.md && sed -i --follow-symlinks s/a/b/ notes.md', 'ln -s src/app.py notes.md && perl -i -pe s/a/b/ notes.md',
+    'ln -s src/app.py notes.md && echo x > notes.md',
+    // -t DIR: the link is created at DIR/basename(SRC).
+    'ln -s -t docs ../src/app.py && echo x > docs/app.py',
+    // runtime/app.py is an allowed dir, so this deny can only come from the -t link name.
+    'ln -s -t runtime ../src/app.py && echo x > runtime/app.py', 'ln -s --target-directory=runtime ../src/app.py && echo x > runtime/app.py']) {
+    const d = bash(c, cmd);
+    isDeny(d, cmd);
+    assert.doesNotMatch(d.reason, /controls the saver guard/, `${cmd}: an ordinary write deny`);
+  }
+  // F7: the link's source does not count.
+  assert.strictEqual(bash(c, 'echo x > notes/today.md && ln -sf notes/today.md latest.md'), null, 'note write + link to it');
+  assert.strictEqual(bash(c, 'ln -s -t runtime ../src/app.py && echo x > runtime/other.md'), null, 'a -t link name that is not the target');
+  assert.strictEqual(bash(c, 'echo "# Today" >> docs/notes/today.md'), null, 'append a note in a new folder');
+});
+
 // F2 (r1): the directory test must use the name win32 resolves a segment to (`skills.`, `skills::$INDEX_ALLOCATION`).
 test('data files: a skills/agents/commands/hooks segment written with a trailing dot or a ::$STREAM suffix is still a code dir', () => {
   const c = L2();

@@ -120,22 +120,45 @@ const stripHeredoc = cmd => cmd.replace(HEREDOC, m => m.split('\n')[0]);
 // holds no redirect, while a quoted redirect target still resolves to a path).
 const inert = cmd => cmd.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, q => q.slice(1, -1).replace(/[<>|;&]/g, '').replace(/\s/g, '_'));
 
+// The name a link is created at, never its source: `ln SRC NAME` -> NAME; `ln SRC` -> basename(SRC); `ln SRC... DIR` -> DIR and
+// DIR/basename(each SRC); `-t DIR` -> DIR/basename(each SRC). An unclear form counts every operand (fail closed).
+function lnNames(text) {
+  const toks = text.trim().split(/\s+/).filter(Boolean);
+  const ops = [];
+  let dir;
+  for (let i = 0; i < toks.length; i++) {
+    if (toks[i] === '--') { ops.push(...toks.slice(i + 1)); break; }   // every token after -- is an operand
+    const m = /^(?:--target-directory(?:=(\S*))?|-[a-zA-Z]*t(\S*))$/.exec(toks[i]);
+    if (m) { dir = m[1] || m[2] || toks[++i] || ''; continue; }
+    if (!toks[i].startsWith('-')) ops.push(toks[i]);
+  }
+  if (dir !== undefined) return dir ? ops.map(o => path.join(dir, path.basename(o))) : ops;
+  if (ops.length < 2) return ops.map(path.basename);
+  const d = ops.pop();
+  return [d, ...ops.map(o => path.join(d, path.basename(o)))];
+}
+
 // ponytail: a token heuristic over the command text, not a sandbox. A creative write (python -c,
 // git apply, an unknown cmdlet alias) still passes; rm/mv/cp/ln/truncate and the PowerShell forms count only against a protected file. A real shell parser if Claude starts routing
 // around it. Returns 0 (no write), 1 (a write outside the allowed dirs) or 2 (a protected file).
-// This runs BEFORE the command, so a link the command itself plants does not exist yet: a write target that is an operand of an
-// `ln` in the same command is a hit (the real path check cannot see it yet), and so is a target whose real path does not resolve
-// (`unresolved(t)`, a dangling link: its literal name is all there is to judge). `same(a, b)` compares two spellings of one target.
+// This runs BEFORE the command, so a link the command itself plants does not exist yet: a write target that is the name a link gets
+// at in the same command (`lnNames`) is a hit (the real path check cannot see it yet), and so is a target whose real path does not
+// resolve (`unresolved(t)`, a dangling link: its literal name is all there is to judge). `same(a, b)` compares two spellings of one target.
 // A link planted by an EARLIER command, or by anything but `ln` (cp -s, python), is not seen.
 function shellWrites(cmd, allowed, protectedPath, unresolved = () => false, same = (a, b) => a === b) {
   const s = inert(stripHeredoc(cmd));
   let hit = 0;
-  const links = [];   // every operand of an ln in this command
+  const links = [];   // the name each ln in this command creates its link at
   const target = t => {
     if (SINKS.test(t)) return;
     if (protectedPath(t)) hit = 2;
     else if (hit < 1 && (!allowed(t) || unresolved(t) || links.some(l => same(t, l)))) hit = 1;
   };
+  for (const m of s.matchAll(DESTRUCT)) {   // before any target is judged: sed -i and perl -i included must see every link name
+    const args = m[1].split(/[\s,]+/).filter(a => a && !a.startsWith('-'));
+    if (args.some(a => protectedPath(a, true) || protectedPath(a, 'list'))) hit = 2;   // a worker-mode file or the data-file list as ANY argument (not bajzi-mode: /bajzi:mode mv -f writes it)
+    if (/^[^A-Za-z]*ln(?=\s)/i.test(m[0])) links.push(...lnNames(m[1]));
+  }
   for (const m of s.matchAll(INPLACE)) {
     const sed = m[1] === 'sed';
     const args = m[2].split(/\s+/).filter(Boolean);
@@ -149,11 +172,6 @@ function shellWrites(cmd, allowed, protectedPath, unresolved = () => false, same
     if (!script) files.shift();
     if (!files.length) hit = Math.max(hit, 1);   // stdin or unclear: deny
     files.forEach(target);
-  }
-  for (const m of s.matchAll(DESTRUCT)) {
-    const args = m[1].split(/[\s,]+/).filter(a => a && !a.startsWith('-'));
-    if (args.some(a => protectedPath(a, true) || protectedPath(a, 'list'))) hit = 2;   // a worker-mode file or the data-file list as ANY argument (not bajzi-mode: /bajzi:mode mv -f writes it)
-    if (/^[^A-Za-z]*ln(?=\s)/i.test(m[0])) links.push(...args);
   }
   for (const m of s.matchAll(REDIRECT)) if (m[1]) target(m[1]);
   for (const m of s.matchAll(TEE)) m[1].trim().split(/\s+/).forEach(t => { if (t && !t.startsWith('-')) target(t); });
@@ -339,8 +357,9 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
       const bare = stripHeredoc(cmd);
       if (WORKER_LEVEL.test(inert(bare)) || [...bare.matchAll(WRAP_ARG)].some(m => WORKER_LEVEL.test(m[1] ?? m[2]))) return blocked(LEVEL_REASON);   // never relaxes, not even in peak
       if (env.BAJZI_SANDBOX === '1') return null;   // Linux `split` session: the OS sandbox judges shell writes, no heuristic false denies
-      // A shell write target that does not resolve is denied like an Edit target (fail closed); two spellings of one target compare equal.
-      const w = shellWrites(cmd, allowed, protectedPath, unresolved, (a, b) => norm(abs(a)) === norm(abs(b)));
+      // A shell write target that does not resolve is denied like an Edit target (fail closed); two spellings of one target compare equal
+      // (fully normalised: ./x, x, a/../x and the absolute form are one target).
+      const w = shellWrites(cmd, allowed, protectedPath, unresolved, (a, b) => lex(abs(a)) === lex(abs(b)));
       if (w === 2) return blocked(PROTECTED_REASON);
       write = w === 1;
     }
