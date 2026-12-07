@@ -3,7 +3,7 @@
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
 ## 1.60.9
-- Changed: at the context hard limit the guard allows only the handoff write, the exact `git symbolic-ref --quiet --short HEAD` and one plain `brain digest|note|find`; every other call exits 2 with one CTX-HARD line that names the handoff file. In an app pane, Agent and Workflow launches are refused at the soft limit, and every background launch needs a `RESULT_FILE:` line.
+- Changed: at the context hard limit the guard allows only reads (Read, Grep, Glob, a non-blocking TaskOutput), the handoff skill and its file write, the exact `git symbolic-ref --quiet --short HEAD` and one plain `brain digest|note|find`; every other call exits 2 with one CTX-HARD line that names the handoff file. In an app pane, Agent and Workflow launches are refused at the soft limit, and every background launch needs a `RESULT_FILE:` line.
 - Changed: the status line shows tokens / window size and the app's Limit, no percentage.
 - Changed: the handoff file has an `## In flight` section for background agents and workflows, with a resume step; an `In flight must list` argument fills that section instead of the opening prompt.
 
