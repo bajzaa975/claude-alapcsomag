@@ -59,7 +59,7 @@ argument you pass to it or to git (`"<slice-id>"`); `FC` refuses slice ids and c
 
 Used only by `/bajzi:review` (class `review` or `rereview`), decided per round, in this order:
 
-1. `FC effort "<slice-id>" <round>` prints `xhigh` or `high` (Tier 1, unknown or missing tier) -> the normal Agent reviewer (Opus), whatever the switch.
+1. The slice file `runtime/slices/<slice-id>.md` exists and has a `tier: 1` line (explicit Tier 1) -> the normal Agent reviewer (Opus), whatever the switch. An unknown or missing tier follows the switch (rules 2-4).
 2. Else read the switch with `worker --reviewer`: `opus`, or `worker` missing -> the normal Agent reviewer.
 3. Switch `glm` while the session level (the `level` line of `worker --status`) is L2 or L3 -> the normal Agent reviewer; print one line saying the GLM reviewer was refused because GLM wrote the code.
 4. Switch `kimi` or `glm` -> external path: write the `${CLAUDE_PLUGIN_ROOT}/agents/reviewer.md` body without its frontmatter, a line `---`, then the brief verbatim, then a last line `In the findings header write reviewer: <provider>.`, to `runtime/briefs/<slice>-<class>.<provider>.txt`. From the repo root run

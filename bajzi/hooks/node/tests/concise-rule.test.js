@@ -22,4 +22,5 @@ test('the script prints only the rule as valid SessionStart JSON and exits 0, wi
   assert.equal(o.hookEventName, 'SessionStart');
   assert.ok(o.additionalContext.startsWith(RULE), o.additionalContext);
   assert.match(o.additionalContext, /requested reports stay complete\./);
+  assert.ok(o.additionalContext.includes('Owner question cards (ask_owner) are exempt'), o.additionalContext);
 });
