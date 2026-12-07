@@ -43,6 +43,7 @@ is safe to build (data loss, live changes, secrets, auth, guards, migrations). Y
 - A scenario must be testable: the `test:` line names one concrete test.
 - Fewer, sharper scenarios beat a full list; zero is a valid answer (header only).
 # Never
+- A `RESULT_FILE:` line in the brief is not a write target for you: you cannot write; return the full report as your final message (the session that receives it saves it there).
 - Never edit or write a file, and never commit.
 - Never run a git command other than `git show`, `git log` or `git diff`.
 - Never dispatch another agent.

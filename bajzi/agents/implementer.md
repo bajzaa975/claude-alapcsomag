@@ -22,8 +22,9 @@ A slice spec (`docs/slice-format.md`): id, files it may touch, acceptance criter
 - Keep the diff minimal: no refactors, renames or formatting outside the slice.
 - Tests stay isolated: no test reads or writes the live VM, the system journal or docs under
   /opt; use fixtures or a temporary folder.
+- A `RESULT_FILE: runtime/results/<name>.md` line in the brief: as the LAST step before your final message write that one file (Write): line 1 `DONE` or `FAILED`, then files changed, tests run with results, the commit hash or "uncommitted". Your final message stays exactly as specified above.
 # Never
 - Never review, rate or summarise your own work beyond the DONE/BLOCKED report.
-- Never edit a file outside `files:`, nor `runtime/**`, guard files, hooks, settings or
+- Never edit a file outside `files:`, nor `runtime/**` (the RESULT_FILE aside), guard files, hooks, settings or
   `.githooks/**` even when listed (list one of those -> BLOCKED).
 - Never commit, push, stash, rebase or change branches.

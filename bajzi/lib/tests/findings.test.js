@@ -529,7 +529,7 @@ test('dispatch.md "The brief holds:" names every line prefix brief review emits'
     'slice_id': '`slice_id/round/range` line', 'GRAPH': 'code-review-graph marker line', 'diff': 'the diff path',
     'slice': '`slice:` line', 'critic': '`critic:` line', 'policy': '`policy:` line', 'always read': '`always read:`', 'policy-warning': '`policy-warning:`',
     'policy-changed': '`policy-changed: yes`', 'known': '`known:` line', 'round-1 findings': 'round-1 file',
-    'fixer report': 'fixer report paths', 'fix diff': '`fix diff:` line', 'changed files': 'changed-file list',
+    'fixer report': 'fixer report paths', 'fix diff': '`fix diff:` line', 'changed files': 'changed-file list', 'RESULT_FILE': '`RESULT_FILE:` line',
   };
   assert.deepStrictEqual(emitted, Object.keys(names).sort());
   const d = fs.readFileSync(path.join(root, 'skills', 'lib', 'dispatch.md'), 'utf8').replace(/\s+/g, ' ');
@@ -1355,4 +1355,35 @@ test('FC copy fixer --amy: a twin of a slice with an Amy ledger row -> exit 3', 
     assert.match(r.stderr, /re-covers y's range/);
     assert.ok(!t.fs.existsSync(t.path.join(t.d, 'runtime/findings/x-r2.fixer.md')));
   } finally { t.rm(); }
+});
+
+test('brief: every diff-review brief carries one RESULT_FILE line (class and round in the path) that the context guard accepts; dispatch.md gives implement/fix the same line', () => {
+  const fs = require('fs'); const os = require('os'); const path = require('path');
+  const { execFileSync } = require('child_process');
+  const { decide } = require('../../hooks/node/context-guard');
+  const cli = path.join(__dirname, '..', 'findings-cli.js');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'brief-rf-'));
+  const g = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: d, encoding: 'utf8' });
+  g('init', '-q'); fs.writeFileSync(path.join(d, 'a'), '1'); g('add', '.'); g('commit', '-qm', 'a');
+  fs.writeFileSync(path.join(d, 'a'), '2'); g('commit', '-qam', 'b');
+  const run = (...a) => fs.readFileSync(path.join(d, execFileSync('node', [cli, ...a], { cwd: d, encoding: 'utf8' }).trim()), 'utf8');
+  const passes = (prompt) => decide({ hook_event_name: 'PreToolUse', tool_name: 'Agent', session_id: 'x', tool_input: { prompt } },
+    { nowMs: Date.now(), dir: d, env: { ORCH_CTX_LIMIT_TOKENS: '200000' } }).kind === 'allow';
+  const r1 = run('brief', 'review', 's1', '1', 'HEAD~1..HEAD');
+  assert.strictEqual(r1.match(/^RESULT_FILE: .*$/gm).length, 1);
+  assert.match(r1, /^RESULT_FILE: runtime\/results\/s1-review-r1\.md$/m);
+  assert.ok(passes(r1), 'review round 1');
+  fs.mkdirSync(path.join(d, 'runtime/findings'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'runtime/findings/s1-r1.md'), '# Findings · s1 · round 1\nrange: a..b\n');
+  fs.writeFileSync(path.join(d, 'runtime/findings/s1-r1.report.md'), 'x');
+  const r2 = run('brief', 'review', 's1', '2', 'HEAD~1..HEAD');
+  assert.match(r2, /^RESULT_FILE: runtime\/results\/s1-rereview-r2\.md$/m);
+  assert.ok(passes(r2), 'review round 2');
+  const dispatch = fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'lib', 'dispatch.md'), 'utf8');
+  const tpl = /`(RESULT_FILE: runtime\/results\/<slice>-<class>-r<round>\.md)`/.exec(dispatch);
+  assert.ok(tpl, 'dispatch.md names the template line');
+  for (const cls of ['implement', 'fix']) {
+    assert.ok(passes(`slice text\n${tpl[1].replace('<slice>', 's1').replace('<class>', cls).replace('<round>', '1')}\nTime matters here.`), cls);
+  }
+  fs.rmSync(d, { recursive: true, force: true });
 });

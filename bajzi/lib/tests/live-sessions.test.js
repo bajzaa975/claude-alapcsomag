@@ -99,11 +99,11 @@ test('CLI exit codes and output line', () => {
 });
 
 test('normPath maps every spelling of a path to one form', () => {
-  for (const p of ['/mnt/d/a', 'D:/a', 'D:\\a', 'd:\\a\\', 'D:/a/', '\\\\wsl$\\Ubuntu\\mnt\\d\\a', '//wsl.localhost/Ubuntu/mnt/d/a/']) assert.strictEqual(normPath(p), 'd:/a', p);
-  assert.strictEqual(normPath('D:\\'), 'd:'); assert.strictEqual(normPath('/mnt/d'), 'd:');
+  for (const p of ['/mnt/e/a', 'E:/a', 'E:\\a', 'e:\\a\\', 'E:/a/', '\\\\wsl$\\Ubuntu\\mnt\\e\\a', '//wsl.localhost/Ubuntu/mnt/e/a/']) assert.strictEqual(normPath(p), 'e:/a', p);
+  assert.strictEqual(normPath('E:\\'), 'e:'); assert.strictEqual(normPath('/mnt/e'), 'e:');
   assert.strictEqual(normPath('/home/u/x/'), '/home/u/x'); assert.strictEqual(normPath('/'), '/');
   assert.strictEqual(normPath('\\\\wsl$\\Ubuntu\\home\\u'), '/home/u');
-  assert.notStrictEqual(normPath('/mnt/d/a'), normPath('/mnt/d/ab'));
+  assert.notStrictEqual(normPath('/mnt/e/a'), normPath('/mnt/e/ab'));
 });
 
 // the per-checkout registry: <git common dir>/bajzi/sessions/<sid>.json, written by panes with other homes
@@ -155,8 +155,8 @@ test('a non-git checkout reads the status dir only; unparseable registry records
 });
 
 test('within compares across spellings and respects the path boundary', () => {
-  assert.ok(within('/mnt/d/a', 'D:\\a\\sub')); assert.ok(within('D:/a', '/mnt/d/a')); assert.ok(within('D:\\a', 'd:/a/b/c'));
-  assert.ok(!within('/mnt/d/a', 'D:\\ab')); assert.ok(!within('D:/a', '/mnt/e/a/b')); assert.ok(within('/', '/x')); assert.ok(!within('/x', '/'));
+  assert.ok(within('/mnt/e/a', 'E:\\a\\sub')); assert.ok(within('E:/a', '/mnt/e/a')); assert.ok(within('E:\\a', 'e:/a/b/c'));
+  assert.ok(!within('/mnt/e/a', 'E:\\ab')); assert.ok(!within('E:/a', '/mnt/f/a/b')); assert.ok(within('/', '/x')); assert.ok(!within('/x', '/'));
 });
 
 test('a record whose cwd and toplevel are a linked worktree nested inside the checkout is not live for it', () => {

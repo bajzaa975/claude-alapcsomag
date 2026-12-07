@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { NODE_DIR, tmpDir, runScript, p95 } = require('./helpers');
 const parts = require('../lib/status-parts');
-const { render, usedPct, writeLine } = require('../statusline');
+const { render, usedPct, writeLine, windowSize } = require('../statusline');
 
 const SCRIPT = path.join(NODE_DIR, 'statusline.js');
 const NIGHT = Date.UTC(2026, 8, 23, 0, 0);          // 6 h before the peak window: no peak part
@@ -39,13 +39,13 @@ function fixtureRepo() {
 
 const input = (cwd, extra = {}) => Object.assign({
   session_id: 's1', model: { display_name: 'Opus 5.5' }, workspace: { current_dir: cwd },
-  context_window: { remaining_percentage: 58 },
+  context_window: { remaining_percentage: 58, context_window_size: 400000, current_usage: { input_tokens: 128000 } },
 }, extra);
 
 test('exact line for a full fixture (ANSI off)', () => {
   const cwd = fixtureRepo();
   const line = render(input(cwd), { env: {}, home: tmpDir('bajzi-h-'), nowMs: NIGHT, color: false });
-  assert.strictEqual(line, 'Opus 5.5 \u00b7 L0 \u00b7 feat/x* \u00b7 status line port \u00b7 \u2593\u2593\u2593\u2593\u2591\u2591\u2591\u2591\u2591\u2591 42% \u00b7 Q1');
+  assert.strictEqual(line, 'Opus 5.5 \u00b7 L0 \u00b7 feat/x* \u00b7 status line port \u00b7 128k / 400k \u00b7 Q1');
 });
 
 test('effort level follows the model name; absent/blank/non-string/non-object or blank model -> no suffix', () => {
@@ -63,17 +63,6 @@ test('usedPct = round(100 - remaining_percentage), clamped; missing -> null', ()
   assert.strictEqual(usedPct({ context_window: {} }), null);
   assert.strictEqual(usedPct({}), null);
   assert.strictEqual(usedPct({ context_window: { remaining_percentage: '40' } }), null);
-});
-
-test('colours: green < 40, yellow 40-49, red >= 50', () => {
-  const home = tmpDir('bajzi-h-');
-  const cwd = tmpDir('bajzi-nr-');
-  const col = rem => render({ context_window: { remaining_percentage: rem }, workspace: { current_dir: cwd } },
-    { env: {}, home, nowMs: NIGHT, color: true });
-  assert.ok(col(61).includes('\x1b[32m'));   // 39 used
-  assert.ok(col(60).includes('\x1b[33m'));   // 40 used
-  assert.ok(col(51).includes('\x1b[33m'));   // 49 used
-  assert.ok(col(50).includes('\x1b[31m'));   // 50 used
 });
 
 test('GLM share is shown only at L1-L3, from a fresh cache', () => {
@@ -268,12 +257,12 @@ test('the bridge carries used_tokens = input + cache creation + cache read; no c
 });
 
 // --- the line file <status dir>/<session_id>.line.json (the status record contract, spec §6.5) ---
-const LINE = 'Opus 5.5 \u00b7 L0 \u00b7 feat/x* \u00b7 status line port \u00b7 \u2593\u2593\u2593\u2593\u2591\u2591\u2591\u2591\u2591\u2591 42% \u00b7 5h 42% \u00b7 7d 34% \u00b7 Q1';
+const LINE = 'Opus 5.5 \u00b7 L0 \u00b7 feat/x* \u00b7 status line port \u00b7 128k / 301k \u00b7 5h 42% \u00b7 7d 34% \u00b7 Q1';
 const lineRe = line => new RegExp('^' + line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '( \u00b7 peak [^\u00b7\n]+)?\n$');
 const fullInput = cwd => ({
   session_id: 's1', session_name: 'night', cwd, model: { display_name: 'Opus 5.5' },
   workspace: { current_dir: cwd, project_dir: cwd, git_worktree: 'wt-1' },
-  context_window: { remaining_percentage: 58, used_percentage: 42.5 }, cost: { total_cost_usd: 1.23 },
+  context_window: { remaining_percentage: 58, used_percentage: 42.5, current_usage: { input_tokens: 128000 } }, cost: { total_cost_usd: 1.23 },
   rate_limits: { five_hour: { used_percentage: 42 }, seven_day: { used_percentage: 33.6 } },
 });
 const lineFile = (d, id = 's1') => JSON.parse(fs.readFileSync(path.join(d, `${id}.line.json`), 'utf8'));
@@ -289,7 +278,7 @@ test('line file: the contract fields from a full fixture; the rendered line is b
   const f = lineFile(d);
   assert.ok(f.ts >= t0 && f.ts <= Math.floor(Date.now() / 1000), String(f.ts));
   assert.deepStrictEqual(f, { v: 1, session_id: 's1', session_name: 'night', cwd, project_dir: cwd, git_worktree: 'wt-1',
-    branch: 'feat/x', model: 'Opus 5.5', ctx_pct: 42.5, cost_usd: 1.23, five_hour_pct: 42, seven_day_pct: 33.6, bajzi_level: 'L0', ts: f.ts });
+    branch: 'feat/x', model: 'Opus 5.5', ctx_pct: 42.5, ctx_window: 301176, cost_usd: 1.23, five_hour_pct: 42, seven_day_pct: 33.6, bajzi_level: 'L0', ts: f.ts });
   assert.deepStrictEqual(fs.readdirSync(d), ['s1.line.json']);
 });
 
@@ -301,7 +290,7 @@ test('line file: missing data = the key is omitted; GLM share and level come fro
   const d = tmpDir('bajzi-ln-');
   const r = runScript(SCRIPT, JSON.stringify({ session_id: 's2', workspace: { current_dir: cwd }, context_window: { remaining_percentage: 90 } }),
     { HOME: home, BAJZI_STATUS_DIR: d, CC_WORKER_MODE: 'glm', NO_COLOR: '1' }, { cwd });
-  assert.match(r.stdout, /^L2 \(Opt\.\) \u00b7 \u2593\u2591{9} 10% \u00b7 GLM 64%( \u00b7 peak [^\u00b7\n]+)?\n$/);
+  assert.match(r.stdout, /^L2 \(Opt\.\) \u00b7 GLM 64%( \u00b7 peak [^\u00b7\n]+)?\n$/);
   const f = lineFile(d, 's2');
   assert.deepStrictEqual(f, { v: 1, session_id: 's2', cwd, glm_share: 64, bajzi_level: 'L2', ts: f.ts });
 });
@@ -355,10 +344,10 @@ test('line file: rewritten only when the content changed or 30 s passed since it
 
 test('plan limits: 5h and 7d parts follow the bar, rounded; absent/invalid -> omitted, no throw', () => {
   const cwd = tmpDir('bajzi-nr-');
-  const r = rl => strip(render({ context_window: { remaining_percentage: 58 }, workspace: { current_dir: cwd }, rate_limits: rl },
+  const r = rl => strip(render({ context_window: { remaining_percentage: 58, current_usage: { input_tokens: 128000 } }, workspace: { current_dir: cwd }, rate_limits: rl },
     { env: {}, home: tmpDir('bajzi-h-'), nowMs: NIGHT, color: false }));
-  assert.match(r({ five_hour: { used_percentage: 20 }, seven_day: { used_percentage: 34 } }), /42% \u00b7 5h 20% \u00b7 7d 34%/);
-  assert.match(r({ seven_day: { used_percentage: 33.6 } }), /42% \u00b7 7d 34%$/);
+  assert.match(r({ five_hour: { used_percentage: 20 }, seven_day: { used_percentage: 34 } }), /128k \u00b7 5h 20% \u00b7 7d 34%/);
+  assert.match(r({ seven_day: { used_percentage: 33.6 } }), /128k \u00b7 7d 34%$/);
   const only5 = r({ five_hour: { used_percentage: 20 } });
   assert.match(only5, /5h 20%/); assert.doesNotMatch(only5, /7d/);
   for (const bad of [undefined, null, 'x', { five_hour: null, seven_day: 'x' }, { five_hour: { used_percentage: 'x' }, seven_day: { used_percentage: NaN } }]) {
@@ -383,7 +372,7 @@ test('goal field sits after the task, before the bar; absent when inactive or no
   const o = { env: {}, home: tmpDir('bajzi-h-'), nowMs: NIGHT, color: false };
   const sid = `gl-${process.pid}-${Date.now()}`;
   const line = strip(render(input(cwd, { session_id: sid, transcript_path: f }), o));
-  assert.strictEqual(line, 'Opus 5.5 \u00b7 L0 \u00b7 feat/x* \u00b7 status line port \u00b7 \u25ce goal 1 eval 2h 5m \u00b7 \u2593\u2593\u2593\u2593\u2591\u2591\u2591\u2591\u2591\u2591 42% \u00b7 Q1');
+  assert.strictEqual(line, 'Opus 5.5 \u00b7 L0 \u00b7 feat/x* \u00b7 status line port \u00b7 \u25ce goal 1 eval 2h 5m \u00b7 128k / 400k \u00b7 Q1');
   assert.ok(!render(input(cwd, { session_id: sid }), o).includes('goal'));
   assert.ok(!render(input(cwd, { session_id: sid, transcript_path: '' }), o).includes('goal'));
   fs.appendFileSync(f, rec({ met: true }));
@@ -500,4 +489,45 @@ test('GLM share boundary: exactly 60 at L2 shows no ! marker', () => {
   fs.writeFileSync(path.join(home, '.claude', 'bajzi', 'glm-share.json'), JSON.stringify({ ts: NIGHT - 1000, pct: 60 }));
   const cwd = tmpDir('bajzi-nr-');
   assert.strictEqual(strip(render({ workspace: { current_dir: cwd } }, { env: { CC_WORKER_MODE: 'glm' }, home, nowMs: NIGHT })), 'L2 (Opt.) \u00b7 GLM 60%');
+});
+
+test('context field: tokens / window, Limit, colour, no percentage; record keeps ctx_pct and adds ctx_window', () => {
+  const cwd = fixtureRepo();
+  const cu = n => ({ input_tokens: n });
+  const mk = (cw, env = {}, color = false) => render({ context_window: cw, workspace: { current_dir: cwd } },
+    { env, home: tmpDir('bajzi-h-'), nowMs: NIGHT, color });
+  const ln = (cw, env) => strip(mk(cw, env));
+  const tail = s => s.split(' \u00b7 ').slice(3).join(' \u00b7 ');   // after model, level, branch, task
+  assert.strictEqual(tail(ln({ remaining_percentage: 73, context_window_size: 400000, current_usage: cu(128000) })), '128k / 400k \u00b7 Q1');
+  assert.strictEqual(tail(ln({ context_window_size: 1000000, current_usage: cu(128400) })), '128k / 1M \u00b7 Q1');
+  assert.strictEqual(tail(ln({ context_window_size: 999700, current_usage: cu(1000) })), '1k / 1M \u00b7 Q1');
+  assert.strictEqual(tail(ln({ remaining_percentage: 94, total_input_tokens: 60000, current_usage: cu(1000) })), '1k \u00b7 Q1');   // session total is not the window
+  assert.strictEqual(tail(ln({ remaining_percentage: 73 })), 'Q1');   // no used tokens: omitted
+  const big = { context_window_size: 400000, current_usage: cu(128000) };
+  assert.match(ln(big, { ORCH_CTX_LIMIT_TOKENS: '130000' }), /128k \/ 400k \u00b7 Limit: 130k/);
+  assert.match(ln({ current_usage: cu(128000) }, { ORCH_CTX_LIMIT_TOKENS: '130000' }), /128k \u00b7 Limit: 130k/);
+  for (const bad of ['abc', '0', '', '-5', '1.5']) assert.doesNotMatch(ln(big, { ORCH_CTX_LIMIT_TOKENS: bad }), /Limit/);
+  assert.doesNotMatch(ln({ ...big, remaining_percentage: 68, used_percentage: 32 }, { ORCH_CTX_LIMIT_TOKENS: '130000' }), /%/);
+  const col = (n, env) => mk({ context_window_size: 400000, current_usage: cu(n) }, env, true);
+  assert.match(col(150000), /\x1b\[32m150k/);
+  assert.match(col(199000), /\x1b\[32m/);
+  assert.match(col(200000), /\x1b\[33m/);
+  assert.match(col(150000, { ORCH_CTX_LIMIT_TOKENS: '130000' }), /\x1b\[33m/);
+  assert.match(col(120000, { ORCH_CTX_LIMIT_TOKENS: '130000' }), /\x1b\[32m/);
+  assert.match(col(300000, { ORCH_CTX_LIMIT_TOKENS: '130000' }), /\x1b\[33m/);   // no hard: never red
+  assert.match(col(300000), /\x1b\[33m/);
+  assert.match(col(139999, { ORCH_CTX_LIMIT_TOKENS: '130000', ORCH_CTX_HARD_TOKENS: '140000' }), /\x1b\[33m/);
+  assert.match(col(140000, { ORCH_CTX_LIMIT_TOKENS: '130000', ORCH_CTX_HARD_TOKENS: '140000' }), /\x1b\[31m/);
+  assert.match(col(250000, { ORCH_CTX_HARD_TOKENS: '240000' }), /\x1b\[31m/);
+  assert.doesNotMatch(col(300000, { ORCH_CTX_HARD_TOKENS: 'x' }), /\x1b\[31m/);
+  assert.strictEqual(windowSize({ context_window: { used_percentage: 5, total_input_tokens: 9e6 } }), null);
+  assert.strictEqual(windowSize({ context_window: { used_percentage: 14, current_usage:
+    { input_tokens: 1000, cache_creation_input_tokens: 4000, cache_read_input_tokens: 51000 } } }), 400000);
+  assert.strictEqual(windowSize({}), null);
+  const d = tmpDir('bajzi-ln-');
+  writeLine({ session_id: 's9', context_window: { used_percentage: 27, context_window_size: 400000 } },
+    { level: 0 }, NIGHT, { BAJZI_STATUS_DIR: d });
+  const f = lineFile(d, 's9');
+  assert.strictEqual(f.ctx_pct, 27);
+  assert.strictEqual(f.ctx_window, 400000);
 });

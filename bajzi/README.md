@@ -48,9 +48,10 @@ A token-efficient working method for Claude Code and Cowork.
 ## Node hooks and the status line (Node >= 18, no dependencies)
 
 - **Status line** — `hooks/node/statusline.js`, installed by `/bajzi:setup` to `~/.claude/bajzi/`:
-  `model (effort) · Lx · branch* · task · ▓▓░░ NN% · 5h NN% · 7d NN% · GLM NN% · Qn · peak …`. NN% = `100 -
-  context_window.remaining_percentage`, the number `/context` shows; green < 40, yellow 40-49,
-  red >= 50. `GLM` only at L1-L3, `Qn` only with open review-queue items, `peak` only within 2 h
+  `model (effort) · Lx · branch* · task · <used>k / <window> · Limit: <n>k · 5h NN% · 7d NN% · GLM NN% · Qn · peak …`. Used tokens
+  and window size (`400k`, `1M`) come from the context window; `Limit` shows only when `ORCH_CTX_LIMIT_TOKENS` is set;
+  no percentage. Green below the soft limit (`ORCH_CTX_LIMIT_TOKENS`, else 200k), yellow from it,
+  red from `ORCH_CTX_HARD_TOKENS`. `GLM` only at L1-L3, `Qn` only with open review-queue items, `peak` only within 2 h
   before or inside the Z.ai peak window (14:00-18:00 UTC+8). It writes
   `<tmpdir>/bajzi-ctx-<session>.json`, which the context guard reads.
 - **Combined tool hooks** — hooks.json wires ONE node process per tool event:
@@ -60,12 +61,11 @@ A token-efficient working method for Claude Code and Cowork.
   (pre) or warnings (post) are joined into one output, context guard first.
 - **Context guard** — `hooks/node/context-guard.js`, every tool, PreToolUse + PostToolUse (via
   pre-tool.js / post-tool.js). A warning (once per 5 tool calls) at >= 200k tokens, or at
-  `ORCH_CTX_LIMIT_TOKENS` tokens when that variable is set; every tool call is denied from
-  `ORCH_CTX_HARD_TOKENS` tokens (never when it is unset) except writing or
-  reading the handoff (`runtime/handoff/**`, `runtime/HANDOFF.md`), read-only
-  `git status|diff|log` and `brain digest|note|find`. Unknown or stale (> 60 s) context = allow. **Known limit:** only the
+  `ORCH_CTX_LIMIT_TOKENS` tokens when that variable is set. From `ORCH_CTX_HARD_TOKENS` tokens (never when
+  unset) the hard limit allows only the handoff, brain and read tools (exit 2). The soft limit in app panes
+  blocks background launches; a background launch needs a `RESULT_FILE: runtime/results/<name>.md` line (always, headless sessions included). Unknown or stale (> 60 s) context = allow. **Known limit:** only the
   status line writes the context figure, and headless `claude -p` has no status line, so the
-  guard never blocks a night session; it is a discipline aid, not a security boundary.
+  hard and soft limits never block a night session (only the RESULT_FILE rule applies there); it is a discipline aid, not a security boundary.
 - **Secret guard** — `hooks/node/secret-guard.js`, PreToolUse (via pre-tool.js) on Read, Grep,
   Glob, Bash, PowerShell. Denies reading `.env`, `.env.*` (except `.example/.sample/.template/.dist`),
   `.secrets` and the manifest's `secret_patterns`; the deny names the rule. **Known limit: it is

@@ -2,22 +2,26 @@
 // Context guard. One script, behaviour by hook_event_name:
 //   PostToolUse: additionalContext warning, at most once per 5 tool calls, when used tokens >=
 //     env ORCH_CTX_LIMIT_TOKENS (a positive integer), else >= DEFAULT_WARN_TOKENS (200k); no tokens = no warning.
-//   PreToolUse,  used tokens >= env ORCH_CTX_HARD_TOKENS (a positive integer; unset / invalid / no
-//     tokens in the bridge = never block): deny EVERY tool call (Agent/Task included) except the handoff itself:
-//     - the Skill tool invoking bajzi:handoff;
-//     - Write/Edit/MultiEdit/Read on runtime/handoff/** or runtime/HANDOFF.md (relative or absolute);
-//     - Bash/PowerShell, ONE command with no shell metacharacters (no chaining, pipes, redirects
-//       except a trailing 2>/dev/null, substitution): git status|diff|log|rev-parse|check-ignore,
-//       git symbolic-ref [--quiet] [--short] HEAD, mkdir [-p] runtime/handoff,
-//       [git] mv runtime/HANDOFF.md|runtime/handoff/<f> runtime/handoff/<f>;
-//     - Bash, ONE `brain digest|note|find` command (BRAIN_CMD below).
-//   The deny reason names the handoff file for this branch: runtime/handoff/<slug>.md.
+//   PreToolUse, main session only (a non-empty agent_id = sub-agent = always allow), used tokens >= env
+//     ORCH_CTX_HARD_TOKENS (a positive integer; unset / invalid / no tokens in the bridge = never block):
+//     allow only Read/Grep/Glob, TaskOutput block:false, the handoff skill, Write/Edit/MultiEdit on
+//     <root>/runtime/handoff/<name>.md or <root>/runtime/HANDOFF.md (root = env CLAUDE_PROJECT_DIR, the nearest
+//     .git ancestor of cwd, or cwd) or the one absolute path in env ORCH_CTX_EXTRA_WRITE_PATH, and Bash exactly
+//     `git symbolic-ref --quiet --short HEAD` / ONE `brain digest|note|find` (one plain command); deny everything else (every Agent, Workflow, background
+//     launch, blocking TaskOutput included) with exit 2 and ONE stderr line (CTX-HARD ..., naming the handoff file).
+//   PreToolUse launches: in an app pane (env ORCH_CTX_LIMIT_TOKENS a positive integer) every Agent and Workflow
+//     call counts as a background launch (run_in_background ignored); outside it only Workflow and Agent with
+//     run_in_background === true. Soft first: app pane, tokens known and >= the limit -> deny (CTX-SOFT). Then a
+//     background launch whose prompt has no `RESULT_FILE: runtime/results/<name>.md` line -> deny (BG-RESULT-FILE),
+//     tokens or not.
+//   Never wired to UserPromptSubmit: prompts and slash commands are never blocked.
 // used = the bridge the status line writes; missing / unparseable / older than 60 s = unknown
 // = allow. Fails open on any internal error.
 const fs = require('node:fs');
-const crypto = require('node:crypto');
 const path = require('node:path');
-const { readInput, deny, addContext, runHook } = require('./lib/hook-io');
+const { execFileSync } = require('node:child_process');
+const crypto = require('node:crypto');
+const { readInput, exitBlock, addContext, runHook, limitFrom } = require('./lib/hook-io');
 // Libs other than hook-io load inside runHook (F4): a partial install still fails open.
 let readBridgeInfo, warnPath;
 function loadLibs() { ({ readBridgeInfo, warnPath } = require('./lib/bridge')); }
@@ -25,192 +29,121 @@ function loadLibs() { ({ readBridgeInfo, warnPath } = require('./lib/bridge')); 
 const DEFAULT_WARN_TOKENS = 200000;
 const WARN_EVERY = 5;
 // `brain digest|note|find`, each argument a plain word, a '...' string or a "..." string without $ ` \.
-// Arguments are separated by blanks only (never a newline); quotes never touch a neighbour. Bash only:
-// PowerShell treats curly quotes as quote characters.
+// Arguments are separated by blanks only (never a newline); quotes never touch a neighbour. Bash only.
 const BRAIN_ARG = '(?:[A-Za-z0-9._:/@=+,-]+|\'[^\']*\'|"[^$`\\\\"]*")';
 const BRAIN_CMD = new RegExp(`^(?:[A-Za-z0-9._/-]*/)?brain[ \\t]+(?:digest|note|find)(?:[ \\t]+${BRAIN_ARG})*$`);
 const BRAIN_TAIL = /[ \t]+2>\/dev\/null$/;
-const HANDOFF_DIR = /(^|\/)runtime\/handoff\/[^/]/i;
-const HANDOFF_FILE = /(^|\/)runtime\/handoff\.md$/i;
-const HANDOFF_DIR_ONLY = /^(?:\.\/)?runtime\/handoff\/?$/i;
-const SHELL_META = /[;&|<>`$()\r\n]/;
-const DEVNULL_TAIL = /\s+2>(?:\/dev\/null|nul)$/i;
-const GIT_BIN = /^(?:\/usr\/bin\/)?git(?:\.exe)?$/i;
-const GIT_READ_ANY_ARGS = new Set(['status', 'diff', 'log', 'rev-parse', 'check-ignore']);
 const HANDOFF_SKILLS = new Set(['bajzi:handoff', 'handoff']);
+const HANDOFF_NAME = /^[a-z0-9._-]{1,60}\.md$/;
+const RESULT_LINE = /^RESULT_FILE: runtime\/results\/[a-z0-9._-]+\.md\r?$/m;
+const ABS = /^(?:\/|[A-Za-z]:\/)/;
+const OPEN_TOOLS = new Set(['Read', 'Grep', 'Glob']);
+const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit']);
 
-function norm(p) {
-  return p.trim().replace(/^["']|["']$/g, '').replace(/\\/g, '/');
-}
+const slash = p => p.trim().replace(/\\/g, '/');
 
-function isHandoffPath(p) {
-  if (typeof p !== 'string' || !p.trim()) return false;
-  const n = norm(p);
-  if (n.split('/').some(seg => seg === '..')) return false;
-  return HANDOFF_DIR.test(n) || HANDOFF_FILE.test(n);
-}
+// Absolute, slash-normalised ('..' resolved, no trailing slash) form of p; relative paths resolve against base.
+// shortcut: no symlink resolution, a link inside runtime/ can point outside; upgrade with fs.realpathSync.
+const norm = (p, base) => {
+  const f = slash(p);
+  const n = path.posix.normalize(ABS.test(f) ? f : `${base}/${f}`);
+  return n.length > 1 ? n.replace(/\/+$/, '') : n;
+};
+const winCase = p => (/^[A-Za-z]:/.test(p) ? p.toLowerCase() : p);
 
-// A file INSIDE runtime/handoff/ (never runtime/HANDOFF.md, never the directory itself), with no
-// '.' or empty segment below runtime/handoff/.
-function isHandoffDirFile(p) {
-  if (!isHandoffPath(p)) return false;
-  const n = norm(p);
-  const m = HANDOFF_DIR.exec(n);
-  return !!m && n.slice(m.index + m[0].length - 1).split('/').every(seg => seg !== '' && seg !== '.');
-}
-
-// Whitespace split that keeps "..." / '...' tokens whole (quotes dropped). Only ever called on a
-// command already free of shell metacharacters.
-function tokens(cmd) {
-  const out = [];
-  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
-  let m;
-  while ((m = re.exec(cmd)) !== null) out.push(m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3]);
-  return out;
-}
-
-// Repo-relative runtime/... only: an absolute path names SOME runtime/handoff, not this repo's.
-const REPO_REL = /^(?:\.\/)?runtime\//i;
-// Every whitespace-separated word of a mkdir / mv / git mv: plain path characters, optionally
-// wrapped whole in one pair of quotes. Anything else (embedded quotes, \ escapes under Bash, {} brace
-// expansion, ?*[] globs, ~, drive colons) lets the shell produce a path norm() never sees.
-const PLAIN_WORD = { Bash: /^(["']?)[A-Za-z0-9._/-]+\1$/, PowerShell: /^(["']?)[A-Za-z0-9._/\\-]+\1$/ };
-
-function mvRule(args) {
-  if (args.length !== 2 || args.some(a => a.startsWith('-'))) return null;
-  if (args.some(a => norm(a).startsWith('/'))) return { refused: 'path-scope' };
-  const [src, dst] = args;
-  if (!REPO_REL.test(norm(src)) || !REPO_REL.test(norm(dst))) return null;
-  const srcOk = HANDOFF_FILE.test(norm(src)) ? isHandoffPath(src) : isHandoffDirFile(src);
-  return srcOk && isHandoffDirFile(dst) ? 'ctx-allow-handoff-mv' : null;
-}
-
-// {rule} when the command is an allowed handoff snippet, else {refused}: 'shell-meta',
-// 'path-chars' (a mkdir/mv word outside PLAIN_WORD), 'path-scope' (absolute path or git -C on a
-// mkdir/mv) or 'not-allowlisted'.
-function commandCheck(command, tool) {
-  let cmd = typeof command === 'string' ? command.trim() : '';
-  if (tool === 'Bash' && BRAIN_CMD.test(cmd.replace(BRAIN_TAIL, ''))) return { rule: 'ctx-allow-brain' };
-  cmd = cmd.replace(DEVNULL_TAIL, '');
-  if (!cmd || SHELL_META.test(cmd)) return { refused: 'shell-meta' };
-  const t = tokens(cmd);
-  const mutating = t[0] === 'mkdir' || t[0] === 'mv' || (GIT_BIN.test(t[0] || '') && t.includes('mv'));
-  if (mutating && !cmd.split(/\s+/).every(w => PLAIN_WORD[tool].test(w))) return { refused: 'path-chars' };
-  const r = commandRule(t);
-  return typeof r === 'string' ? { rule: r } : { refused: r ? r.refused : 'not-allowlisted' };
-}
-
-function commandRule(t) {
-  if (t[0] === 'mkdir') {
-    const rest = t.slice(1).filter(a => a !== '-p');
-    if (rest.some(a => norm(a).startsWith('/'))) return { refused: 'path-scope' };
-    return rest.length === 1 && t.length - 1 <= 2 && HANDOFF_DIR_ONLY.test(norm(rest[0])) ? 'ctx-allow-handoff-mkdir' : null;
+// The nearest ancestor of cwd (cwd included) holding .git (a folder or a worktree file), else null.
+function gitRoot(cwd) {
+  let d = cwd;
+  for (;;) {
+    if (fs.existsSync(`${d}/.git`)) return d;
+    const up = path.posix.dirname(d);
+    if (up === d) return null;
+    d = up;
   }
-  if (t[0] === 'mv') return mvRule(t.slice(1));
-  if (!GIT_BIN.test(t[0] || '')) return null;
-  let i = 1;
-  let otherDir = false;
-  // Global options: only -C <dir> and two harmless flags. Never -c (core.fsmonitor/pager run commands).
-  while (i < t.length && t[i].startsWith('-')) {
-    if (t[i] === '-C' && i + 1 < t.length) { otherDir = true; i += 2; }
-    else if (t[i] === '--no-pager' || t[i] === '--no-optional-locks') i += 1;
-    else return null;
-  }
-  const sub = t[i];
-  const args = t.slice(i + 1);
-  if (GIT_READ_ANY_ARGS.has(sub)) {
-    return args.some(a => /^--output(?:=|$)/.test(a) || a === '--ext-diff') ? null : 'ctx-allow-git-read';
-  }
-  if (sub === 'symbolic-ref') {
-    const refs = args.filter(a => !['--quiet', '-q', '--short'].includes(a));
-    return refs.length === 1 && refs[0] === 'HEAD' ? 'ctx-allow-git-read' : null;
-  }
-  if (sub === 'mv') return otherDir ? { refused: 'path-scope' } : mvRule(args);
-  return null;
 }
 
-function skillRule(tool, ti) {
-  if (tool === 'Skill') {
-    for (const k of ['skill', 'name', 'command']) {
-      const v = typeof ti[k] === 'string' ? ti[k].trim().replace(/^\//, '') : '';
-      if (v && HANDOFF_SKILLS.has(v)) return 'ctx-allow-handoff-skill';
-    }
-    return null;
-  }
-  if (tool === 'SlashCommand') {
-    const v = typeof ti.command === 'string' ? ti.command.trim() : '';
-    return /^\/(?:bajzi:)?handoff(?:\s|$)/.test(v) ? 'ctx-allow-handoff-skill' : null;
-  }
-  return null;
+const cwdOf = input => (typeof input.cwd === 'string' && input.cwd.trim() ? norm(input.cwd, '/') : slash(process.cwd()));
+// Canonical handoff root: the app reads runtime/handoff/<slug>.md relative to the pane root.
+const projectDir = env => (typeof env.CLAUDE_PROJECT_DIR === 'string' && ABS.test(slash(env.CLAUDE_PROJECT_DIR)) ? norm(env.CLAUDE_PROJECT_DIR, '/') : null);
+const canonicalRoot = (cwd, env) => projectDir(env) || gitRoot(cwd) || cwd;
+
+// ORCH_CTX_EXTRA_WRITE_PATH: ONE absolute path; unset, empty, relative, with '*' or '..', or ending in a slash = ignored.
+function extraPath(env) {
+  const v = env.ORCH_CTX_EXTRA_WRITE_PATH;
+  if (typeof v !== 'string') return null;
+  const f = slash(v);
+  return ABS.test(f) && !f.includes('*') && !f.split('/').includes('..') && !f.endsWith('/') ? norm(f, '/') : null;
 }
 
-// The rule id that exempts this call from the token block, or null.
-function exemptCheck(input) {
-  const tool = input && input.tool_name;
-  const ti = input && input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
-  if (tool === 'Write' || tool === 'Edit' || tool === 'MultiEdit' || tool === 'Read') {
-    return { rule: isHandoffPath(ti.file_path) ? 'ctx-allow-handoff-file' : null };
-  }
-  if (tool === 'Bash' || tool === 'PowerShell') return commandCheck(ti.command, tool);
-  return { rule: skillRule(tool, ti) };
+// Write/Edit target allowed at hard: <root>/runtime/handoff/<name>.md (name [a-z0-9._-]{1,60}, direct child),
+// <root>/runtime/HANDOFF.md, or the extra path; root = CLAUDE_PROJECT_DIR, the git root of cwd, or cwd.
+function writeAllowed(file, cwd, env = {}) {
+  if (typeof file !== 'string' || !file.trim()) return false;
+  const abs = norm(file, cwd);
+  const key = winCase(abs);
+  const extra = extraPath(env);
+  if (extra && key === winCase(extra)) return true;
+  return [projectDir(env), gitRoot(cwd), cwd].some(r => {
+    if (!r) return false;
+    const pre = `${winCase(r)}/runtime/`;
+    if (!key.startsWith(pre)) return false;
+    const rest = abs.slice(pre.length);
+    return /^HANDOFF\.md$/i.test(rest) || (rest.startsWith('handoff/') && HANDOFF_NAME.test(rest.slice(8)));
+  });
 }
 
-function exemptRule(input) {
-  return exemptCheck(input).rule || null;
-}
-
-function exempt(input) {
-  return exemptRule(input) !== null;
-}
-
-// Same derivation as skills/handoff/SKILL.md and hooks/handoff-load.sh.
-function slugify(branch) {
-  if (typeof branch !== 'string' || !branch) return 'default';
-  const s = branch.replace(/[A-Z]/g, c => c.toLowerCase())
-    .replace(/[^a-z0-9._-]/g, '-').replace(/-+/g, '-').replace(/^-+/, '').replace(/-+$/, '')
+// Branch -> handoff slug, the same rule as the skill and handoff-load.sh.
+function slugOf(branch) {
+  const s = branch.replace(/[A-Z]/g, c => c.toLowerCase()).replace(/[^a-z0-9._-]/gu, '-').replace(/-+/g, '-').replace(/^-+/, '').replace(/-+$/, '')
     .slice(0, 60).replace(/-+$/, '');
   return s || 'default';
 }
 
-// = `git symbolic-ref --quiet --short HEAD`, without spawning git (a spawn alone costs ~40 ms on
-// Windows and this runs on every denied call): walk up to .git (a dir, or a worktree/submodule
-// `gitdir:` file), read HEAD, take refs/heads/<branch>. Detached / no repo / unreadable = ''.
-// Honours GIT_CEILING_DIRECTORIES like git does (never steps up INTO a ceiling dir).
-function currentBranch(cwd, env = process.env) {
+// `git symbolic-ref --quiet --short HEAD` in cwd; a non-zero exit or empty output (detached, not a repo) = default.
+function handoffSlug(cwd) {
   try {
-    const win = process.platform === 'win32';
-    const key = p => (win ? p.toLowerCase() : p);
-    const ceilings = new Set(String(env.GIT_CEILING_DIRECTORIES || '').split(path.delimiter)
-      .filter(Boolean).map(p => key(path.resolve(p))));
-    let dir = path.resolve(cwd);
-    for (let depth = 0; depth < 256; depth++) {
-      const dotgit = path.join(dir, '.git');
-      let st = null;
-      try { st = fs.statSync(dotgit); } catch { st = null; }
-      if (st) {
-        let gitDir = dotgit;
-        if (st.isFile()) {
-          const m = /^gitdir:[ \t]*(.+?)[ \t]*$/m.exec(fs.readFileSync(dotgit, 'utf8'));
-          if (!m) return '';
-          gitDir = path.resolve(dir, m[1]);
-        }
-        const head = fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8');
-        const r = /^ref:[ \t]*refs\/heads\/(.+?)\s*$/.exec(head);
-        return r ? r[1] : '';
-      }
-      const up = path.dirname(dir);
-      if (up === dir || ceilings.has(key(up))) return '';
-      dir = up;
-    }
+    return slugOf(execFileSync('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd, encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }).trim());
   } catch {
-    // unreadable HEAD or .git file: same as git failing -> default slug
+    return 'default';
   }
-  return '';
 }
 
-function handoffFile(input) {
-  const cwd = input && typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
-  return `runtime/handoff/${slugify(currentBranch(cwd))}.md`;
+// Exactly `git symbolic-ref --quiet --short HEAD` (the handoff slug) or one plain brain digest|note|find; nothing else.
+function bashAllowed(command) {
+  const cmd = typeof command === 'string' ? command.trim() : '';
+  return cmd === 'git symbolic-ref --quiet --short HEAD' || BRAIN_CMD.test(cmd.replace(BRAIN_TAIL, ''));
+}
+
+function skillAllowed(tool, ti) {
+  if (tool === 'Skill') {
+    return ['skill', 'name', 'command'].some(k => typeof ti[k] === 'string' && HANDOFF_SKILLS.has(ti[k].trim().replace(/^\//, '')));
+  }
+  if (tool === 'SlashCommand') return typeof ti.command === 'string' && /^\/(?:bajzi:)?handoff(?:\s|$)/.test(ti.command.trim());
+  return false;
+}
+
+const tiOf = input => (input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {});
+const background = input => input.tool_name === 'Workflow' || tiOf(input).run_in_background === true;
+
+const isAgent = t => t === 'Agent' || t === 'Task';
+// A launch whose result lands after the handoff. App pane: every Agent/Workflow call, run_in_background ignored.
+const launchesBackground = (input, app) => input.tool_name === 'Workflow' || (isAgent(input.tool_name) && (app || tiOf(input).run_in_background === true));
+function launchText(input) {
+  const ti = tiOf(input);
+  if (input.tool_name === 'Workflow') return typeof ti.script === 'string' ? ti.script : JSON.stringify(ti.args === undefined ? '' : ti.args);
+  return typeof ti.prompt === 'string' ? ti.prompt : '';
+}
+
+// True when this call may run above the hard token limit.
+function allowedAtHard(input, env) {
+  const tool = input.tool_name;
+  const ti = tiOf(input);
+  if (background(input)) return false;
+  if (OPEN_TOOLS.has(tool)) return true;
+  if (tool === 'TaskOutput') return ti.block === false;   // default is blocking
+  if (WRITE_TOOLS.has(tool)) return writeAllowed(ti.file_path, cwdOf(input), env);
+  if (tool === 'Bash') return bashAllowed(ti.command);
+  return skillAllowed(tool, ti);
 }
 
 function shouldWarn(sessionId, dir) {
@@ -238,35 +171,39 @@ function shouldWarn(sessionId, dir) {
   return warn;
 }
 
-// A positive integer from an env value ('200000'), else null: unset or malformed = no limit.
-function limitFrom(v) {
-  return typeof v === 'string' && /^[0-9]+$/.test(v) && Number(v) > 0 ? Number(v) : null;
-}
-
 const fmtTokens = n => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+
+// Names the absolute handoff file (canonical root + slug), so the session writes it without any Bash step.
+const hardLine = (tokens, hard, input, env) => {
+  const cwd = cwdOf(input);
+  return `CTX-HARD ${tokens}/${hard}: context hard limit. Only the handoff can be written now: write ${canonicalRoot(cwd, env)}/runtime/handoff/${handoffSlug(cwd)}.md (run /bajzi:handoff), then stop. The app clears this session and continues you from the handoff.`;
+};
 
 function decide(input, { nowMs = Date.now(), dir, env = process.env } = {}) {
   if (!input || typeof input !== 'object') return { kind: 'allow' };
-  const info = readBridgeInfo(input.session_id, nowMs, 60, dir);
-  if (info === null) return { kind: 'allow' };
-  const tokens = info.used_tokens;
   const ev = input.hook_event_name;
+  const block = (rule, reason) => ({ kind: 'deny', rule, exit2: true, reason });
+  // Main session only: a non-empty agent_id is a sub-agent call, never denied for the parent's context.
+  const sub = typeof input.agent_id === 'string' && input.agent_id !== '';
+  if (ev === 'PreToolUse' && sub) return { kind: 'allow' };
+  const info = readBridgeInfo(input.session_id, nowMs, 60, dir);
+  const tokens = info === null ? undefined : info.used_tokens;
   if (ev === 'PreToolUse') {
     const hard = limitFrom(env.ORCH_CTX_HARD_TOKENS);
-    if (hard === null || tokens === undefined || tokens < hard) return { kind: 'allow' };
-    const { rule, refused } = exemptCheck(input);
-    if (rule) return { kind: 'allow', rule };
-    const file = handoffFile(input);
-    const why = refused === 'shell-meta' ? ' This command was refused for a shell metacharacter (; & | < > ` $ ( ) or a line break).'
-      : refused === 'path-chars' ? ' This command was refused: mkdir/mv arguments may only hold letters, digits and . _ / - (Bash: forward slashes only; no quotes inside a word, braces, globs, ~ or drive letters).'
-      : refused === 'path-scope' ? ' This command was refused: mkdir/mv paths must be relative to the repo root (runtime/...), with no git -C.' : '';
-    return {
-      kind: 'deny',
-      rule: 'ctx-block-50',
-      ...(refused ? { refused } : {}),
-      reason: `Context is at ${fmtTokens(tokens)} tokens (hard limit ${fmtTokens(hard)}). Write the handoff now with /bajzi:handoff, or directly to ${file}, then stop starting new work. In an orchestrator pane the app clears the session; outside the app, compact the session. Still allowed: the bajzi:handoff skill; Write/Edit/Read on runtime/handoff/** and runtime/HANDOFF.md; single commands with no chaining, pipes or substitution: ${input.tool_name === 'Bash' ? 'brain digest|note|find, ' : ''}git status|diff|log|rev-parse|check-ignore, git symbolic-ref --short HEAD, mkdir -p runtime/handoff, git mv runtime/HANDOFF.md ${file}.${why}`,
-    };
+    if (hard !== null && tokens !== undefined && tokens >= hard) {
+      return allowedAtHard(input, env) ? { kind: 'allow' } : block('ctx-block-50', hardLine(tokens, hard, input, env));
+    }
+    const soft = limitFrom(env.ORCH_CTX_LIMIT_TOKENS);
+    if (!launchesBackground(input, soft !== null)) return { kind: 'allow' };
+    if (soft !== null && tokens !== undefined && tokens >= soft) {
+      return block('ctx-soft', `CTX-SOFT: context is at the soft limit (${tokens}/${soft}) and every Agent or Workflow launch in this pane runs in the background, so its result would land after the handoff; do not launch, finish the step inline or write the handoff with this work as the next step.`);
+    }
+    if (!RESULT_LINE.test(launchText(input))) {
+      return block('bg-result-file', 'BG-RESULT-FILE: this launch runs in the background; add a line "RESULT_FILE: runtime/results/<name>.md" (name: a-z 0-9 . _ - only) to its prompt, where the sub-agent writes its full result, then launch again.');
+    }
+    return { kind: 'allow' };
   }
+  if (info === null) return { kind: 'allow' };
   if (ev === 'PostToolUse') {
     const limit = limitFrom(env.ORCH_CTX_LIMIT_TOKENS) ?? DEFAULT_WARN_TOKENS;
     if (tokens === undefined || tokens < limit || !shouldWarn(input.session_id, dir)) return { kind: 'allow' };
@@ -288,13 +225,11 @@ function check(input) {
 function main() {
   runHook('context-guard', () => {
     const d = check(readInput());
-    if (d.kind === 'deny') deny(d.reason, d.rule);
+    if (d.kind === 'deny') exitBlock(d.reason);
     else if (d.kind === 'context') addContext('PostToolUse', d.text);
   });
 }
 
 if (require.main === module) main(); else loadLibs();
 
-module.exports = {
-  check, decide, exempt, exemptRule, isHandoffPath, slugify, handoffFile, DEFAULT_WARN_TOKENS, WARN_EVERY,
-};
+module.exports = { check, decide, DEFAULT_WARN_TOKENS, WARN_EVERY };

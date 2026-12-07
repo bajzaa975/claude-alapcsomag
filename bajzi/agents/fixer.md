@@ -36,9 +36,10 @@ tools: Read, Edit, Grep, Glob, Bash
   do not debug the environment: report every finding you could not verify as
   `ATTEMPTED: tests did not run`.
 - Keep the diff minimal: no refactors, renames or formatting beyond the findings.
+- A `RESULT_FILE: runtime/results/<name>.md` line in the brief: as the LAST step before your final message write that one file (create it with `touch` in Bash, then Edit): line 1 `DONE` or `FAILED`, then files changed, tests run with results, the commit hash or "uncommitted". Your final message stays exactly as specified above.
 # Never
 - Never widen scope beyond the findings and their tests.
 - Never argue with a finding in code comments; use `ATTEMPTED:` in the report.
 - Never commit, push, stash, rebase, change branches, or edit guard files, hooks, settings,
-  `.githooks/**` or `runtime/**`.
+  `.githooks/**` or `runtime/**` (the RESULT_FILE aside).
 - Never dispatch another agent.

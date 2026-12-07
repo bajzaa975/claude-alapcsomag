@@ -147,7 +147,7 @@ test('linked worktree: the same physical file is one lock from any cwd; the same
 
 test('toLocal / parseGitFile translate the other OS gitdir (pure)', () => {
   assert.equal(fl.toLocal('/mnt/c/Users/x/.git/worktrees/w', 'win32'), 'C:/Users/x/.git/worktrees/w');
-  assert.equal(fl.toLocal('/mnt/D/a', 'win32'), 'D:/a');
+  assert.equal(fl.toLocal('/mnt/E/a', 'win32'), 'E:/a');
   assert.equal(fl.toLocal('C:/Users/x/r/.git/worktrees/w', 'linux'), '/mnt/c/Users/x/r/.git/worktrees/w');
   assert.equal(fl.toLocal('c:\\Users\\x', 'linux'), '/mnt/c/Users/x');
   assert.equal(fl.toLocal('/home/x/r', 'linux'), '/home/x/r');

@@ -12,8 +12,8 @@ Marketplace name: `bajzi-plugins` (GitHub: `bajzaa975/claude-alapcsomag`). Full 
 
 | Plugin | Version | What it is |
 |---|---|---|
-| `bajzi` | 1.60.8 | The full Claude Code package: skills, hooks, agents, launchers, status line. |
-| `bajzi-cowork` | 1.60.8 | Skills-only subset for claude.ai / Cowork (no hooks, no `bin/`). |
+| `bajzi` | 1.60.9 | The full Claude Code package: skills, hooks, agents, launchers, status line. |
+| `bajzi-cowork` | 1.60.9 | Skills-only subset for claude.ai / Cowork (no hooks, no `bin/`). |
 | `cache-timer` | 0.1.0 | Optional mod: status line entry with the minutes left on the prompt cache. |
 | `nightrun-pane` | 0.1.0 | Optional mod: a `/nightrun` pane for an external orchestrator's night run. |
 
@@ -106,11 +106,14 @@ Check the install with `claude plugin list`.
   OS sandbox on top.
 - **Output compression** — `/bajzi:setup` installs `rtk`, which compresses command output. A
   `noise-filter` hook also keeps loud install/build output out of the context (exit code preserved).
-- **Status line** — model, saver level, branch, task, context percentage, GLM share, open
+- **Status line** — model, saver level, branch, task, context tokens, GLM share, open
   review-queue count, plan usage and a peak-window hint.
 - **Context guard** — warns at 200k tokens (or at `ORCH_CTX_LIMIT_TOKENS` tokens) and, when
   `ORCH_CTX_HARD_TOKENS` is set, blocks tool calls from that many tokens except writing or reading
-  the handoff, read-only git and `brain digest|note|find`, so you can always save state.
+  the handoff, read-only git and `brain digest|note|find`, so you can always save state; the refusal
+  names the handoff file to write. Always on, in every session: a background `Agent` or `Workflow`
+  launch needs a `RESULT_FILE: runtime/results/<name>.md` line in its prompt, and in an app pane every
+  `Agent` call needs it.
 
 ### Orchestration
 

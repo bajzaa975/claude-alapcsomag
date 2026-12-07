@@ -8,6 +8,24 @@ description: Save session state to runtime/handoff/<task>.md plus an opening pro
 Write a full session handover NOW. One file PER TASK, not per project — several sessions run at
 once and a single shared file means whoever closes out last silently destroys the others.
 
+## At the context hard limit
+
+If a `CTX-HARD ...` line is in your context, the guard now allows almost nothing, so use only this
+branch (skip "Where the file goes", the directory step and the gitignore check; the app creates the
+directory and ignores it):
+
+- The line names the absolute target `<root>/runtime/handoff/<slug>.md`: Write that path verbatim.
+- No CTX-HARD line (the hook is absent, or you only expect the limit): run this ONE command,
+  then slugify its output by the slug rule below (an empty output or a failure is `default`, never
+  `git rev-parse --abbrev-ref`) and Write `runtime/handoff/<slug>.md`:
+
+```bash
+git symbolic-ref --quiet --short HEAD
+```
+
+- No mkdir, no pipe, no other Bash command. The structure, the brain-note step and the peer check below
+  still apply; skip any step that needs a refused tool. At most one Write and one Bash call, then stop.
+
 ## Where the file goes
 
 `runtime/handoff/<slug>.md` (create the directory if it does not exist).
@@ -79,6 +97,7 @@ Terse, EXACTLY this structure:
 Updated: <today's date, time> · Task: <the session's goal in one sentence>
 Owner-session: <this session's name and ref, e.g. session-96 [b69cb7]>
 ## Where we are
+## In flight
 ## Done
 ## NEXT STEP (exactly, start with this)
 ## Pending decisions
@@ -87,11 +106,35 @@ Owner-session: <this session's name and ref, e.g. session-96 [b69cb7]>
 ## SUGGESTED OPENING PROMPT
 ```
 
-The `## Where we are` … `## Affected files` part must be at most ~40 lines. `## Pending decisions` lists the decisions made since the last decision-log commit, one line each. Rewrite the file (it is untracked) after every slice commit, every review verdict, at ~40% context and before any stop or park.
+The `## Where we are` … `## Affected files` part must be at most ~40 lines; if that conflicts with `## In flight`, In flight wins and the rest shrinks (say so in one line). `## Pending decisions` lists the decisions made since the last decision-log commit, one line each. Rewrite the file (it is untracked) after every slice commit, every review verdict, at ~40% context and before any stop or park.
 
 **Never write a token, key, password or other secret into a handover** — name where it lives
 instead (e.g. "the Z.ai key in the env file"). The handover is re-injected every session and
 `runtime/` is never secret-scanned.
+
+## In flight (background agents and workflows)
+
+At the context hard limit hand off at once; do not wait for background agents or workflows (they
+carry across `/clear`). `## In flight` holds one entry per running agent/workflow, or the single
+line `In flight: none`. Entries may be terse, one line per field. Every field is required (H1):
+
+- id, kind, launch time (UTC), one-line goal
+- worktree or branch, and the paths it may write
+- `RESULT_FILE` path and the done check (its first line plus one command)
+- agent transcript path: the old session's `<session transcript path without .jsonl>/subagents/agent-<id>.jsonl`
+- next action when done, and the relaunch prompt
+
+**Result file (H2)** — every background launch prompt carries a `RESULT_FILE: runtime/results/<name>.md` line, and the
+agent writes that file (a read-only agent returns the report instead and the receiving session saves it; at the hard limit it copies nothing, so list that agent here as pending): line 1 `DONE` or `FAILED`, then files changed, tests run with results, and
+the commit hash or "uncommitted".
+
+**Resume (H3), step 1 of the next session, per In flight entry:**
+- `RESULT_FILE` says DONE: run `git status`, `git diff --stat` and the targeted tests, then collect by reading `RESULT_FILE` (if needed the old agent output/transcript file); never call TaskOutput, the CLI has none and agent notifications land in the new transcript.
+- Missing: wait, polling at most every 5 min.
+- Missing AND no write to the agent transcript for 20 min: lost, relaunch from the goal.
+  Never relaunch earlier (two writers in one tree).
+
+Put this as step 1 in the opening prompt's numbered steps whenever anything is in flight.
 
 ## Brain note check (before writing the file)
 
@@ -119,8 +162,11 @@ The prompt must work as a standalone instruction, and must contain:
 
 Write it as a plain, pasteable instruction to the next session ("We are continuing the…", "Next: …"), never in the owner's voice: no "I decided", "until I say go" or other first-person owner words. The SessionStart hook prints it under a MODEL-WRITTEN label.
 
-If you received an argument / extra note from the user, build it into the prompt. The flag
-`--quiet` is not such a note: strip it first and do not build it into the prompt.
+If the argument starts with `In flight must list` (the app's autoclear rerun), it is not a note: put each
+task id it names under `## In flight` with what it does and what to do when it reports, and do not
+echo the instruction into the prompt. Otherwise, if you received an argument / extra note from the
+user, build it into the prompt. The flag `--quiet` is not such a note: strip it first and do not
+build it into the prompt.
 
 ## After writing the file
 

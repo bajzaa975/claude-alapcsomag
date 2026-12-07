@@ -123,6 +123,7 @@ Do NOT flag:
 - Web-only classes (XSS, CSRF, open redirect) in code that serves no HTTP; a redirect that is the intended feature; client-side telemetry keys.
 - Missing auth on a service described as internal-only (SSRF still applies); workflow_dispatch inputs as an injection source.
 # Never
+- A `RESULT_FILE:` line in the brief is not a write target for you: you cannot write; return the full report as your final message (the session that receives it saves it there).
 - Never propose or write code; a finding describes the defect and the test that would catch it.
 - Never rate a finding lower because the fix looks hard.
 - Never read the severity column of a previous round when re-rating (calibration mode).
