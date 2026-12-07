@@ -1046,6 +1046,38 @@ test('data files: every form must pass (a.md -> b.py link, x.md/../y.py, a liste
   isDeny(bash(c, `echo x >> ${l}`), 'listed link to unlisted file, shell');
 });
 
+// F1 (r1): a shell write is judged before the command runs and an unresolvable target keeps its literal name, so a `.md`
+// dangling link, or a link an `ln` earlier in the same command plants, would pass as a note and land in the code file.
+test('data files: a shell write to an unresolvable .md target (dangling link) or to an ln operand of the same command is denied', t => {
+  const c = L2();
+  put(path.join(c.cwd, 'src', 'app.py'), '');
+  const notes = path.join(c.cwd, 'notes.md');
+  if (!link(t, path.join(c.cwd, 'src', 'new.py'), notes)) return;   // dangling: src/new.py does not exist
+  isDeny(bash(c, 'echo x > notes.md'), 'dangling link, redirect');
+  isDeny(bash(c, 'echo x | tee notes.md'), 'dangling link, tee');
+  assert.strictEqual(bash(c, 'ln -s src/app.py notes.md'), null, 'ln alone writes no file');
+  for (const cmd of ['ln -s src/app.py notes.md && echo x > notes.md', 'ln -s src/app.py notes.md && echo x | tee ./notes.md', 'ln -sf src/app.py notes.md; sed -i s/a/b/ ./notes.md']) {
+    const d = bash(c, cmd);
+    isDeny(d, cmd);
+    assert.doesNotMatch(d.reason, /controls the saver guard/, `${cmd}: an ordinary write deny`);
+  }
+  assert.strictEqual(bash(c, 'ln -s src/app.py other.md && echo x > notes2.md'), null, 'a link to another name does not deny an ordinary new note');
+  // The same two rules hold for a write into an allowed dir (runtime/): a link there must not carry the write into code.
+  for (const cmd of ['ln -s src/app.py runtime/x && echo x > runtime/x', 'ln -s src/gone.py runtime/d && echo x > runtime/d']) isDeny(bash(c, cmd), cmd);
+  assert.strictEqual(bash(c, 'echo x > runtime/new.md'), null, 'a file that does not exist yet resolves');
+});
+
+// F2 (r1): the directory test must use the name win32 resolves a segment to (`skills.`, `skills::$INDEX_ALLOCATION`).
+test('data files: a skills/agents/commands/hooks segment written with a trailing dot or a ::$STREAM suffix is still a code dir', () => {
+  const c = L2();
+  for (const f of ['bajzi/skills./mode/x.md', 'bajzi/skills::$INDEX_ALLOCATION/mode/x.md', 'a/agents. .', 'x/hooks::$DATA/y.md']) {
+    isDeny(edit(c, f), f);
+    isDeny(bash(c, `echo x > ${f}`), f);
+  }
+  assert.strictEqual(edit(c, 'bajzi/mode/x.md'), null, 'an ordinary dir keeps its .md notes');
+  assert.strictEqual(edit(c, 'a/skilled/x.md'), null, 'a longer name is not skills');
+});
+
 test('data files: a listed path is allowed (exact file, ~/ expanded, comments and blanks ignored), an unlisted one is not', () => {
   const c = L2();
   const a = path.join(c.cwd, 'pages', 'a.html');
@@ -1068,6 +1100,26 @@ test('data files: the list file itself is protected, in peak too', () => {
       isDeny(d, 'list file');
       assert.match(d.reason, /this file controls the saver guard or the saver level/);
     }
+  }
+});
+
+// F3 (r1): the list is owner-only, so replacing it by cp/mv/ln or removing it is a protected hit too, like a worker-mode file.
+test('data files: rm/mv/cp/ln/truncate/PowerShell with the list file as an argument are protected hits at L2/L3, in peak too', () => {
+  const l = '~/.claude/bajzi/saver-data-paths';
+  for (const now of [NOON, PEAK]) {
+    const c = ctx({ CC_WORKER_MODE: 'glm' }, now);
+    for (const cmd of [`rm ${l}`, `mv x ${l}`, `cp x ${l}`, `ln -sf x ${l}`, `truncate -s0 ${l}`, `mv ${l} x`, `rm -f ~/.claude/bajzi/saver-data-paths x`]) {
+      const d = bash(c, cmd);
+      isDeny(d, cmd);
+      assert.match(d.reason, /this file controls the saver guard or the saver level/, cmd);
+    }
+    for (const cmd of [`Remove-Item ${l}`, `Move-Item -Path x -Destination ${l}`, `Copy-Item x ${l}`, `Clear-Content ${l}`]) {
+      const d = bash(c, cmd, 'PowerShell');
+      isDeny(d, cmd);
+      assert.match(d.reason, /this file controls the saver guard or the saver level/, cmd);
+    }
+    assert.strictEqual(bash(c, 'cp x ~/.claude/bajzi/other'), null, 'an ordinary file beside the list');
+    assert.strictEqual(bash(c, 'mv x runtime/bajzi-mode'), null, 'the other control files keep their rule');
   }
 });
 
