@@ -12,8 +12,8 @@ Marketplace name: `bajzi-plugins` (GitHub: `bajzaa975/claude-alapcsomag`). Full 
 
 | Plugin | Version | What it is |
 |---|---|---|
-| `bajzi` | 1.62.2 | The full Claude Code package: skills, hooks, agents, launchers, status line. |
-| `bajzi-cowork` | 1.62.2 | Skills-only subset for claude.ai / Cowork (no hooks, no `bin/`). |
+| `bajzi` | 1.63.0 | The full Claude Code package: skills, hooks, agents, launchers, status line. |
+| `bajzi-cowork` | 1.63.0 | Skills-only subset for claude.ai / Cowork (no hooks, no `bin/`). |
 | `cache-timer` | 0.1.0 | Optional mod: status line entry with the minutes left on the prompt cache. |
 | `nightrun-pane` | 0.1.0 | Optional mod: a `/nightrun` pane for an external orchestrator's night run. |
 
@@ -90,9 +90,15 @@ Check the install with `claude plugin list`.
 
 - **Saver levels L0-L3** — how much work moves to the cheaper Z.ai GLM models. L0 `claude`: all
   work on Claude (default). L1 `light`: flash-class work (locate/map, tests/lint/build, long-file
-  summaries) goes to GLM. L2 `glm`: also implementation, fixes and document writing (via
-  `glm -p`); risk slices, debugging and every review stay on Claude. L3 `tight`: the whole session
-  runs on GLM and reviews are queued instead of performed. Set with `worker --level 0|1|2|3`.
+  summaries) and a simple slice with its fixes go to the GLM flash model, a risk slice and
+  debugging to `glm_model`; every review runs on the `reviewer` agent on sonnet. L2 `glm`: the same
+  classes plus long documents, all via `glm -p` at effort high, from a Claude main session (Opus);
+  reviews on Kimi (a Kimi limit: GLM-5.4 at xhigh). L3 `tight`: a Claude main session on Sonnet
+  with a table of model and effort per task class; a normal check runs on GLM-5.4, a critical one
+  on Kimi. At L2/L3 a GLM peak or limit (`glm` exit 75 or 76) parks the task until the owner
+  approves one fallback card (`worker --fallback-ok`): only then does the table's Claude fallback
+  column (Haiku or Sonnet) take over until the episode ends. A session started with `glm` runs
+  wholly on GLM and never falls back to Claude. Set with `worker --level 0|1|2|3`.
 - **`glm` / `worker` / `ccr` shims** — launchers around `cc-router.js`, no daemon. `glm` always
   runs on GLM, `worker` follows the saved saver level, `ccr` is the compatibility entry point.
   Models are set in `~/.claude/cc-router.json` (`glm_orchestrator_model`, `glm_model`,
@@ -119,8 +125,9 @@ Check the install with `claude plugin list`.
 
 - **Day-run mode** (`/bajzi:mode`) — a working mode that injects a routing table at session start:
   locating, mapping, tests/lint/build and long-file summaries go to haiku; documents and every
-  slice (risk-bearing ones too) to sonnet; debugging keeps an opus rung; each sprint's one diff review to the reviewer models set in the manifest
-  (`reviewer_models`). Design and planning stay on the session's own model. Escalation ladder:
+  slice (risk-bearing ones too) to sonnet; debugging keeps an opus rung; each sprint's one diff review to the external Kimi reviewer
+  (Claude fallback: the `reviewer` agent on sonnet). The table is the L0 base: at the saver levels L1-L3 no Claude model writes
+  code by default (the slices and their fixes go to `glm -p`; at L2/L3 a Claude fallback column applies only after the owner's fallback card; see Saver levels). Design and planning stay on the session's own model; the DESIGN line under the table says whether a critical design decision may go to an Opus sub-agent (never in an Amy project). Escalation ladder:
   sonnet round 1, fresh sonnet round 2, the orchestrator round 3, then park (debugging keeps an opus rung).
   Each class also carries a subagent effort (Claude Code 2.1.292+), passed as the Agent tool's
   `effort` parameter: low for locating/mapping, tests/lint/build and long-file reads; medium for
@@ -131,8 +138,8 @@ Check the install with `claude plugin list`.
 - **Slice** — one unit of work described in `runtime/slices/<id>.md` (tier, files it may touch,
   acceptance criteria, test command); format in [`docs/slice-format.md`](docs/slice-format.md).
 - **Agents** — `implementer` (sonnet, medium effort, tier 2/3 slices), `implementer-risk` (sonnet,
-  high, tier 1 slices), `reviewer` (opus, high, read-only, returns a findings file), `fixer`
-  (sonnet, medium, fixes every finding, never sees severity), `plan-critic` (fable, high, read-only,
+  high, tier 1 slices), `fixer` (sonnet, medium, fixes every finding, never sees severity; these three are L0 only, bar the card-approved Claude fallback at L2/L3),
+  `reviewer` (sonnet, high, read-only, returns a findings file; the Claude fallback of the external reviewer), `plan-critic` (fable, high, read-only,
   returns failure scenarios for an M/L plan). Findings file format: [`docs/findings-format.md`](docs/findings-format.md).
 - **Review loop** — `/bajzi:implement <id>`, per slice; after the last slice `/bajzi:review <sprint> <range>` (`findings-cli.js sprint`), then
   `/bajzi:fix <findings-file>`. Test gaps go to `runtime/findings/test-gaps.md`. Routing and the two-round cap are decided by code on files, not by

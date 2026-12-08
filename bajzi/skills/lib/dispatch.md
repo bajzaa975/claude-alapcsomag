@@ -15,6 +15,9 @@ argument you pass to it or to git (`"<slice-id>"`); `FC` refuses slice ids and c
 2. **Dispatch** with the Agent tool: `subagent_type: bajzi:<agent>`, `prompt` = the brief file's
    text verbatim, `description` = the row's description below (the dispatch guard classifies on it), `effort` = the
    routing row's effort (implement and fix medium, high for a risk-bearing slice (`FC effort "<slice-id>" fix` decides the fixer's: high for Tier 1 or unknown, else medium); the sprint review (= the whole-branch review) xhigh, its round-2 re-review high; `FC effort "<slice-id>" <round>` decides it: Tier 2/3 reviews run at medium, Tier 1 or unknown at xhigh/high).
+   By saver level: at L1 and L2 a review always runs at `high`, whatever `FC effort` prints (at L3 `SAVER-L3.md` decides); a Claude fallback
+   writer or reviewer (the fallback column of the L2 or L3 table, with model `haiku` or `sonnet` stated on the dispatch) runs at the table's
+   effort, and only after the owner approved the fallback card (`worker --fallback-ok`).
 3. **Log**: run `FC log` after every dispatch EXCEPT a refusal whose reason starts
    `dispatch-guard R<n>:` (the hook already logged it): `allow`, or `deny` for a harness or user
    refusal. With the dispatch guard's gate open an `allow` writes nothing (the hook's own line covers it).
@@ -22,20 +25,23 @@ argument you pass to it or to git (`"<slice-id>"`); `FC` refuses slice ids and c
    to `runtime/dispatch-sizes.log`; the `SKILL-` prefix keeps it apart from the hook's own line.
    **Denied** (the reason starts `dispatch-guard R<n>:`) -> print the reason with its rule id and
    STOP the skill. Never retry with a trimmed or reworded brief; the owner decides.
-   **Exception, `saver-guard:`**: a refusal whose reason starts `saver-guard:` is NOT a stop (L2/L3 on
-   a Claude session blocks writer agents). Run the same brief on GLM: write the agent's own
+   **Exception, `saver-guard:`**: a refusal whose reason starts `saver-guard:` is NOT a stop (L1, L2
+   and L3 on a Claude session refuse every writer agent; at L2 and L3 only the card-approved fallback form passes: model `haiku` or `sonnet` at L2, `sonnet` at L3, stated on the dispatch). Run the same brief on GLM: write the agent's own
    `${CLAUDE_PLUGIN_ROOT}/agents/<agent>.md` body without its frontmatter, a line `---`, then the brief
    file verbatim, to ONE file `runtime/briefs/<slice>-<class>.glm.txt`. From the repo root run
    `glm -p --permission-mode bypassPermissions --settings "${CLAUDE_PLUGIN_ROOT}/lib/worker-deny.settings.json" < runtime/briefs/<slice>-<class>.glm.txt` with the Bash tool,
+   with the level's `--model` and `--effort` added (L2: `--effort high`, plus `--model haiku` for a simple slice; L3: per class, `SAVER-L3.md`),
    foreground (timeout 600000), or run_in_background when it may exceed 10 minutes. (`glm` passes its
    args straight to `claude`, `bin/cc-router.js` spawn. Measured: with `acceptEdits` a headless worker
    edits files but its compound Bash call, the slice's `test:` command, is refused; `bypassPermissions --settings <file>` ran both. User/project deny rules still apply under it. Measured 2026-11-24: a launch with `bypassPermissions` and no `--settings` is refused by the auto-mode
    classifier (the setup rule allows it only with the deny-list file), and the
    fallback worker cannot run Bash; with the file the launch is approved and its `git push` deny blocks a push. No per-command `--allowedTools`: test commands vary.) Save its stdout as the agent's final message where the table says, then
-   `FC log <class> glm:<agent> runtime/briefs/<slice>-<class>.glm.txt allow`. `glm` exit 75 (Z.ai peak)
-   -> dispatch the ORIGINAL Agent call again; the guard allows writes in the peak window. Any other
-   non-zero exit -> print it and STOP. Tier 1 slices use `bajzi:implementer-risk`, which the guard
-   allows, so they never take this path.
+   `FC log <class> glm:<agent> runtime/briefs/<slice>-<class>.glm.txt allow`. `glm` exit 75 (Z.ai peak) or 76 (GLM 5-hour limit)
+   -> at saver level L2 and L3 the task parks: post ONE owner card per episode (non-blocking; default = no fallback): "run the fallback column of the table until <episode end>?". Never fall back on your own; no new card per task. After the owner approves, run `worker --fallback-ok`: until the episode ends the Claude fallback of the level table takes the task, i.e. the Agent call of step 2 with the table's `model` and `effort` (`SAVER-RULES.md` at L2: `haiku` for a simple (Tier 2/3) slice and its fixes, `sonnet` for a Tier 1 slice, the fix rounds of one and debugging, at effort `high`; `SAVER-L3.md` at L3: `sonnet` at the table's effort); the saver guard passes that form only while the marker is valid. At L1 the task parks the same way: ONE owner card per episode (default = no fallback), and after the owner approves the main session does the task itself in its own thread (its own Edit/Write stays allowed at L1) - never a writer agent there, before or after the card: the saver guard refuses every writer agent at L1, in the peak window as outside it, and `worker --fallback-ok` changes nothing at L1. Under autopilot no card is needed: at L2 and L3 run the fallback column, at L1 the main thread does the task, and log the switch in the autopilot decision log; a night run parks the task and the morning report lists it. Any other
+   non-zero exit -> at L2 and L3 one fresh `glm` retry first; a second failed `glm` run parks the task (no Claude fallback); at L0 and L1 print it and STOP. Tier 1 slices take this path too: `bajzi:implementer-risk`
+   is refused like every writer agent. Rung: a simple (Tier 2/3) slice runs with `--model haiku`
+   (the flash model); a Tier 1 slice and the fix rounds of one run without it (`glm_model`).
+   `bajzi:implementer`, `bajzi:implementer-risk` and `bajzi:fixer` are L0 only (`worker --level 0`), bar the card-approved Claude fallback at L2 and L3.
    **Split session** (`BAJZI_SPLIT=1`, Linux sandbox): only `glm`, `git add`, `git commit` and the `FC` calls
    write into the project. Branch creation, `git switch`/`checkout`/`merge`/`pull`/`fetch` and the other
    `gh` calls run as `glm -p --permission-mode bypassPermissions --settings "${CLAUDE_PLUGIN_ROOT}/lib/worker-deny.settings.json" "<git/gh task>"` (same brief form), never directly.
@@ -57,16 +63,28 @@ argument you pass to it or to git (`"<slice-id>"`); `FC` refuses slice ids and c
 
 ## External reviewer
 
-Used only by `/bajzi:review` (class `review` or `rereview`), decided per round, in this order:
+Used only by `/bajzi:review` (class `review` or `rereview`), decided per round, in this order. The
+"normal Agent reviewer" below is `bajzi:reviewer` with model `sonnet`: never Opus and never entry [0] of the reviewer allow-list (the main-session launch default). Its effort is `high`, except at L3, where it is only the card-approved Claude fallback of a check: `medium` for a normal check, `high` for a critical one (`SAVER-L3.md`).
 
-1. The slice file `runtime/slices/<slice-id>.md` exists and has a `tier: 1` line (explicit Tier 1) and the switch is not `kimi` -> the normal Agent reviewer (Opus). An unknown or missing tier, or any tier under switch `kimi`, follows the switch (rules 2-4).
-2. Else read the switch with `worker --reviewer`: `opus`, or `worker` missing -> the normal Agent reviewer.
-3. Switch `glm` while the session level (the `level` line of `worker --status`) is L2 or L3 -> the normal Agent reviewer; print one line saying the GLM reviewer was refused because GLM wrote the code.
-4. Switch `kimi` or `glm` -> external path: write the `${CLAUDE_PLUGIN_ROOT}/agents/reviewer.md` body without its frontmatter, a line `---`, then the brief verbatim, then a last line `In the findings header write reviewer: <provider>.`, to `runtime/briefs/<slice>-<class>.<provider>.txt`. From the repo root run
-   `CC_REVIEWER=1 timeout 1200 <provider> -p --permission-mode bypassPermissions --settings "${CLAUDE_PLUGIN_ROOT}/lib/reviewer-deny.settings.json" --strict-mcp-config < runtime/briefs/<slice>-<class>.<provider>.txt` with `run_in_background`. `CC_REVIEWER=1` tells the session hook this headless session is a reviewer, not a worker, so it is not told to skip reviewing.
+**Checker != writer**: the model that wrote the code never checks it. Code the flash model wrote (a Tier 2/3 slice; an unknown tier counts as normal) -> GLM-5.4 may check it; code GLM-5.4 wrote (a Tier 1 slice, debugging, documents > 100 lines) -> Kimi checks it. One exception, a Kimi limit on a Tier 1 check: the GLM-5.4 xhigh step is then a self-check, which is enough for DONE, and the closing/release report says so in one line.
+
+0. The session level (the `level` line of `worker --status`) is L3 -> the check runs in this session on the external path (rule 5's command), for every tier and even when the switch is not `kimi`. A Claude session (`SAVER-L3.md`, the L3 table): check normal, code the flash model wrote (a Tier 2/3 slice, an unknown tier) -> provider `glm` with `--effort high`; check critical, code GLM-5.4 wrote (a Tier 1 slice, debugging, documents > 100 lines) or an explicit Tier 1 -> provider `kimi` with `--effort high`; the normal Agent reviewer only as the card-approved Claude fallback (Fallback below). A GLM session (a non-Anthropic provider, `GLM-SESSION.md`; no Claude model is reachable) -> the external Kimi path with `--effort high` (`--effort max` for a Tier 1 review, or a slice whose tier is unknown), for every tier; never the normal Agent reviewer there.
+1. The session level (the `level` line of `worker --status`) is L1 -> the normal Agent reviewer (`bajzi:reviewer`, model `sonnet`, effort `high`), even when the switch names Kimi or GLM, and whatever the tier is; print one line saying `L1 reviews stay on Sonnet`. Review effort by saver level: at L1 and L2 it is always `high` (L1: the Sonnet reviewer; L2: Kimi, its GLM fallback at xhigh, then the card-approved Sonnet fallback), whatever `FC effort` prints; at L3 rule 0 decides; at L0 `FC effort` decides. The Kimi and GLM reviewers never run at L1: at L3 rule 0 decides, at L2 and L0 rules 2-5.
+2. Else the slice file `runtime/slices/<slice-id>.md` exists and has a `tier: 1` line (explicit Tier 1) and the switch is not `kimi` -> the normal Agent reviewer (Sonnet). An unknown or missing tier, or any tier under switch `kimi`, follows the switch (rules 3-5).
+3. Else read the switch with `worker --reviewer`: `opus`, or `worker` missing -> the normal Agent reviewer.
+4. Switch `glm` while the session level is L2 or L3 -> **checker != writer** decides: the GLM reviewer (GLM-5.4) takes only code the flash model wrote, at the level's review effort (rule 5); for code GLM-5.4 wrote print one line saying the GLM reviewer was refused because GLM wrote the code, and run rule 0's critical check at L3, the normal Agent reviewer at L2.
+5. Switch `kimi` or `glm` -> external path: write the `${CLAUDE_PLUGIN_ROOT}/agents/reviewer.md` body without its frontmatter, a line `---`, then the brief verbatim, then a last line `In the findings header write reviewer: <provider>.`, to `runtime/briefs/<slice>-<class>.<provider>.txt`. From the repo root run
+   `CC_REVIEWER=1 timeout 1200 <provider> -p --permission-mode bypassPermissions --settings "${CLAUDE_PLUGIN_ROOT}/lib/reviewer-deny.settings.json" --strict-mcp-config --effort <effort> < runtime/briefs/<slice>-<class>.<provider>.txt` with `run_in_background`. `<effort>` = `high` at saver level L2 (every tier, `SAVER-RULES.md`), `high` or `max` at L3 as rule 0 names it, and the `FC effort` output at L0; whether Kimi honours `--effort` is unverified. `CC_REVIEWER=1` tells the session hook this headless session is a reviewer, not a worker, so it is not told to skip reviewing.
    Its stdout is the reviewer's final message: save it where the table says, then `FC log <class> <provider>:reviewer runtime/briefs/<slice>-<class>.<provider>.txt allow`, then `FC validate` as in the review skill (one re-dispatch on the external path with the error lines appended).
 
-**Fallback**: a non-zero exit (124 = timeout, 75 = GLM peak, 78 = missing key or deny file), empty stdout, a second invalid format, or a launch the permission layer refuses -> run the same round through the bajzi:reviewer Agent with model `sonnet`, effort `high` (never Opus), and print one line `external reviewer <provider> failed (<reason>), Sonnet reviewed this round`. A review is never skipped. The deny file refuses every write and shell tool, web fetch, web search, Agent and Task, and reading the provider key files (`~/.claude/cc-router.env`, `~/.claude/zai-keys/**`), and `--strict-mcp-config` loads no MCP servers: the external reviewer only reads.
+**Fallback** (a check is never skipped, and no check falls to Claude on its own):
+- **Kimi at a recognised limit** (5-hour or monthly) -> at L2 and L3 run the same brief file on GLM-5.4 (`glm_model`) at effort `xhigh`: `CC_REVIEWER=1 timeout 1200 glm -p --permission-mode bypassPermissions --settings "${CLAUDE_PLUGIN_ROOT}/lib/reviewer-deny.settings.json" --strict-mcp-config --effort xhigh < <the same brief>`, and print one line `external reviewer kimi at its limit (<reason>), GLM-5.4 reviewed this round`. A GLM session does the same at effort `max`.
+- **GLM at peak or limit too** (`glm` exits 75 or 76) -> the fallback card of the level table: ONE non-blocking owner card per episode (default = no fallback: the check parks). After the owner approves and `worker --fallback-ok` was run, the Claude reviewer fallback runs until the episode ends: the bajzi:reviewer Agent with model `sonnet` (effort `high` at L2; at L3 `medium` for a normal check, `high` for a critical one; never Opus), and print one line `external reviewer <provider> failed (<reason>), Sonnet reviewed this round`. Under autopilot run it without a card and log the switch in the autopilot decision log; a night run parks the check and the morning report lists it.
+- **An unrecognised Kimi failure** (any other non-zero exit, 124 = timeout, 78 = missing key or deny file, empty stdout, a second invalid format, or a launch the permission layer refuses; its error text is appended to `~/.claude/bajzi/logs/kimi-errors.log`) -> one Kimi retry, then GLM-5.4 at effort `xhigh` as above (a GLM session: `max`), then park.
+- **Any other GLM failure** -> one fresh `glm` retry, then park. No Claude fallback.
+- **At L0** -> the same round through the bajzi:reviewer Agent with model `sonnet`, effort `high` (never Opus), and the same `Sonnet reviewed this round` line.
+
+The deny file refuses every write and shell tool, web fetch, web search, Agent and Task, and reading the provider key files (`~/.claude/cc-router.env`, `~/.claude/zai-keys/**`), and `--strict-mcp-config` loads no MCP servers: the external reviewer only reads.
 
 ## Reviewer briefs (`FC brief`)
 

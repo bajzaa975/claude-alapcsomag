@@ -1,14 +1,21 @@
 'use strict';
-// PreToolUse saver guard: a session at L2/L3 that still runs on Claude
-// (started with plain `claude`, not `worker`) may not write code itself; writing is GLM's job
+// PreToolUse saver guard: a session at L2/L3 that runs on Claude may not write code itself; writing is GLM's job
 // (`glm -p`). Active only with the saver gate open (CC_WORKER_MODE set, or day-run on: the same
-// rule as lib-saver-level.sh:saver_resolve), level >= 2 and an Anthropic provider. Edit/Write
+// rule as lib-saver-level.sh:saver_resolve) and an Anthropic provider: the write rules need
+// level >= 2, the Agent rule (no Claude writer sub-agent) level >= 1. "Runs on Claude" is the provider (the host of
+// ANTHROPIC_BASE_URL), never a model name: the main session is blocked whatever model it has (Opus at L2, Sonnet at L3),
+// and the main thread is the hook input without agent_id/agent_type. One exception at L2 and L3, the card-gated
+// fallback: while ~/.claude/bajzi/fallback-ok.json has `until` in the future (the owner approved a GLM peak or limit
+// episode: worker --fallback-ok), the Claude fallback writers (FALLBACK_WRITERS) pass with model haiku or sonnet stated
+// on the dispatch (sonnet only at L3), and such a sub-agent's own Edit/Write passes. Edit/Write
 // outside runtime/, ~/.claude/ and tmpdir, a writing sub-agent, and an obvious Bash/PowerShell file
-// write are denied (the last not with BAJZI_SANDBOX=1: a Linux `split` session, where the OS sandbox
-// judges shell writes); `worker --level/--set` is denied always (the user types `! worker --level N`).
-// Idle (non-Anthropic provider, closed gate, level < 2) the guard still refuses a write to a worker-mode file.
-// Inside the Z.ai peak window the write denies become counted allows. Every deny and every peak
-// allow appends a line to <project>/runtime/routing-violations.log (project = CLAUDE_PROJECT_DIR, else cwd). Stdlib only; fails open.
+// write are denied; a shell target and the destination of a cp/mv may lie under <project>/runtime/ (review briefs,
+// test output). The shell scan is skipped with BAJZI_SANDBOX=1: a Linux `split` session, where the OS sandbox
+// judges shell writes. `worker --level/--set` is denied always (the user types `! worker --level N`); `worker
+// --fallback-ok` is no level change and passes. L0 is the all-Claude override. Idle (non-Anthropic provider, closed
+// gate, level < 2 for the write rules, < 1 for the Agent rule) the guard still refuses a write to a worker-mode file.
+// Inside the Z.ai peak window a block stays a block; its log line says cause=peak. Every deny appends a line to
+// <project>/runtime/routing-violations.log (project = CLAUDE_PROJECT_DIR, else cwd). Stdlib only; fails open.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -18,9 +25,16 @@ const { peakStatus } = require('./lib/peak');
 
 const RULE = 'saver-guard';
 const EDIT_TOOLS = /^(?:Edit|Write|MultiEdit|NotebookEdit)$/;
-const RISK_AGENT = /(^|:)implementer-risk$/i;
 const BUILTIN_AGENTS = new Set(['Explore', 'Plan', 'claude-code-guide']);   // case-sensitive
-const BAJZI_AGENTS = new Set(['bajzi:reviewer', 'bajzi:implementer-risk', 'bajzi:plan-critic']);   // case-insensitive
+const BAJZI_AGENTS = new Set(['bajzi:reviewer', 'bajzi:plan-critic']);   // case-insensitive; read-only at every saver level
+// The Claude fallback writers, card-gated: during a GLM peak or limit episode the owner approves them (worker --fallback-ok
+// writes ~/.claude/bajzi/fallback-ok.json) and they pass at L2 and L3 until the episode ends (fallbackOpen). Model haiku or
+// sonnet stated on the dispatch at L2 (an id of theirs too), sonnet only at L3: no model or opus is refused. Without a valid
+// marker they are refused like every other writer, at every level. The same names, read from `agent_type`, let that
+// sub-agent's own Edit/Write through (inside the project only): a writer that may be dispatched may write.
+const FALLBACK_WRITERS = /(?:^|:)(?:implementer|implementer-risk|fixer)$/i;
+const FALLBACK_MODEL = /^(?:claude-)?(?:haiku|sonnet)(?:-\d.*)?(?:\[1m\])?$/i;   // haiku, sonnet, an id of theirs, the [1m] suffix; nothing else
+const L3_FALLBACK_MODEL = /^(?:claude-)?sonnet(?:-\d.*)?(?:\[1m\])?$/i;
 const WS = /[ \t\n\v\f\r]/g;
 const WORKER_LEVEL = /(?:^|[\s;&|(`'"/\\])(?:worker(?:\.cmd)?|cc-router(?:\.js)?)(?=[\s;&|)`'"]|$)[^;&|\n]*?(?<![\w-])(?:--?)?(?:level|set)(?![-\w])/i;
 const SEP = String.raw`(?:^|[\s;&|(])`;   // a command word starts the text or follows a space/separator
@@ -40,7 +54,14 @@ const HEREDOC = /(?<!<)<<-?(?!<)[ \t]*(['"]?)([A-Za-z_]\w*)\1[^\n]*[\s\S]*?\n[ \
 const CODE_DIRS = new Set(['skills', 'agents', 'commands', 'hooks']);   // a .md here is plugin code (prompts, hooks), never a note
 const SINKS =/^(?:\/dev\/null|&[\d-]|\$null)$/i;
 
-const blockedReason = n => `saver-guard: this session is at L${n} but runs on Claude (started with plain claude). Writing code is GLM's job here: run it as glm -p with the brief on stdin (Bash run_in_background), or relaunch the session with worker. Risk slices: bajzi:implementer-risk. A design doc or spec you author yourself: write it under runtime/ (allowed), then have glm -p copy it byte-for-byte to its place (cp, then cmp). Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md) and files the owner lists in ~/.claude/bajzi/saver-data-paths are allowed. Owner override: type ! worker --level 0 in the prompt.`;
+const blockedReason = n => `saver-guard: this session is at L${n} but runs on Claude. Writing code is GLM's job here: run it as glm -p with the brief on stdin (Bash run_in_background). Risk slices (Tier 1) and debugging: glm -p on glm_model (glm-5.4). GLM peak or limit: the owner approves on a card, then run worker --fallback-ok, and the Claude fallback writers pass until the episode ends: bajzi:implementer, bajzi:implementer-risk or bajzi:fixer with model haiku or sonnet stated on the dispatch (at L3 sonnet only; never without a model, never opus). Shell writes reach <project>/runtime/ (review briefs, test output). A design doc or spec you author yourself: write it under runtime/ (allowed), then have glm -p copy it byte-for-byte to its place (cp, then cmp). Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md) and files the owner lists in ~/.claude/bajzi/saver-data-paths are allowed. Owner override: type ! worker --level 0 in the prompt.`;
+// The same deny at L1, where only the Agent rule is live (a main-thread code write passes, no fallback writer ever does): the L2/L3 text would
+// send the session through a card approval that still ends in this deny. GLM down: the task parks behind the owner's card, then the main session does it itself.
+const L1_AGENT_REASON = 'saver-guard: this session is at L1 (light), where a Claude writer sub-agent is refused, in the Z.ai peak window as outside it: code goes to glm -p with the brief on stdin (Bash run_in_background; a Tier 1 slice and debugging on glm_model, glm-5.4). When GLM is down (exit 75, the peak window, or 76, the 5-hour limit) the task parks and ONE owner card is posted per episode; after the owner approves, the main session does the task itself in its own thread, never a writer agent. Owner override: type ! worker --level 0 in the prompt.';
+// The fallback marker (worker --fallback-ok writes {until, reason, set}): open only while it exists with `until` in the future.
+function fallbackOpen(home, nowMs) {
+  try { const u = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'bajzi', 'fallback-ok.json'), 'utf8')).until; return typeof u === 'string' && Date.parse(u) > nowMs; } catch { return false; }
+}
 const PROTECTED_REASON = 'saver-guard: this file controls the saver guard or the saver level; only the owner may change it (type it as a ! command in the prompt, which bypasses hooks).';
 const SPLIT_REASON = 'saver-guard: in a split session write scratch files with the shell; the Edit tools write only <project>/runtime/ and ~/.claude/projects/*/memory/ outside the project, and never <project>/.git or <project>/.githooks; any other file (hooks, git config, settings) is changed by the owner only (type it as a ! command in the prompt).';
 const HOME_VAR = /^(?:~|\$\{HOME\}|\$HOME|\$env:(?:HOME|USERPROFILE))(?=$|[/\\])/i;
@@ -144,8 +165,24 @@ function lnNames(text) {
 // This runs BEFORE the command, so a link the command itself plants does not exist yet: a write target that is the name a link gets
 // at in the same command (`lnNames`) is a hit (the real path check cannot see it yet), and so is a target whose real path does not
 // resolve (`unresolved(t)`, a dangling link: its literal name is all there is to judge). `same(a, b)` compares two spellings of one target.
+// The destination of cp/mv: the -t/--target-directory value, else the last operand; null when unclear.
+function copyDest(text) {
+  const ops = [], toks = text.trim().split(/\s+/).filter(Boolean);
+  let dir;
+  for (let i = 0; i < toks.length; i++) {
+    const m = /^(?:-t|--target-directory)(?:=(.*))?$/.exec(toks[i]);
+    if (m) { dir = m[1] || toks[++i] || ''; continue; }
+    if (toks[i] === '--') { ops.push(...toks.slice(i + 1)); break; }
+    if (!toks[i].startsWith('-')) ops.push(toks[i]);
+  }
+  return dir !== undefined ? dir || null : ops.length >= 2 ? ops[ops.length - 1] : null;
+}
+
 // A link planted by an EARLIER command, or by anything but `ln` (cp -s, python), is not seen.
-function shellWrites(cmd, allowed, protectedPath, unresolved = () => false, same = (a, b) => a === b) {
+// `copy` (the saver guard): the destination of a cp/mv that is the command word of its segment is judged like a
+// redirect target, by the allowed dirs and the unresolved-path rule only (so a copy or move into <project>/runtime/
+// passes and one that leaves it with `..` or a link does not). Control files keep their rule as copy/move arguments.
+function shellWrites(cmd, allowed, protectedPath, unresolved = () => false, same = (a, b) => a === b, copy = false) {
   const s = inert(stripHeredoc(cmd));
   let hit = 0;
   const links = [];   // the name each ln in this command creates its link at
@@ -158,6 +195,10 @@ function shellWrites(cmd, allowed, protectedPath, unresolved = () => false, same
     const args = m[1].split(/[\s,]+/).filter(a => a && !a.startsWith('-'));
     if (args.some(a => protectedPath(a, true) || protectedPath(a, 'list'))) hit = 2;   // a worker-mode file or the data-file list as ANY argument (not bajzi-mode: /bajzi:mode mv -f writes it)
     if (/^[^A-Za-z]*ln(?=\s)/i.test(m[0])) links.push(...lnNames(m[1]));
+    if (copy && /^[^A-Za-z]*[cm][pv](?=\s)/i.test(m[0]) && !/[^\s;&|(`]$/.test(s.slice(0, m.index).trimEnd())) {   // not `git mv`, `docker cp`: the first word of the segment
+      const d = copyDest(m[1]);
+      if (hit < 1 && d && (!allowed(d) || unresolved(d))) hit = 1;
+    }
   }
   for (const m of s.matchAll(INPLACE)) {
     const sed = m[1] === 'sed';
@@ -217,8 +258,18 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
     // Idle (non-Anthropic provider, gate closed, level < 2): refuses a write to a worker-mode file (a `claude` planted there while the guard sleeps
     // would outrank the owner's later `worker --level N --global`) and, failing closed, an Edit to a device-prefixed or unresolvable target and a
     // shell write to a device-prefixed target or to an unresolvable target that is not a remove/move/copy/link argument.
-    const idle = (host !== null && host !== 'anthropic.com' && !host.endsWith('.anthropic.com')) || !gate || level < 2;
-    if (idle && isAgent) return null;
+    // The Agent rule is the only one active at L1 (main-thread edits stay allowed there): Claude keeps the main agent
+    // and Haiku search only, so a Claude writer sub-agent is refused from level 1 up.
+    const off = (host !== null && host !== 'anthropic.com' && !host.endsWith('.anthropic.com')) || !gate;
+    const idle = off || level < 2;
+    if ((off || level < 1) && isAgent) return null;
+    // Card-gated fallback at L2/L3: the owner's marker is valid, so the three writer agents pass (haiku or sonnet at L2, sonnet only at L3).
+    const open = level >= 2 && fallbackOpen(home, now.getTime());
+    const fallbackModel = level === 3 ? L3_FALLBACK_MODEL : FALLBACK_MODEL;
+    const fallbackDispatch = open && isAgent
+      && FALLBACK_WRITERS.test(typeof ti.subagent_type === 'string' ? ti.subagent_type : '') && typeof ti.model === 'string' && fallbackModel.test(ti.model.trim());
+    // The same, read from agent_type: the sub-agent's own Edit/Write (rule 1 allows it inside the project only).
+    const fallbackAgent = open && FALLBACK_WRITERS.test(typeof input.agent_type === 'string' ? input.agent_type : '');
 
     // BAJZI_SANDBOX=1 (a Linux `split` session): the Edit tools are the only unsandboxed write path, so they get the narrow list.
     // Anything wider (~/.claude/hooks, ~/.gitconfig) lets a Write turn the excluded `git commit` into an unsandboxed hook run.
@@ -273,6 +324,7 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
     const memOk = r => /^[^/]+\/memory\/./.test(r);
     const inDir = (k, n, mem) => k.startsWith(`${n}/`) && (!mem || memOk(k.slice(n.length + 1)));
     const inProj = k => names(proj).some(n => k.startsWith(`${n}/`));
+    const inGit = fm => [path.join(proj, '.git'), path.join(proj, '.githooks')].some(d => fm.some(k => names(d).some(n => k === n || k.startsWith(`${n}/`))));
     const shellWritable = k => [tmpdir, posixTmp].filter(Boolean).some(r => names(r).some(n => k === n || k.startsWith(`${n}/`)));   // no project exception: the dirs between the root and the project stay shell-writable
     const splitAllowed = a => {
       const [l, ...real] = forms(a);
@@ -336,18 +388,20 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
       // ponytail: while idle this also denies device-prefixed and unresolvable targets of ANY file (normal work never writes through those); narrow it if that ever bites.
       if (idle) return protectedPath(raw, true) ? blocked(PROTECTED_REASON) : null;
       if (protectedPath(raw)) return blocked(PROTECTED_REASON);   // never relaxes, not even in peak
-      // Outside the project, a tmpdir nested inside it (the shell writes it), and the project's .git/.githooks (the excluded `git commit` runs hooks and git config unsandboxed): no risk-agent or peak relaxation.
+      // Outside the project, a tmpdir nested inside it (the shell writes it), and the project's .git/.githooks (the excluded `git commit` runs hooks and git config unsandboxed): no agent or peak relaxation.
+      const fm = forms(abs(raw));
+      // A fallback writer edits INSIDE the project only: every form of the target under <project>, none under its .git/.githooks.
+      // Outside the project, shell writes and the protected files stay denied for it.
+      const writer = fallbackAgent && fm.every(inProj) && !inGit(fm);
       if (sandbox) {
-        const a = abs(raw);
-        const fm = forms(a);
-        const ok = splitAllowed(a);
+        const ok = splitAllowed(abs(raw));
         // Same deny either way; the log tells a harmless scratch file (every form in a shell-writable root, none in the project) from a code write.
-        if ((!ok && !fm.every(inProj)) || fm.some(shellWritable) || [path.join(proj, '.git'), path.join(proj, '.githooks')].some(d => fm.some(k => names(d).some(n => k === n || k.startsWith(`${n}/`))))) return blocked(SPLIT_REASON, fm.every(shellWritable) && !fm.some(inProj) ? 'scratch' : 'blocked');
-        write = !ok && !(typeof input.agent_type === 'string' && RISK_AGENT.test(input.agent_type));
-      } else write = !allowed(raw) && !(typeof input.agent_type === 'string' && RISK_AGENT.test(input.agent_type));
+        if ((!ok && !fm.every(inProj)) || fm.some(shellWritable) || inGit(fm)) return blocked(SPLIT_REASON, fm.every(shellWritable) && !fm.some(inProj) ? 'scratch' : 'blocked');
+        write = !ok && !writer;
+      } else write = !allowed(raw) && !writer;
     } else if (isAgent) {
       const t = typeof ti.subagent_type === 'string' ? ti.subagent_type : '';
-      write = !(BUILTIN_AGENTS.has(t) || BAJZI_AGENTS.has(t.toLowerCase()));
+      write = !(BUILTIN_AGENTS.has(t) || BAJZI_AGENTS.has(t.toLowerCase()) || fallbackDispatch);
     } else {
       if (typeof ti.command !== 'string') return null;
       const cmd = ti.command.replace(/\\\r?\n/g, ' ');   // bash joins a backslash-newline
@@ -359,16 +413,14 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
       if (env.BAJZI_SANDBOX === '1') return null;   // Linux `split` session: the OS sandbox judges shell writes, no heuristic false denies
       // A shell write target that does not resolve is denied like an Edit target (fail closed); two spellings of one target compare equal
       // (fully normalised: ./x, x, a/../x and the absolute form are one target).
-      const w = shellWrites(cmd, allowed, protectedPath, unresolved, (a, b) => lex(abs(a)) === lex(abs(b)));
+      const w = shellWrites(cmd, allowed, protectedPath, unresolved, (a, b) => lex(abs(a)) === lex(abs(b)), true);
       if (w === 2) return blocked(PROTECTED_REASON);
       write = w === 1;
     }
     if (!write) return null;
-    if (peakStatus(now.getTime()).inPeak) {
-      logLine(proj, now, word, 'peak', tool);
-      return null;
-    }
-    return blocked(blockedReason(level));
+    // Inside the Z.ai peak window the block stays a block; only the log word tells the peak-time denies apart.
+    // At L1 only the Agent rule reaches this line, so the deny carries the L1 text.
+    return blocked(level === 1 ? L1_AGENT_REASON : blockedReason(level), peakStatus(now.getTime()).inPeak ? 'peak' : 'blocked');
   } catch {
     return null;
   }

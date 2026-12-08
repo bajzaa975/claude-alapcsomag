@@ -5,11 +5,19 @@
 #
 # A VIOLATION is a dispatch whose tool_input.model is
 #   haiku   at level light, glm or tight (L1-L3: flash work belongs on GLM), or
-#   sonnet  at level glm or tight        (L2-L3: sonnet work belongs on GLM),
+#   sonnet  at level light, glm or tight (L1-L3: code belongs on GLM), or
+#   opus    at level light, glm or tight (L1-L3: Claude keeps the main agent
+#           only; a review goes to the external reviewer, its Claude fallback
+#           to Sonnet),
 # UNLESS a GLM peak refusal (cc-router, exit 75) was logged in the last 10
 # minutes: then GLM was not available and falling back to Claude is correct.
-# opus is never a violation, nor is a bajzi:implementer-risk dispatch. Model names match as substrings, so a full id
-# (claude-haiku-4-5) counts like the alias.
+# ONE exemption: subagent_type=bajzi:reviewer with model sonnet (an id of
+# theirs too) is the review the level itself mandates -- the L1 review and the
+# Sonnet fallback review at L2/L3 (dispatch.md `## External reviewer`) -- so it
+# is never a violation, at any level. Only that pair counts as exempt: the
+# reviewer on haiku, and any other agent on sonnet (the writer agents,
+# bajzi:implementer-risk included), is still counted. Model names match as
+# substrings, so a full id (claude-haiku-4-5) counts like the alias.
 #
 # NO MODEL on the dispatch = the model the AGENT DEFINITION pins. For
 # tool_input.subagent_type=<name> (or <plugin>:<name>) the hook reads ONLY the
@@ -41,8 +49,15 @@
 # invalid list has no members. Judged by node/lib/reviewer-models.js (the one
 # validator); without node nothing is counted.
 #
+# CARD-GATED FALLBACK: the three writer agents on haiku or sonnet are a violation like
+# any other, UNLESS the owner's marker ~/.claude/bajzi/fallback-ok.json has `until`
+# in the future (worker --fallback-ok writes it during a GLM peak or limit
+# episode) and the model fits the level (haiku or sonnet at L2, sonnet at L3).
+# Then the line is the same with fallback=<model>: a fallback the owner approved.
+#
 # Writes one line per violation to <cwd>/runtime/routing-violations.log:
 #   <ISO-UTC> level=<level> model=<model>
+#   <ISO-UTC> level=<level> fallback=<model>   (an approved Claude fallback)
 #   <ISO-UTC> level=<level> reviewer-model=<served id> cause=<off-list|no-allowlist>
 #   (one per off-list id; no-allowlist = the list is missing or invalid, a config
 #   error rather than a routing one)
@@ -123,10 +138,28 @@ fi
 # Still no model = the session default (inherit, built-ins, not found): never counted.
 v="no"
 case "$level:$model" in
-    light:*haiku* | glm:*haiku* | tight:*haiku* | glm:*sonnet* | tight:*sonnet*) v="yes" ;;
+    light:*haiku* | glm:*haiku* | tight:*haiku* | light:*sonnet* | glm:*sonnet* | tight:*sonnet*) v="yes" ;;
+    light:*opus* | glm:*opus* | tight:*opus*) v="yes" ;;
 esac
-# implementer-risk is the saver level's own Claude exception (Tier-1 slices): never a violation.
-printf '%s' "$sub" | grep -Eiq '(^|:)implementer-risk$' && v="no"
+# REVIEWER EXEMPTION (see header): bajzi:reviewer on sonnet is the review the level mandates.
+# `sonnet[1m]` arrives as sonnet1m: the log-safe pass above drops its brackets.
+if [ "$v" = "yes" ] && [ "$(printf '%s' "$sub" | tr '[:upper:]' '[:lower:]')" = "bajzi:reviewer" ]; then
+    case "$model" in sonnet | sonnet1m | claude-sonnet-*) v="no" ;; esac
+fi
+
+# CARD-GATED FALLBACK: while the owner's approval ~/.claude/bajzi/fallback-ok.json has `until` in the
+# future (worker --fallback-ok writes it during a GLM peak or limit episode; the saver guard reads the
+# same marker), a writer agent dispatch that fit the level (haiku or sonnet at L2, sonnet at L3) is a
+# fallback the owner approved: it is logged as fallback=<model>, not as a violation.
+tag="model"
+case "$(printf '%s' "$sub" | tr '[:upper:]' '[:lower:]')" in
+    implementer | *:implementer | implementer-risk | *:implementer-risk | fixer | *:fixer)
+        until=$(sed -n 's/.*"until"[ \t]*:[ \t]*"\([^"]*\)".*/\1/p' "${HOME:-}/.claude/bajzi/fallback-ok.json" 2>/dev/null | head -n 1)
+        until_s=$(date -u -d "$until" +%s 2>/dev/null || echo 0)
+        case "$until_s" in '' | *[!0-9]*) until_s=0 ;; esac
+        case "$level:$model" in glm:*haiku* | glm:*sonnet* | tight:*sonnet*) fits=1 ;; *) fits=0 ;; esac
+        if [ "$v" = "yes" ] && [ "$fits" = 1 ] && [ "$until_s" -gt "$(date -u +%s 2>/dev/null || echo 0)" ]; then tag="fallback"; fi ;;
+esac
 
 if [ "$v" = "yes" ]; then
     peak="${CC_PEAK_LOG:-${HOME:-}/.claude/glm-peak-refusals.log}"
@@ -144,7 +177,7 @@ fi
 
 if [ "$v" = "yes" ]; then
     { mkdir -p "$cwd/runtime" \
-        && printf '%s level=%s model=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$level" "$model" \
+        && printf '%s level=%s %s=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$level" "$tag" "$model" \
             >> "$cwd/runtime/routing-violations.log"; } 2>/dev/null || true
 fi
 

@@ -23,7 +23,8 @@ function run(entry, args, extraEnv = {}, opts = {}) {   // opts.cwd: the router'
   });
   // The test process may run inside Claude Code: its session id must never reach the router unless a test sets it.
   for (const k of ['CC_WORKER_MODE', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'BAJZI_HOME', 'BAJZI_SESSION_LEVEL', 'BAJZI_LOCK_OWNER',
-    'GLM_MODEL', 'GLM_FAST_MODEL', 'GLM_ORCHESTRATOR_MODEL', 'GLM_ORCHESTRATOR_EFFORT', 'GLM_EFFORT', 'KIMI_API_KEY', 'KIMI_MODEL', 'KIMI_BASE_URL', 'BAJZI_ZAI_KEY_NAME']) delete env[k];
+    'GLM_MODEL', 'GLM_FAST_MODEL', 'GLM_ORCHESTRATOR_MODEL', 'GLM_ORCHESTRATOR_EFFORT', 'GLM_EFFORT', 'KIMI_API_KEY', 'KIMI_MODEL', 'KIMI_BASE_URL', 'BAJZI_ZAI_KEY_NAME',
+    'ORCH_AMY_PROJECT']) delete env[k];
   for (const [k, v] of Object.entries(extraEnv)) {
     for (const o of Object.keys(env)) if (o !== k && o.toUpperCase() === k.toUpperCase()) delete env[o];   // win32 copies PATH as Path
     if (v === '' || v === undefined) delete env[k]; else env[k] = v;
@@ -240,7 +241,7 @@ test('--level inside a session writes ONLY the session level file; worker-mode u
   assert.deepStrictEqual(fs.readdirSync(path.join(r.dir, 'sessions')), [SID + '.level']);   // no tmp file left behind
 });
 test('--level and --set say the level does not switch the provider of a running session', () => {
-  const NS = 'The level does not switch the provider of a session that is already running: a GLM session starts with worker (or glm).';
+  const NS = 'The level does not switch the provider of a session that is already running: a GLM session starts with glm.';
   for (const [a, e] of [[['--level', '3'], { CLAUDE_CODE_SESSION_ID: SID }], [['--set', 'glm', '--global'], { CLAUDE_CODE_SESSION_ID: SID }], [['--level', '1'], {}]]) {
     const r = run('worker', a, e);
     assert.strictEqual(r.code, 0, r.stderr);
@@ -500,6 +501,46 @@ test('worker --set-orchestrator-effort: valid value is stored and shown; invalid
   const bad = run('worker', ['--set-orchestrator-effort', 'turbo']);
   assert.strictEqual(bad.code, 2);
   assert.match(bad.stderr, /usage: worker --set-orchestrator-effort/);
+});
+
+// R4 (1.63.0): a tight-mode (L3) main session runs the orchestrator at effort high unless env or
+// cc-router.json overrides it; L2 and every other mode keep medium; nested launches are not affected.
+test('R4 tight-mode orchestrator effort defaults to high; env and config override win; L2 stays medium', () => {
+  const last = r => r.rawArgv.slice(-2);
+  assert.deepStrictEqual(last(runFull(['-p', 'x'], { CLAUDECODE: '', CC_WORKER_MODE: 'tight' })), ['--effort', 'high']);
+  assert.deepStrictEqual(last(runFull(['-p', 'x'], { CLAUDECODE: '', CC_WORKER_MODE: 'tight', GLM_ORCHESTRATOR_EFFORT: 'max' })), ['--effort', 'max']);
+  assert.deepStrictEqual(last(runFull(['-p', 'x'], { CLAUDECODE: '', CC_WORKER_MODE: 'tight', GLM_EFFORT: 'low' })), ['--effort', 'high']);   // glm_effort never reaches a main session
+  assert.deepStrictEqual(last(runFull(['-p', 'x', '--effort', 'low'], { CLAUDECODE: '', CC_WORKER_MODE: 'tight' })), ['--effort', 'low']);
+  for (const mode of ['claude', 'light', 'glm']) assert.deepStrictEqual(last(runFull(['-p', 'x'], { CLAUDECODE: '', CC_WORKER_MODE: mode })), ['--effort', 'medium'], mode);
+  assert.deepStrictEqual(last(runFull(['-p', 'x'], { CLAUDECODE: '', BAJZI_SESSION_LEVEL: 'tight' })), ['--effort', 'high']);
+  assert.deepStrictEqual(last(runFull(['-p', 'x'], { CLAUDECODE: '1', CC_WORKER_MODE: 'tight' })), ['--effort', 'medium']);   // a nested worker takes glm_effort
+  const set = run('worker', ['--set-orchestrator-effort', 'low'], { CC_WORKER_MODE: 'tight' });
+  const cfg = path.join(set.dir, 'cc-router.json');
+  assert.match(run('worker', ['--status'], { CC_WORKER_MODE: 'tight', CC_ROUTER_CONFIG: cfg }).stdout, /^orch\. effort\s+low$/m);
+  assert.deepStrictEqual(last(runFull(['-p', 'x'], { CLAUDECODE: '', CC_WORKER_MODE: 'tight', CC_ROUTER_CONFIG: cfg })), ['--effort', 'low']);
+  const st = run('worker', ['--status'], { CC_WORKER_MODE: 'tight' }).stdout;
+  assert.match(st, /^orch\. effort\s+high\s+\(tight-mode default\)$/m);
+  assert.match(run('worker', ['--status'], { CC_WORKER_MODE: 'tight', GLM_ORCHESTRATOR_EFFORT: 'max' }).stdout, /^orch\. effort\s+max\s+\(forced by GLM_ORCHESTRATOR_EFFORT\)$/m);
+});
+
+// R5 (1.63.0): the effort of one `glm -p` dispatch is set on the dispatch line (`--effort`), flash
+// rung included; the router passes it through once and adds nothing.
+test('R5 per-dispatch effort: --effort on the command line passes once (haiku too); GLM_EFFORT serves glm_model only', () => {
+  const eff = a => a.filter(x => /^--effort/.test(x)).join(' ');
+  const nested = (args, extra = {}) => runFull(args, Object.assign({ CLAUDECODE: '1' }, extra));
+  assert.deepStrictEqual(nested(['-p', 'x', '--model', 'haiku', '--effort', 'low']).rawArgv.slice(-2), ['--effort', 'low']);
+  assert.strictEqual(eff(nested(['-p', 'x', '--model', 'haiku', '--effort', 'low', '--effort', 'max']).rawArgv), '--effort --effort');   // the caller's args are never rewritten
+  assert.deepStrictEqual(nested(['-p', 'x', '--effort', 'max'], { GLM_EFFORT: 'low' }).rawArgv.slice(-2), ['--effort', 'max']);
+  assert.ok(!nested(['-p', 'x', '--model', 'haiku'], { GLM_EFFORT: 'max' }).rawArgv.includes('--effort'));   // why the flash lines carry --effort themselves
+  // every `glm -p` command in SAVER-L3.md (a Claude session at L3) and in GLM-SESSION.md carries exactly the model + effort of its row
+  const cmdsOf = (f) => [...fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'mode', f), 'utf8').matchAll(/^ +.* -> (glm_\w+) [^\n]*?: (glm -p [^\n]*?--effort \w+ "<task>")/gm)]
+    .map((m) => [m[1], (m[2].match(/--effort (\w+)/) || [])[1], m[2].split('--effort').length - 1, /--model haiku/.test(m[2])]);
+  assert.deepStrictEqual(cmdsOf('SAVER-L3.md'), [['glm_fast_model', 'low', 1, true], ['glm_fast_model', 'low', 1, true], ['glm_fast_model', 'medium', 1, true], ['glm_fast_model', 'medium', 1, true], ['glm_model', 'high', 1, false]]);
+  assert.deepStrictEqual(cmdsOf('GLM-SESSION.md'), [['glm_model', 'high', 1, false], ['glm_fast_model', 'high', 1, true], ['glm_fast_model', 'low', 1, true], ['glm_fast_model', 'high', 1, true], ['glm_model', 'max', 1, false]]);
+  // the Kimi reviewer launch passes its --effort through unchanged
+  const k = run('kimi', ['-p', 'x', '--effort', 'max'], { KIMI_API_KEY: 'k' });
+  assert.strictEqual(k.code, 0, k.stderr);
+  assert.deepStrictEqual(k.childArgv.slice(-2), ['--effort', 'max']);
 });
 test('worker --usage counts glm-5.3-flash and glm-5.3 both in the GLM share', () => {
   const sb0 = run('worker', ['--status']);
@@ -909,7 +950,7 @@ test('perm: headless -p with auto from settings, the ccr deepseek entry and the 
   const c = permCtx();
   assert.deepStrictEqual(c.go(['code', '-p', 'x', '--model', 'deepseek-v4-pro', '--permission-mode', 'auto'], 'ccr', { DEEPSEEK_API_KEY: 'k' }).childArgv,
     BYPASS.concat('--settings', DENY, '-p', 'x', '--model', 'deepseek-v4-pro'));
-  assert.deepStrictEqual(c.go(['-p', 'x', '--permission-mode', 'auto'], 'worker', { CC_WORKER_MODE: 'tight' }).childArgv, BYPASS.concat('--settings', DENY, '-p', 'x'));
+  assert.deepStrictEqual(c.go(['-p', 'x', '--permission-mode', 'auto'], 'worker', { CC_WORKER_MODE: 'tight' }).childArgv, BYPASS.concat('--settings', DENY, '-p', 'x', '--effort', 'high'));   // the L3 main session: orchestrator effort high (R4)
   assert.deepStrictEqual(c.go(['-p', 'x', '--permission-mode', 'auto'], 'worker', { CC_WORKER_MODE: 'claude' }).childArgv, ['-p', 'x', '--permission-mode', 'auto']);   // Claude provider
   const s = c.go(['-p', 'x', '--permission-mode', 'auto'], 'split', { PATH: '/nonexistent' });
   assert.ok(s.childArgv === null || s.childArgv.join(' ').includes('--permission-mode auto'), 'split keeps auto');
@@ -1145,4 +1186,184 @@ test('--by-project text rows keep distinguishable tails; no since defaults to 24
   assert.match(rows[1], /alpha\s+glm=50\s+claude=100$/);
   assert.strictEqual(run('worker', ['--usage', '--by-project', '--json'], env).code, 0);
   assert.doesNotMatch(run('worker', ['--usage', '1h'], env).stdout, /by project/);
+});
+
+// --- 1.63.0: worker launches a Claude main session at L2/L3; the GLM 5-hour limit (exit 76); the card-gated fallback marker; the Kimi error log ---
+const NOON = '2026-09-23T12:00:00Z';   // outside the 06:00-10:00 UTC peak window
+const jsonOf = p => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (_) { return null; } };
+const stateFile = (r, name) => path.join(r.dir, 'home', '.claude', 'bajzi', name);
+// A fake claude that writes the given stdout and stderr text and exits with the given code.
+function noisyFake(out, err, code) {
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-fake-')), 'fake-noisy.js');
+  fs.writeFileSync(f, 'const [o, e, c] = JSON.parse(process.argv[2]);\nif (o) process.stdout.write(o);\nif (e) process.stderr.write(e);\nprocess.exit(c);\n');
+  return { CC_CLAUDE_PREFIX_ARGS: JSON.stringify([f, JSON.stringify([out, err, code])]) };
+}
+test('worker launch per level: an interactive worker at L2 starts claude --model opus --effort medium and at L3 claude --model sonnet --effort high, with CC_WORKER_MODE=<mode>', () => {
+  for (const [mode, argv, word] of [['glm', ['--model', 'opus', 'x', '--effort', 'medium'], 'glm'], ['tight', ['--model', 'sonnet', 'x', '--effort', 'high'], 'tight']]) {
+    for (const pick of [{ CC_WORKER_MODE: mode }, { BAJZI_SESSION_LEVEL: mode }]) {
+      const r = run('worker', ['x'], Object.assign({}, pick, { CC_GLM_PEAK_OK: '', CC_ROUTER_NOW: '2026-09-23T07:00:00Z' }));   // 07:00 UTC: inside the peak window
+      assert.strictEqual(r.code, 0, r.stderr);
+      assert.deepStrictEqual(r.rawArgv, argv, mode + ' ' + JSON.stringify(pick));
+      assert.strictEqual(r.childEnv.ANTHROPIC_BASE_URL, undefined, mode + ': a Claude session, GLM is not refused here');
+      assert.strictEqual(r.childEnv.ANTHROPIC_MODEL, undefined);
+      assert.strictEqual(r.childEnv.CC_WORKER_MODE, word, mode);
+      assert.strictEqual(r.childEnv.CC_ROUTER_WORKER, undefined);
+    }
+  }
+  // the level from the machine default file
+  const sb = run('worker', ['--level', '3', '--global']);
+  assert.deepStrictEqual(run('worker', ['x'], { CC_WORKER_MODE_FILE: path.join(sb.dir, 'worker-mode') }).rawArgv, ['--model', 'sonnet', 'x', '--effort', 'high']);
+  // the caller's own flags win, each on its own
+  assert.deepStrictEqual(run('worker', ['x', '--model', 'haiku'], { CC_WORKER_MODE: 'glm' }).rawArgv, ['x', '--model', 'haiku', '--effort', 'medium']);
+  assert.deepStrictEqual(run('worker', ['x', '--effort=low'], { CC_WORKER_MODE: 'tight' }).rawArgv, ['--model', 'sonnet', 'x', '--effort=low']);
+  assert.deepStrictEqual(run('worker', ['x', '--model', 'opus', '--effort', 'max'], { CC_WORKER_MODE: 'tight' }).rawArgv, ['x', '--model', 'opus', '--effort', 'max']);
+});
+test('Amy project (ORCH_AMY_PROJECT=1): an interactive worker launches claude --model sonnet --effort high at every level and the caller\'s own flags win; "0" or unset keeps the per-level launch; -p is unchanged', () => {
+  for (const [mode, word] of [['claude', 'claude'], ['light', 'light'], ['glm', 'glm'], ['tight', 'tight']]) {
+    const r = run('worker', ['x'], { ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: mode, CC_ROUTER_NOW: '2026-09-23T07:00:00Z' });   // inside the peak window: a Claude session is not refused there
+    assert.strictEqual(r.code, 0, r.stderr);
+    assert.deepStrictEqual(r.rawArgv, ['--model', 'sonnet', 'x', '--effort', 'high'], mode);
+    assert.strictEqual(r.childEnv.ANTHROPIC_BASE_URL, undefined, mode + ': a Claude session');
+    assert.strictEqual(r.childEnv.CC_WORKER_MODE, word, mode);
+  }
+  // the caller's own flags win, each on its own
+  assert.deepStrictEqual(run('worker', ['x', '--model', 'opus'], { ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: 'glm' }).rawArgv, ['x', '--model', 'opus', '--effort', 'high']);
+  assert.deepStrictEqual(run('worker', ['x', '--effort', 'medium'], { ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: 'tight' }).rawArgv, ['--model', 'sonnet', 'x', '--effort', 'medium']);
+  // "0" or unset: the per-level launch (Opus medium at L2, pass-through at L0)
+  assert.deepStrictEqual(run('worker', ['x'], { ORCH_AMY_PROJECT: '0', CC_WORKER_MODE: 'glm' }).rawArgv, ['--model', 'opus', 'x', '--effort', 'medium']);
+  assert.deepStrictEqual(run('worker', ['x'], { CC_WORKER_MODE: 'glm' }).rawArgv, ['--model', 'opus', 'x', '--effort', 'medium']);
+  assert.deepStrictEqual(run('worker', ['x'], { ORCH_AMY_PROJECT: '0', CC_WORKER_MODE: 'claude' }).rawArgv, ['x']);
+  // a print launch is not an interactive main session
+  const p = run('worker', ['-p', 'x'], { ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: 'glm' });
+  assert.strictEqual(p.childEnv.ANTHROPIC_BASE_URL, 'https://api.z.ai/api/anthropic');
+  assert.deepStrictEqual(p.rawArgv, ['-p', 'x', '--effort', 'medium']);
+});
+test('worker -p at L2/L3 keeps the GLM print launch exactly (provider, args, no level pin); a plain glm launch too; L0/L1 pass through', () => {
+  for (const [n, mode, effort] of [['2', 'glm', 'medium'], ['3', 'tight', 'high']]) {
+    const sb = run('worker', ['--level', n, '--global']);   // the level from the machine default file: the child pins nothing
+    const pick = { CC_WORKER_MODE_FILE: path.join(sb.dir, 'worker-mode') };
+    const p = run('worker', ['-p', 'x'], pick);
+    assert.strictEqual(p.code, 0, p.stderr);
+    assert.strictEqual(p.childEnv.ANTHROPIC_BASE_URL, 'https://api.z.ai/api/anthropic');
+    assert.strictEqual(p.childEnv.CC_WORKER_MODE, undefined, mode + ': a print launch pins no level');
+    assert.strictEqual(p.childEnv.BAJZI_SESSION_LEVEL, undefined);
+    assert.deepStrictEqual(p.rawArgv, ['-p', 'x', '--effort', effort]);
+    const nested = run('worker', ['-p', 'x', '--model', 'opus'], Object.assign({ CLAUDECODE: '1' }, pick));
+    assert.strictEqual(nested.childEnv.ANTHROPIC_BASE_URL, 'https://api.z.ai/api/anthropic');
+    assert.strictEqual(nested.childEnv.CC_WORKER_MODE, undefined);
+    assert.strictEqual(nested.childEnv.CC_ROUTER_WORKER, '1');
+    assert.deepStrictEqual(nested.rawArgv, ['-p', 'x', '--model', 'opus', '--effort', 'medium']);
+  }
+  assert.deepStrictEqual(run('glm', ['-p', 'x', '--model', 'haiku'], { CC_WORKER_MODE: '' }).rawArgv, ['-p', 'x', '--model', 'haiku', '--effort', 'medium']);   // today's top-level GLM print launch
+  for (const mode of ['claude', 'light']) {
+    const r = run('worker', ['x'], { CC_WORKER_MODE: mode });
+    assert.deepStrictEqual(r.rawArgv, ['x'], mode);
+    assert.strictEqual(r.childEnv.CC_WORKER_MODE, mode, mode + ': only what the caller already had');
+  }
+});
+test('--status names what worker starts at this level; --router-help lists --fallback-ok', () => {
+  assert.match(run('worker', ['--status'], { CC_WORKER_MODE: 'tight' }).stdout, /^worker launch\s+claude --model sonnet --effort high\s+\(interactive; worker -p runs on GLM\)$/m);
+  assert.match(run('worker', ['--status'], { CC_WORKER_MODE: 'glm' }).stdout, /^worker launch\s+claude --model opus --effort medium\s+\(interactive; worker -p runs on GLM\)$/m);
+  assert.match(run('worker', ['--status'], { CC_WORKER_MODE: 'tight' }).stdout, /^orchestrator\s+glm-5\.4\[1m\]\s+\(a GLM session: glm, or worker -p\)$/m);
+  assert.match(run('worker', ['--status']).stdout, /^worker launch\s+claude\s+\(the given arguments pass through\)$/m);
+  assert.match(run('worker', ['--status'], { ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: 'light' }).stdout, /^worker launch\s+claude --model sonnet --effort high\s+\(interactive; Amy project: every level\)$/m);
+  assert.match(run('worker', ['--router-help']).stdout, /--fallback-ok/);
+});
+test('the exit-75 message tells an L2/L3 session to post the fallback card and run worker --fallback-ok after approval', () => {
+  const r = run('worker', ['-p', 'x'], Object.assign(peakEnv('2026-09-23T07:00:00Z'), { CC_WORKER_MODE: 'tight' }));
+  assert.strictEqual(r.code, 75);
+  assert.match(r.stderr, /At saver level L2\/L3 stop here and post the fallback card; after the owner approves, run worker --fallback-ok/);
+  assert.doesNotMatch(r.stderr, /no Claude fallback|fallback column/);
+});
+
+test('worker --fallback-ok: exit 64 outside any episode and no marker written; inside the peak window until = the window end; with a future glm-limit reset_at until = reset_at', () => {
+  const none = run('worker', ['--fallback-ok'], { CC_ROUTER_NOW: NOON });
+  assert.strictEqual(none.code, 64);
+  assert.match(none.stderr, /\[worker\] no GLM peak or limit episode now; nothing to approve/);
+  assert.strictEqual(none.childEnv, null);
+  assert.strictEqual(jsonOf(stateFile(none, 'fallback-ok.json')), null);
+  const withLimit = reset_at => {   // a fake HOME that already holds glm-limit.json
+    const h = fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-lim-home-'));
+    fs.mkdirSync(path.join(h, '.claude', 'bajzi'), { recursive: true });
+    fs.writeFileSync(path.join(h, '.claude', 'bajzi', 'glm-limit.json'), JSON.stringify({ reset_at, seen: '2026-12-07T20:00:00.000Z' }));
+    return { h, r: run('worker', ['--fallback-ok'], { HOME: h, USERPROFILE: h, CC_ROUTER_NOW: '2026-12-07T20:30:00Z' }) };
+  };
+  const past = withLimit('2026-12-07T20:00:00.000Z');   // the limit is over
+  assert.strictEqual(past.r.code, 64, past.r.stderr);
+  assert.strictEqual(jsonOf(path.join(past.h, '.claude', 'bajzi', 'fallback-ok.json')), null);
+  const fut = withLimit('2026-12-07T22:27:05.000Z');
+  assert.strictEqual(fut.r.code, 0, fut.r.stderr);
+  assert.deepStrictEqual(jsonOf(path.join(fut.h, '.claude', 'bajzi', 'fallback-ok.json')), { until: '2026-12-07T22:27:05.000Z', reason: 'glm-limit', set: '2026-12-07T20:30:00.000Z' });
+  assert.match(fut.r.stdout, /until 2026-12-07T22:27:05\.000Z \(glm-limit\)/);
+  const peak = run('worker', ['--fallback-ok'], { CC_ROUTER_NOW: '2026-09-23T07:30:00Z' });   // a limit file would not outrank the open window
+  assert.strictEqual(peak.code, 0, peak.stderr);
+  assert.deepStrictEqual(jsonOf(stateFile(peak, 'fallback-ok.json')), { until: '2026-09-23T10:00:00.000Z', reason: 'peak', set: '2026-09-23T07:30:00.000Z' });
+  assert.match(peak.stdout, /until 2026-09-23T10:00:00\.000Z \(peak\)/);
+  // one format, one place: the marker the router wrote is the one the saver guard reads, until the window ends
+  const { check } = require('../../hooks/node/saver-guard');
+  const c = { cwd: fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-sg-')), opts: { env: { CC_WORKER_MODE: 'tight' }, home: path.join(peak.dir, 'home'), now: new Date('2026-09-23T09:59:59Z'), tmpdir: os.tmpdir(), posixTmp: '' } };
+  const dispatch = { session_id: 's', hook_event_name: 'PreToolUse', cwd: c.cwd, tool_name: 'Agent', tool_input: { prompt: 'x', subagent_type: 'bajzi:implementer', model: 'sonnet' } };
+  assert.strictEqual(check(dispatch, c.opts), null, 'inside the approved window');
+  c.opts.now = new Date('2026-09-23T10:00:00Z');
+  assert.match(String(check(dispatch, c.opts).reason), /^saver-guard: this session is at L3 but runs on Claude/);
+});
+
+const LIMIT_LINE = 'API Error: Request rejected (429) · [1308][Usage limit reached for 5 hour. Your limit will reset at 2026-12-08 06:27:05][req-7f3a]\n';
+const OUR_LINE = /\[glm\] GLM 5-hour limit until 2026-12-07T22:27:05\.000Z -- post the fallback card \(worker --fallback-ok after approval\)\n/;
+test('GLM 5-hour limit: a print launch whose output carries [1308] (stdout, stderr, after other output, glm or worker -p, split across chunks) passes its bytes through, writes glm-limit.json with the reset time in UTC and exits 76', () => {
+  for (const [entry, mode] of [['glm', ''], ['worker', 'tight']]) {
+    for (const [out, err] of [[LIMIT_LINE, ''], ['', LIMIT_LINE], ['partial answer\n', 'warn\n' + LIMIT_LINE + 'after\n']]) {
+      const r = run(entry, ['-p', 'x'], Object.assign({}, noisyFake(out, err, 1), { CC_WORKER_MODE: mode, CC_ROUTER_NOW: '2026-12-07T20:00:00Z' }));
+      assert.strictEqual(r.code, 76, entry + ' ' + JSON.stringify([out, err]) + ' ' + r.stderr);
+      assert.strictEqual(r.stdout, out, 'stdout byte-identical');
+      assert.strictEqual(r.stderr.replace(OUR_LINE, ''), err, 'stderr byte-identical around our one line');
+      assert.match(r.stderr, OUR_LINE);
+      assert.deepStrictEqual(jsonOf(stateFile(r, 'glm-limit.json')), { reset_at: '2026-12-07T22:27:05.000Z', seen: '2026-12-07T20:00:00.000Z' });   // 06:27:05 at UTC+8 = 22:27:05 UTC the day before
+    }
+  }
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-fake-')), 'fake-split.js');   // the line arrives in two chunks
+  fs.writeFileSync(f, 'process.stdout.write(' + JSON.stringify(LIMIT_LINE.slice(0, 70)) + '); setTimeout(() => { process.stdout.write(' + JSON.stringify(LIMIT_LINE.slice(70)) + '); process.exit(1); }, 60);\n');
+  const s = run('glm', ['-p', 'x'], { CC_CLAUDE_PREFIX_ARGS: JSON.stringify([f]) });
+  assert.strictEqual(s.code, 76, s.stderr);
+  assert.strictEqual(s.stdout, LIMIT_LINE);
+  assert.strictEqual(jsonOf(stateFile(s, 'glm-limit.json')).reset_at, '2026-12-07T22:27:05.000Z');
+});
+test('GLM launch without a readable [1308]: the child exit code passes and no glm-limit.json is written; an interactive launch is not read', () => {
+  const ok = run('glm', ['-p', 'x'], noisyFake('done\n', '', 0));
+  assert.strictEqual(ok.code, 0, ok.stderr);
+  assert.strictEqual(ok.stdout, 'done\n');
+  assert.strictEqual(jsonOf(stateFile(ok, 'glm-limit.json')), null);
+  assert.strictEqual(run('glm', ['-p', 'x'], noisyFake('bad\n', '', 3)).code, 3, 'the child exit code is returned as before');
+  const inter = run('glm', ['x'], noisyFake(LIMIT_LINE, '', 1));   // interactive: stdio inherit
+  assert.strictEqual(inter.code, 1, inter.stderr);
+  assert.strictEqual(inter.stdout, LIMIT_LINE);
+  assert.strictEqual(jsonOf(stateFile(inter, 'glm-limit.json')), null);
+  const bare = run('glm', ['-p', 'x'], noisyFake('[1308][Usage limit reached for 5 hour.]\n', '', 1));   // no reset time in the line
+  assert.strictEqual(bare.code, 76, bare.stderr);
+  assert.match(bare.stderr, /\[glm\] GLM 5-hour limit -- post the fallback card \(worker --fallback-ok after approval\)\n$/);
+  assert.strictEqual(jsonOf(stateFile(bare, 'glm-limit.json')), null);
+});
+test('the limit a print launch reported opens the fallback: worker --fallback-ok then runs until that reset time', () => {
+  const h = fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-lim-home-'));
+  const hit = run('glm', ['-p', 'x'], Object.assign({ HOME: h, USERPROFILE: h, CC_ROUTER_NOW: '2026-12-07T20:00:00Z' }, noisyFake(LIMIT_LINE, '', 1)));
+  assert.strictEqual(hit.code, 76, hit.stderr);
+  const ok = run('worker', ['--fallback-ok'], { HOME: h, USERPROFILE: h, CC_ROUTER_NOW: '2026-12-07T20:05:00Z' });
+  assert.strictEqual(ok.code, 0, ok.stderr);
+  assert.deepStrictEqual(jsonOf(path.join(h, '.claude', 'bajzi', 'fallback-ok.json')), { until: '2026-12-07T22:27:05.000Z', reason: 'glm-limit', set: '2026-12-07T20:05:00.000Z' });
+});
+test('kimi: a failed launch appends its exit code and the last 40 output lines to ~/.claude/bajzi/logs/kimi-errors.log; a clean one writes nothing', () => {
+  const many = Array.from({ length: 60 }, (_, i) => 'line ' + (i + 1)).join('\n') + '\n';
+  const bad = run('kimi', ['-p', 'x'], Object.assign({ KIMI_API_KEY: 'kk' }, noisyFake(many, 'boom\n', 2)));
+  assert.strictEqual(bad.code, 2, bad.stderr);
+  assert.strictEqual(bad.stdout, many, 'the output is unchanged');
+  const log = fs.readFileSync(stateFile(bad, path.join('logs', 'kimi-errors.log')), 'utf8');
+  assert.match(log, /^\n=== \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z exit=2 model=kimi-k3\n/);
+  assert.match(log, /\nline 22\n/);   // 60 lines + boom: the last 40
+  assert.match(log, /\nline 60\n/);
+  assert.match(log, /\nboom\n/);
+  assert.ok(!/\nline 21\n/.test(log), 'the last 40 lines only');
+  const ok = run('kimi', ['-p', 'x'], Object.assign({ KIMI_API_KEY: 'kk' }, noisyFake('findings\n', '', 0)));
+  assert.strictEqual(ok.code, 0, ok.stderr);
+  assert.strictEqual(ok.stdout, 'findings\n');
+  assert.strictEqual(fs.existsSync(stateFile(ok, path.join('logs', 'kimi-errors.log'))), false);
 });

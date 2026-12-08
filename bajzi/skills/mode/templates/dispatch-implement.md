@@ -1,4 +1,4 @@
-model: sonnet - implementing a specified slice with TDD, risk-bearing slices included (bajzi:implementer-risk, effort high: a failing test per changed branch). Opus only reviews. File count alone is not risk.
+model: glm-flash - implementing a simple (Tier 2/3) slice with TDD, via glm -p. A Tier 1 or risk-bearing slice (locks, concurrency, quotas, auth, money, migrations, destructive scripts; file count alone is not risk) -> glm (glm_model): a failing test per changed branch. No Claude writer at a saver level (L1-L3): the saver guard refuses bajzi:implementer and bajzi:implementer-risk, bar one case: at L2 and L3, after the owner's fallback card (`worker --fallback-ok`), they are the fallback with model haiku or sonnet at L2, sonnet at L3; L0 only (`worker --level 0`): sonnet.
 
 Use this template to dispatch the implementer for one slice.
 

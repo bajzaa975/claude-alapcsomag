@@ -132,10 +132,15 @@ implement and fix end with a pacing sentence; review, debugging and documents br
 
 Day-run's GLM rung has four levels, set with `worker --level 0|1|2|3` (0 `claude`, 1
 `light`, 2 `glm`, 3 `tight`). Each level moves more task classes onto the Z.ai GLM models:
-L1 sends only the flash classes (locate, tests/lint/build, long-file summaries), L2 adds
-long documents, implementation slices and first-round fixes, L3 runs the whole session on
-GLM and queues the Opus reviews instead of holding them. Orchestration, debugging and
-every review stay Anthropic except at L3, where a review is queued, never downgraded.
+at L1-L3 no Claude model writes code: locate, tests/lint/build, long-file summaries and the
+simple (Tier 2/3) slices with their fixes run on the flash model; a Tier 1 or risk-bearing
+slice, its fix rounds and debugging run on `glm_model` (at L1 debugging is the main agent's
+own work or `glm -p`). Claude keeps the main agent (Opus at L1 and L2, Sonnet at L3) and, at L1,
+haiku for search/locate; the saver guard refuses every Claude writer sub-agent from L1 up (own
+code writes from L2 up). Every review goes to the external Kimi reviewer; its Claude fallback is the `reviewer` agent
+on sonnet. Exception: at L1 every review stays on that `reviewer` agent (sonnet, effort high),
+whatever the reviewer switch says; at L1 and L2 the review effort is always high. L2 has a routing table too: GLM first at effort high on either rung, and a Claude fallback column (Haiku for the flash classes, Sonnet for the GLM classes, effort high). L3 is a Claude main session on Sonnet with its own table: locate and tests/lint/build on the flash model at effort low, a long-file read and a simple slice at effort medium, a Tier 1 slice, debugging and long documents on `glm_model` at effort high; a normal check (code the flash model wrote) runs on GLM-5.4, a critical one (code GLM-5.4 wrote, explicit Tier 1) on Kimi. At both levels the Claude fallback column opens only after the owner's fallback card (`worker --fallback-ok`, one card per GLM peak or limit episode): a `glm` exit 75 or 76 parks the task, any other GLM failure gets one fresh GLM retry and then parks; the saver guard passes the three writer agents only with model haiku or sonnet at L2, sonnet at L3, stated on the dispatch. A Kimi limit moves the check to GLM-5.4 at effort xhigh; only when GLM is at peak or limit too does the card decide about the Claude reviewer. A session started with `glm` runs wholly on GLM (`glm-5.4[1m]`, effort high) with its own table and reviews on Kimi (a failed Kimi launch: GLM-5.4 at effort max); every fallback condition parks the task there, and only a night run still queues its reviews. L0
+(`worker --level 0`) is the all-Claude override.
 `worker --status` shows the active level; `worker --usage <since> --until <t>` reports the
 Anthropic/GLM weighted-token split. The shim behind these commands is documented in
 `bin/README.md`.

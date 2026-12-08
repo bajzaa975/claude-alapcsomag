@@ -545,9 +545,10 @@
   "bajzi_config": {
     "path": "~/.claude/bajzi/config.json",
     "reviewer_models": [
-      "claude-opus-5-5"
+      "claude-opus-5-5",
+      "claude-sonnet-5-5"
     ],
-    "note": "The reviewer allow-list (spec Invariant 3), the ONLY place a reviewer model id is pinned. ORDERED: entry [0] is the launch default (drain, night-run orchestrator, day-run restart). Only claude- ids; any other entry voids the whole list. /bajzi:setup writes {\"reviewer_models\": [...]} to path when it is missing or invalid; a valid file that differs is drift (the owner's local swap), overwritten only on the owner's word."
+    "note": "The reviewer allow-list (spec Invariant 3), the ONLY place a reviewer model id is pinned. ORDERED: entry [0] is the MAIN-SESSION launch default (night-run orchestrator, supervisor tick, day-run restart); no reviewer dispatch takes entry [0]: reviews go to the external reviewer (Kimi) and the Claude fallback is the bajzi:reviewer agent on Sonnet (entry [1]). Known cost: a review run on entry [0] passes the served-model check unflagged. Only claude- ids; any other entry voids the whole list. /bajzi:setup writes {\"reviewer_models\": [...]} to path when it is missing or invalid; a valid file that differs is drift (the owner's local swap), overwritten only on the owner's word."
   },
   "statusline": {
     "install": "node \"${CLAUDE_PLUGIN_ROOT}/skills/setup/install-statusline.js\"",

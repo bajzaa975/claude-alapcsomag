@@ -1,24 +1,36 @@
-SAVER LEVEL L2 (glm, optimized). `worker --level 1` = light, `--level 3` = tight, `--level 0` = all Claude.
-FLASH RUNG (glm_fast_model): locate/map, tests/lint/build/shellcheck, read a file > 300 lines (summary only).
-  Dispatch = Bash:  glm -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" --model haiku "<full task text>"
-GLM RUNG (glm_model): documents > 100 lines, implement a specified slice / TDD, fix review findings round 1.
-  Dispatch = Bash:  glm -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" "<full task text>"   (add --output-format json when you need usage;
-  run_in_background for anything over ~1 minute -- EXCEPT in a headless `claude -p` session, or
+SAVER LEVEL L2 (glm, optimized): a Claude main session. `worker --level 1` = light, `--level 3` = tight, `--level 0` = all Claude.
+L2 TABLE, task -> GLM rung, effort -> Claude fallback (the last column runs only after the owner's card approval, FALLBACK below):
+  main session -> Claude Opus, effort medium (never writes code, never checks).
+  locate / map / search -> glm_fast_model (flash), effort high: glm -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" --model haiku --effort high "<task>" -> Claude Haiku, effort high (read-only Explore/Agent, model haiku)
+  tests/lint/build, a file > 300 lines (summary only) -> glm_fast_model (flash), effort high: glm -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" --model haiku --effort high "<task>" -> Claude Haiku, effort high
+  implement OR fix a simple (Tier 2/3) slice -> glm_fast_model (flash), effort high: glm -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" --model haiku --effort high "<task>" -> bajzi:implementer / bajzi:fixer with model haiku, effort high
+  a Tier 1 or risk-bearing slice (writing and fixing it), debugging, documents > 100 lines -> glm_model (glm-5.4), effort high: glm -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" --effort high "<task>" -> bajzi:implementer-risk / bajzi:fixer with model sonnet, effort high
+  review / check, every tier -> Kimi external reviewer (dispatch.md `## External reviewer`), effort high for every tier, whatever `FC effort` prints (checker != writer applies) -> (Kimi limit) GLM-5.4 at effort xhigh -> (GLM down too: card) bajzi:reviewer with model sonnet, effort high. Whether Kimi honours `--effort` is unverified.
+  (run_in_background for anything over ~1 minute -- EXCEPT in a headless `claude -p` session, or
   when the result decides your last action: there wait in the foreground, or the turn ends and the
   task is killed before you act on it).
-MODELS: a top-level GLM session = glm_orchestrator_model (glm-5.4[1m], effort medium); its sub-agents and every `glm -p`
-dispatch = glm_model (GLM rung, glm-5.4[1m], effort medium) / glm_fast_model (flash rung, glm-5.3-flash).
+The main session never runs search/map, tests/lint/build or reads a file > 300 lines itself: always the GLM Flash dispatch.
+FALLBACK (never on your own): `glm` exits 75 (Z.ai peak window) or 76 (GLM 5-hour limit) -> park the task and post ONE owner card per
+episode (non-blocking; default = no fallback, the task parks): "run the fallback column of the table until <episode end>?". The owner approves
+-> run `worker --fallback-ok` -> the table's Claude fallbacks run until the episode ends. No new card per task.
+  Any other GLM failure: fresh GLM r2, then park. No Claude fallback.
+  Kimi reviewer: a recognised limit (5-hour or monthly) -> GLM-5.4 at effort xhigh on the external path; GLM at peak or limit too -> the card
+  -> the Claude reviewer fallback of the table. An unrecognised Kimi failure: one Kimi retry -> GLM-5.4 xhigh -> park (its error text is logged
+  to ~/.claude/bajzi/logs/kimi-errors.log).
+  AUTOPILOT / NIGHT: a night run stays GLM-only: every fallback condition (peak, limit) parks the task and the morning report lists it.
+  Autopilot needs no card: on 75/76 it runs the Claude fallback column of the table on its own until the episode ends (log the switch in the
+  autopilot decision log).
+CHECKER != WRITER: code Flash wrote (Tier 2/3, unknown tier) -> GLM-5.4 checks it; anything GLM-5.4 wrote (Tier 1, debugging, documents > 100
+lines) -> Kimi checks it. Unknown tier counts as normal. Kimi limit on Tier 1: a GLM-5.4 xhigh self-check is enough for DONE; the
+closing/release report says so in one line.
+MODELS: glm_model = the GLM rung (glm-5.4), glm_fast_model = the flash rung (glm-5.3-flash). A `glm -p` line runs the model and the effort it names (high on both rungs here).
 NOTE: glm-5.3-flash (flash rung) was about 10x slower than Claude Sonnet on wall time in a small sample; verify its output like any worker's. Keep GLM dispatches FOREGROUND in a
 headless session, and size night budgets for that.
 The worker cannot see this session: give it the repo path, file paths, acceptance criteria and the
 <=40-line report contract in the prompt.
 If no day-run routing table is in your context, everything not listed here stays on your session's model.
-UNCHANGED, still Anthropic exactly as in the table: risk-bearing slices (sonnet, bajzi:implementer-risk), every review
-(REVIEWER, the reviewer allow-list), and all ORCH-ONLY work. Debugging stays opus here, even with a repro.
-ESCALATION LADDER for the GLM-rung classes becomes: glm r1 -> fresh glm r2 -> ORCH r3 -> park (no opus rung: opus only reviews; a review fix has one wave, then the close). No sonnet rung: the saver guard blocks Claude writer agents.
-On a Claude session at L2/L3 the saver guard blocks your own code writes (Edit/Write and the shell write forms) and the writer agents; that is by design, not something to work around. You may write `.md` files yourself, a design doc or spec included, except under skills/, agents/, commands/, hooks/ or as SKILL.md; the owner may list other files in `~/.claude/bajzi/saver-data-paths`. Any other file you author (code, another format): write it under runtime/ (allowed), then have `glm -p` copy it byte-for-byte to its place (cp, then cmp).
-PEAK: if `glm` exits 75 (Z.ai peak window), do that task on the Claude model the day-run table names
-(flash classes -> haiku, glm classes -> sonnet); do not retry GLM until the window closes.
+UNCHANGED, still Anthropic: the main agent (Opus) and all ORCH-ONLY work. Opus never writes code and never reviews.
+GUARD: at L1 and L3 the saver guard refuses every Claude writer agent (bajzi:implementer, bajzi:implementer-risk, bajzi:fixer, general-purpose). At L2 it passes those three only as the FALLBACK above, with model haiku or sonnet stated on the dispatch (an id of theirs too; refused with no model or opus, general-purpose always refused), and they edit inside the project only. At L2/L3 it also blocks your own code writes (Edit/Write and the shell write forms); that is by design, not something to work around. You may write `.md` files yourself, a design doc or spec included, except under skills/, agents/, commands/, hooks/ or as SKILL.md; the owner may list other files in `~/.claude/bajzi/saver-data-paths`. Any other file you author (code, another format): write it under runtime/ (allowed), then have `glm -p` copy it byte-for-byte to its place (cp, then cmp).
 Dispatch first line: model: glm -- saver mode.   DAY-RUN.log: model=glm.
 After superpowers:writing-plans never ask the execution method; use superpowers:subagent-driven-development + the bajzi review loop (one review per sprint).
 CLOSING REPORT: run `worker --usage <session start ISO>` and paste its last two lines.

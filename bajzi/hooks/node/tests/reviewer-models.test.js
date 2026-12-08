@@ -73,7 +73,7 @@ test('live rules/prompt files name no version-named model (reviewer prose goes t
     'skills/night-run/templates/BRIEF.md.tmpl', 'skills/night-run/templates/config.env.tmpl',
     'skills/night-run/run.sh', 'skills/night-run/SKILL.md', 'skills/mode/SKILL.md',
     'skills/mode/DAY-RUN-RULES.md', 'skills/mode/SAVER-L1.md', 'skills/mode/SAVER-RULES.md',
-    'skills/mode/SAVER-L3.md', 'skills/mode/GLM-WORKER.md', 'skills/mode/templates/dispatch-review.md',
+    'skills/mode/SAVER-L3.md', 'skills/mode/GLM-SESSION.md', 'skills/mode/GLM-WORKER.md', 'skills/mode/templates/dispatch-review.md',
   ];
   const re = /\b(?:opus|fable|sonnet|haiku)[ -]?\d|claude-(?:opus|fable|sonnet|haiku)/gi;
   const hits = [];
@@ -85,12 +85,17 @@ test('live rules/prompt files name no version-named model (reviewer prose goes t
   assert.deepStrictEqual(hits, []);
 });
 
-// F5: the review dispatch template's model line is the allow-list entry, not a model alias.
-test('dispatch-review.md launches REVIEWER (allow-list [0]), never a bare alias', () => {
+// F5: the review dispatch template's model line names the reviewer dispatch.md resolves (the
+// external Kimi reviewer, else the Agent reviewer on sonnet), never allow-list entry [0] (the
+// main-session launch default, which no reviewer takes).
+test('dispatch-review.md names the dispatch.md reviewer, never allow-list [0]', () => {
   const f = path.join(__dirname, '..', '..', '..', 'skills', 'mode', 'templates', 'dispatch-review.md');
   const first = fs.readFileSync(f, 'utf8').split(/\r?\n/)[0];
-  assert.match(first, /^model: REVIEWER \(reviewer allow-list \[0\]\)/);
-  assert.doesNotMatch(first, /\b(?:opus|fable|sonnet|haiku)\b/i);
+  assert.match(first, /^model: REVIEWER \(/);
+  assert.match(first, /per dispatch\.md `## External reviewer`: the external Kimi reviewer, at L3 also GLM-5\.4 for a normal check/);
+  assert.match(first, /bajzi:reviewer on sonnet, effort high/);
+  assert.doesNotMatch(first, /allow-list/);
+  assert.doesNotMatch(first, /\b(?:opus|fable|haiku)\b/i);
 });
 
 test('offListServed: sub-agent transcript models, <synthetic> skipped, resolvedModel fallback, bad shapes', () => {

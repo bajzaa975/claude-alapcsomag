@@ -1,7 +1,10 @@
 'use strict';
-// saver-guard.js: an L2/L3 session on an Anthropic provider may not write code itself; GLM writes.
+// saver-guard.js: an L2/L3 session on an Anthropic provider may not write code itself; GLM writes. From L1 up
+// it refuses every Claude writer sub-agent (GLM-only coders), with one exception, the card-gated fallback: while the
+// owner's marker exists (worker --fallback-ok), the three fallback writers pass at L2 and L3 (haiku or sonnet at L2,
+// sonnet only at L3) and edit inside the project (T6, T7). Inside the Z.ai peak window every block stays a block.
 // Every check() call gets an injected env, home, tmpdir and clock: never process.env (the worker
-// shim exports BAJZI_SESSION_LEVEL) and never the real time (the Z.ai peak window relaxes denies).
+// shim exports BAJZI_SESSION_LEVEL) and never the real time.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -12,6 +15,10 @@ const { check } = require('../saver-guard');
 const NOON = new Date('2026-10-06T12:00:00Z');   // outside the 06:00-10:00 UTC peak
 const PEAK = new Date('2026-10-06T07:00:00Z');
 const GLM_URL = 'https://api.z.ai/api/anthropic';
+// The owner's fallback marker (worker --fallback-ok writes it under <home>/.claude/bajzi/): by default valid at NOON and at PEAK.
+const FALLBACK = c => path.join(c.home, '.claude', 'bajzi', 'fallback-ok.json');
+const marker = (c, until = '2026-10-06T13:00:00.000Z', reason = 'peak') => put(FALLBACK(c), JSON.stringify({ until, reason, set: '2026-10-06T06:30:00.000Z' }));
+const EXPIRED = '2026-10-06T11:00:00.000Z';
 
 // Separate dirs: a cwd under the injected tmpdir would make every write "allowed".
 function ctx(env = {}, now = NOON) {
@@ -48,13 +55,219 @@ test('gate: day-run in <home>/.claude/bajzi-mode opens it; an existing <cwd>/run
   isDeny(edit(c, 'src/x.js'), 'cwd day-run');
 });
 
-test('L0 and L1: null', () => {
-  for (const lvl of ['claude', 'light', 'nonsense']) {
+test('L0: null', () => {
+  for (const lvl of ['claude', 'nonsense']) {
     const c = ctx({ CC_WORKER_MODE: lvl });
     assert.strictEqual(edit(c, 'src/x.js'), null, lvl);
     assert.strictEqual(agent(c, 'general-purpose'), null, lvl);
     assert.strictEqual(bash(c, 'sed -i s/a/b/ x.js'), null, lvl);
   }
+});
+
+const SAVER_LEVELS = [['light', 1], ['glm', 2], ['tight', 3]];
+const withModel = (c, t, model, tool = 'Agent') => call(c, tool, { prompt: 'x', subagent_type: t, model, effort: 'high' });
+
+test('GLM-only coders T1/T2: at L1, L2 and L3 Explore (Haiku locate) and bajzi:reviewer (the Sonnet fallback) pass', () => {
+  for (const [lvl] of SAVER_LEVELS) {
+    const c = ctx({ CC_WORKER_MODE: lvl });
+    for (const tool of ['Agent', 'Task']) {
+      assert.strictEqual(agent(c, 'Explore', tool), null, `${lvl} ${tool} Explore`);
+      assert.strictEqual(withModel(c, 'Explore', 'haiku', tool), null, `${lvl} ${tool} Explore haiku`);
+      for (const t of ['bajzi:reviewer', 'BAJZI:Reviewer']) {
+        assert.strictEqual(withModel(c, t, 'sonnet', tool), null, `${lvl} ${tool} ${t} sonnet`);
+        assert.strictEqual(withModel(c, t, 'opus', tool), null, `${lvl} ${tool} ${t} opus: any model, the guard judges the type`);
+      }
+    }
+    assert.strictEqual(logOf(c), '');
+  }
+});
+
+const WRITERS = ['bajzi:implementer', 'bajzi:implementer-risk', 'implementer-risk', 'BAJZI:Implementer-Risk', 'bajzi:fixer'];
+const NOT_FALLBACK_MODELS = [undefined, '', 'opus', 'claude-opus-5-5', 'haikux', 'sonnet-fast', 'fable', 'haiku,opus'];
+// Every writer deny opens with its level; the L1 text is the L1 rule (the next test), L2/L3 carry the card-gated fallback.
+const AT_LEVEL = n => new RegExp(`saver-guard: this session is at L${n} ${n >= 2 ? 'but runs on Claude' : '\\(light\\)'}`);
+
+test('GLM-only coders T3: without the fallback marker general-purpose is refused at L1, L2 and L3, and the three writer agents with no model, on opus or in any other form', () => {
+  for (const [lvl, n] of SAVER_LEVELS) {
+    for (const env of [{ CC_WORKER_MODE: lvl }, { CC_WORKER_MODE: lvl, ANTHROPIC_BASE_URL: 'https://api.anthropic.com/' }]) {
+      const c = ctx(env);
+      for (const tool of ['Agent', 'Task']) {
+        for (const model of ['haiku', 'sonnet', 'opus', undefined]) {
+          const d = model === undefined ? agent(c, 'general-purpose', tool) : withModel(c, 'general-purpose', model, tool);
+          isDeny(d, `${lvl} ${tool} general-purpose ${model}`);
+          assert.match(d.reason, AT_LEVEL(n));
+        }
+        for (const t of WRITERS) {
+          for (const model of [...NOT_FALLBACK_MODELS, 'haiku', 'sonnet']) {
+            const d = withModel(c, t, model, tool);
+            isDeny(d, `${lvl} ${tool} ${t} "${model}"`);
+            assert.match(d.reason, AT_LEVEL(n));
+            if (n >= 2) assert.match(d.reason, /GLM peak or limit: the owner approves on a card, then run worker --fallback-ok, and the Claude fallback writers pass until the episode ends/);
+          }
+        }
+      }
+    }
+  }
+});
+
+// The L1 writer deny gives the L1 rule: at L1 no marker opens a writer agent, so the text promises no card-gated fallback. L2/L3 keep theirs.
+test('the writer-agent deny at L1 carries the L1 rule, with a valid marker and in the peak window too; L2/L3 keep the card-gated text', () => {
+  const l2 = ctx({ CC_WORKER_MODE: 'glm' }), l3 = ctx({ CC_WORKER_MODE: 'tight' });
+  for (const now of [NOON, PEAK]) {
+    const l1 = ctx({ CC_WORKER_MODE: 'light' }, now), marked = ctx({ CC_WORKER_MODE: 'light' }, now);
+    marker(marked);
+    for (const tool of ['Agent', 'Task']) {
+      for (const t of [...WRITERS, 'general-purpose']) {
+        const d = withModel(l1, t, 'sonnet', tool);
+        isDeny(d, `L1 ${tool} ${t}`);
+        assert.match(d.reason, /^saver-guard: this session is at L1 \(light\), where a Claude writer sub-agent is refused/);
+        assert.match(d.reason, /code goes to glm -p /);
+        assert.match(d.reason, /after the owner approves, the main session does the task itself in its own thread, never a writer agent/);
+        assert.doesNotMatch(d.reason, /fallback-ok|Writing code is GLM's job|fallback writers pass/);
+        assert.strictEqual(withModel(marked, t, 'sonnet', tool).reason, d.reason, 'the marker changes nothing at L1, the text included');
+        for (const c of [l2, l3]) {
+          const r = withModel(c, t, 'sonnet', tool).reason;
+          assert.match(r, /Writing code is GLM's job here.*then run worker --fallback-ok, and the Claude fallback writers pass/);
+          assert.notStrictEqual(r, d.reason, `${c.opts.env.CC_WORKER_MODE} keeps its own text`);
+        }
+      }
+    }
+  }
+});
+
+// Card-gated fallback: the owner approved a GLM peak or limit episode (the marker). The writer agents pass with model haiku or sonnet
+// stated on the dispatch (an id of theirs, the [1m] suffix, any case) at L2, with sonnet only at L3.
+test('Card-gated fallback T6: with a valid marker a writer agent passes at L2 (haiku or sonnet) and at L3 (sonnet only); at L1, without a marker or with an expired one it is refused', () => {
+  const MODELS = ['haiku', 'sonnet', 'claude-haiku-4-5', 'claude-sonnet-5-5', 'claude-sonnet-4-5-20250929', 'sonnet[1m]', 'HAIKU', ' Sonnet '];
+  for (const tool of ['Agent', 'Task']) {
+    for (const t of WRITERS) {
+      for (const model of MODELS) {
+        const sonnet = /^(?:claude-)?sonnet/i.test(model.trim());
+        const l2 = ctx({ CC_WORKER_MODE: 'glm' }); marker(l2);
+        assert.strictEqual(withModel(l2, t, model, tool), null, `L2 ${tool} ${t} ${model}`);
+        const l3 = ctx({ CC_WORKER_MODE: 'tight' }); marker(l3);
+        if (sonnet) assert.strictEqual(withModel(l3, t, model, tool), null, `L3 ${tool} ${t} ${model}`);
+        else isDeny(withModel(l3, t, model, tool), `L3 ${tool} ${t} ${model}: sonnet only`);
+        assert.strictEqual(logOf(l2), '', 'a fallback dispatch is allowed, not logged');
+        if (sonnet) assert.strictEqual(logOf(l3), '', 'L3 sonnet dispatch: allowed, not logged');
+        else assert.match(logOf(l3), new RegExp(`\\tcause=blocked\\ttool=${tool}\\n$`), 'an L3 haiku dispatch is a counted deny');
+        isDeny(withModel(ctx({ CC_WORKER_MODE: 'light' }), t, model, tool), `L1 ${tool} ${t} ${model}`);
+        const lit = ctx({ CC_WORKER_MODE: 'light' }); marker(lit);
+        isDeny(withModel(lit, t, model, tool), `L1 ${tool} ${t} ${model}: the marker changes nothing at L1`);
+        for (const lvl of ['glm', 'tight']) {
+          isDeny(withModel(ctx({ CC_WORKER_MODE: lvl }), t, model, tool), `${lvl} ${tool} ${t} ${model}: no marker`);
+          const old = ctx({ CC_WORKER_MODE: lvl }); marker(old, EXPIRED);
+          isDeny(withModel(old, t, model, tool), `${lvl} ${tool} ${t} ${model}: expired marker`);
+        }
+      }
+    }
+    // with the marker: opus and no model are still refused, and so is everything that is not a writer agent of the table
+    for (const lvl of ['glm', 'tight']) {
+      const c = ctx({ CC_WORKER_MODE: lvl }); marker(c);
+      for (const t of WRITERS) for (const model of NOT_FALLBACK_MODELS) isDeny(withModel(c, t, model, tool), `${lvl} ${tool} ${t} "${model}"`);
+      for (const [t, model] of [['general-purpose', 'haiku'], ['general-purpose', 'sonnet'], ['implementer-risky', 'haiku'], ['bajzi:implementer-risk-x', 'sonnet']]) {
+        isDeny(withModel(c, t, model, tool), `${lvl} ${tool} ${t} ${model}`);
+      }
+    }
+    assert.strictEqual(withModel(ctx({ CC_WORKER_MODE: 'claude' }), 'general-purpose', 'opus', tool), null, 'L0: everything passes');
+  }
+});
+
+// The fallback writer may edit what it was dispatched for: its own Edit/Write passes at L2 and L3, INSIDE the project only. The main
+// thread's own Edit stays denied (T5), and every other sub-agent's too.
+test('Card-gated fallback T7: with a valid marker the writer sub-agent edits inside the project at L2 and L3; outside it, .git, protected files and other agents stay denied; without the marker no sub-agent edits', () => {
+  for (const lvl of ['glm', 'tight']) for (const extra of [{ BAJZI_SANDBOX: '1' }, {}]) {
+    const tag = `${lvl} ${JSON.stringify(extra)}`;
+    const c = ctx(Object.assign({ CC_WORKER_MODE: lvl }, extra)); marker(c);
+    const w = (f, e) => call(c, 'Write', { file_path: f, content: 'x' }, e);
+    for (const t of WRITERS) {
+      assert.strictEqual(edit(c, 'src/x.js', { agent_id: 'a1', agent_type: t }), null, `${tag} ${t} edit`);
+      assert.strictEqual(w(path.join(c.cwd, 'lib', 'y.js'), { agent_id: 'a1', agent_type: t }), null, `${tag} ${t} Write`);
+    }
+    assert.strictEqual(logOf(c), '', 'a pass writes nothing to the log');
+    for (const t of ['bajzi:reviewer', 'bajzi:plan-critic', 'Explore', 'general-purpose', 'implementer-risky', 'bajzi:implementer-risk-x']) {
+      isDeny(edit(c, 'src/x.js', { agent_id: 'a1', agent_type: t }), `${tag} ${t} edit`);
+    }
+    // outside the project: no relaxation, not for the fallback writer (in a split session the tmpdir and the rest of ~/.claude too)
+    const outside = [path.join(c.home, '.gitconfig'), '../outside/x.js'];
+    if (extra.BAJZI_SANDBOX) outside.push(path.join(c.tmp, 'x'), path.join(c.home, '.claude', 'CLAUDE.md'));
+    for (const f of outside) isDeny(edit(c, f, { agent_id: 'a1', agent_type: 'bajzi:fixer' }), `${tag} fixer ${f}`);
+    for (const f of ['.git/hooks/pre-commit', '.git/config', '.githooks/pre-commit', 'runtime/worker-mode', '.claude/settings.local.json']) {
+      isDeny(edit(c, f, { agent_id: 'a1', agent_type: 'bajzi:implementer' }), `${tag} implementer ${f}`);
+    }
+    // a shell write by the fallback writer is still judged like any other (in a split session the OS sandbox judges shell writes)
+    if (!extra.BAJZI_SANDBOX) {
+      isDeny(call(c, 'Bash', { command: 'echo x > src/x.js' }, { agent_id: 'a1', agent_type: 'bajzi:implementer' }), `${tag} implementer shell write`);
+      assert.strictEqual(call(c, 'Bash', { command: 'cat > runtime/briefs/x.txt <<EOF\nx\nEOF' }, { agent_id: 'a1', agent_type: 'bajzi:implementer' }), null, `${tag} implementer brief write`);
+    }
+  }
+  // no marker, or an expired one: at L2/L3 no sub-agent agent_type edits (at L1 the Edit tools are not guarded)
+  for (const lvl of ['glm', 'tight']) for (const t of [...WRITERS, 'general-purpose', 'implementer-risky', 'bajzi:implementer-risk-x']) {
+    const c = ctx({ CC_WORKER_MODE: lvl });
+    isDeny(edit(c, 'src/x.js', { agent_id: 'a1', agent_type: t }), `${lvl} ${t} edit`);
+    marker(c, EXPIRED);
+    isDeny(edit(c, 'src/x.js', { agent_id: 'a1', agent_type: t }), `${lvl} ${t} edit, expired marker`);
+  }
+});
+
+test('card-gated fallback: a marker that is unreadable, not JSON, or has no parseable until date opens nothing', () => {
+  for (const lvl of ['glm', 'tight']) for (const text of ['{', '', '{"until":"not a time"}', '{"until":42}', '{"reason":"peak"}']) {
+    const c = ctx({ CC_WORKER_MODE: lvl });
+    put(FALLBACK(c), text);
+    isDeny(withModel(c, 'bajzi:implementer', 'sonnet'), `${lvl} marker ${JSON.stringify(text)}`);
+    isDeny(edit(c, 'src/x.js', { agent_id: 'a1', agent_type: 'bajzi:fixer' }), `${lvl} marker ${JSON.stringify(text)}, edit`);
+  }
+});
+
+test('card-gated fallback: `worker --fallback-ok` is no level change: the guard lets it run at L2 and L3, in the peak window too', () => {
+  for (const lvl of ['glm', 'tight']) for (const now of [NOON, PEAK]) for (const tool of ['Bash', 'PowerShell']) {
+    const c = ctx({ CC_WORKER_MODE: lvl }, now);
+    for (const cmd of ['worker --fallback-ok', 'bash -c "worker --fallback-ok"', '~/.local/bin/worker.cmd --fallback-ok']) {
+      assert.strictEqual(bash(c, cmd, tool), null, `${lvl} ${tool} ${cmd}`);
+    }
+    assert.match(bash(c, 'worker --fallback-ok --level 0', tool).reason, /only the owner may change the saver level/);
+  }
+});
+
+test('GLM-only coders T4: at L0 everything above is allowed (the all-Claude override)', () => {
+  for (const gate of [{ CC_WORKER_MODE: 'claude' }, {}]) {
+    const c = ctx(gate);
+    if (!gate.CC_WORKER_MODE) { put(path.join(c.home, '.claude', 'worker-mode'), 'claude\n'); put(path.join(c.cwd, 'runtime', 'bajzi-mode'), 'day-run\n'); }
+    for (const tool of ['Agent', 'Task']) {
+      for (const t of ['Explore', 'bajzi:reviewer', 'bajzi:implementer', 'bajzi:implementer-risk', 'bajzi:fixer', 'general-purpose']) {
+        assert.strictEqual(withModel(c, t, 'sonnet', tool), null, `${tool} ${t}`);
+      }
+    }
+    assert.strictEqual(edit(c, 'src/x.js'), null, 'main-thread Edit');
+    assert.strictEqual(edit(c, 'src/x.js', { agent_id: 'a1', agent_type: 'bajzi:implementer-risk' }), null, 'risk agent Edit');
+    assert.strictEqual(bash(c, 'sed -i s/a/b/ x.js'), null, 'shell write');
+    assert.strictEqual(logOf(c), '');
+  }
+});
+
+test('GLM-only coders T5: at L1 a main-thread code write still passes (Edit, Write, shell); at L2 it is refused', () => {
+  for (const [lvl, ok] of [['light', true], ['glm', false]]) {
+    const c = ctx({ CC_WORKER_MODE: lvl });
+    const judge = d => { if (ok) assert.strictEqual(d, null, lvl); else isDeny(d, lvl); };
+    judge(edit(c, 'src/x.js'));
+    judge(call(c, 'Write', { file_path: path.join(c.cwd, 'src', 'x.js'), content: 'x' }));
+    judge(call(c, 'MultiEdit', { file_path: 'a.js', edits: [] }));
+    judge(bash(c, 'echo x > src/x.js'));
+    judge(bash(c, "sed -i 's/a/b/' src/x.js", 'PowerShell'));
+    assert.strictEqual(logOf(c), ok ? '' : logOf(c));
+    if (!ok) assert.strictEqual((logOf(c).match(/\tcause=blocked\t/g) || []).length, 5);
+  }
+});
+
+test('GLM-only coders: at L1 the Agent rule needs the open gate and an Anthropic provider', () => {
+  const closed = ctx({});
+  put(path.join(closed.home, '.claude', 'worker-mode'), 'light\n');
+  assert.strictEqual(agent(closed, 'general-purpose'), null, 'gate closed');
+  const zai = ctx({ CC_WORKER_MODE: 'light', ANTHROPIC_BASE_URL: GLM_URL });
+  assert.strictEqual(agent(zai, 'general-purpose'), null, 'GLM provider');
+  const peak = ctx({ CC_WORKER_MODE: 'light' }, PEAK);
+  isDeny(agent(peak, 'general-purpose'), 'L1 peak window: the block stays, only the log word differs');
+  assert.match(logOf(peak), /\tcause=peak\ttool=Agent\n$/);
 });
 
 test('L2 and L3 on Anthropic: file-edit tools deny outside runtime/, ~/.claude/ and tmpdir', () => {
@@ -63,7 +276,7 @@ test('L2 and L3 on Anthropic: file-edit tools deny outside runtime/, ~/.claude/ 
       const c = ctx(env);
       const d = edit(c, 'src/x.js');
       isDeny(d, lvl);
-      assert.strictEqual(d.reason, `saver-guard: this session is at L${n} but runs on Claude (started with plain claude). Writing code is GLM's job here: run it as glm -p with the brief on stdin (Bash run_in_background), or relaunch the session with worker. Risk slices: bajzi:implementer-risk. A design doc or spec you author yourself: write it under runtime/ (allowed), then have glm -p copy it byte-for-byte to its place (cp, then cmp). Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md) and files the owner lists in ~/.claude/bajzi/saver-data-paths are allowed. Owner override: type ! worker --level 0 in the prompt.`);
+      assert.strictEqual(d.reason, `saver-guard: this session is at L${n} but runs on Claude. Writing code is GLM's job here: run it as glm -p with the brief on stdin (Bash run_in_background). Risk slices (Tier 1) and debugging: glm -p on glm_model (glm-5.4). GLM peak or limit: the owner approves on a card, then run worker --fallback-ok, and the Claude fallback writers pass until the episode ends: bajzi:implementer, bajzi:implementer-risk or bajzi:fixer with model haiku or sonnet stated on the dispatch (at L3 sonnet only; never without a model, never opus). Shell writes reach <project>/runtime/ (review briefs, test output). A design doc or spec you author yourself: write it under runtime/ (allowed), then have glm -p copy it byte-for-byte to its place (cp, then cmp). Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md) and files the owner lists in ~/.claude/bajzi/saver-data-paths are allowed. Owner override: type ! worker --level 0 in the prompt.`);
       isDeny(call(c, 'Write', { file_path: path.join(c.cwd, 'a.js'), content: 'x' }), 'Write');
       isDeny(call(c, 'MultiEdit', { file_path: 'a.js', edits: [] }), 'MultiEdit');
       isDeny(call(c, 'NotebookEdit', { notebook_path: 'n.ipynb' }), 'NotebookEdit');
@@ -78,14 +291,13 @@ test('L2 and L3 on Anthropic: file-edit tools deny outside runtime/, ~/.claude/ 
   }
 });
 
-test('the risk implementer sub-agent may edit; every other agent_type may not', () => {
-  const c = ctx({ CC_WORKER_MODE: 'glm' });
-  for (const t of ['bajzi:implementer-risk', 'implementer-risk', 'BAJZI:Implementer-Risk']) {
-    assert.strictEqual(edit(c, 'src/x.js', { agent_id: 'a1', agent_type: t }), null, t);
+test('without the fallback marker no sub-agent agent_type may edit at L3 (or at L2 outside the three fallback writers)', () => {
+  const c = ctx({ CC_WORKER_MODE: 'tight' });
+  for (const t of ['bajzi:implementer-risk', 'implementer-risk', 'BAJZI:Implementer-Risk', 'bajzi:implementer', 'bajzi:fixer', 'general-purpose', 'implementer-risky', 'bajzi:implementer-risk-x']) {
+    isDeny(edit(c, 'src/x.js', { agent_id: 'a1', agent_type: t }), `tight ${t}`);
   }
-  for (const t of ['bajzi:implementer', 'general-purpose', 'implementer-risky', 'bajzi:implementer-risk-x']) {
-    isDeny(edit(c, 'src/x.js', { agent_id: 'a1', agent_type: t }), t);
-  }
+  const l2 = ctx({ CC_WORKER_MODE: 'glm' });
+  for (const t of ['general-purpose', 'implementer-risky', 'bajzi:implementer-risk-x', 'my-implementer-risk', 'fixers']) isDeny(edit(l2, 'src/x.js', { agent_id: 'a1', agent_type: t }), `glm ${t}`);
 });
 
 test('a GLM provider is never touched', () => {
@@ -100,13 +312,13 @@ test('a GLM provider is never touched', () => {
   assert.strictEqual(logOf(c) + logOf(day), '');
 });
 
-test('Agent/Task: only the read-only and risk agents pass', () => {
+test('Agent/Task: only the read-only agents pass', () => {
   const c = ctx({ CC_WORKER_MODE: 'tight' });
   for (const tool of ['Agent', 'Task']) {
-    for (const t of ['bajzi:implementer', 'bajzi:fixer', 'general-purpose', 'claude', 'statusline-setup', 'my-agent', 'explore', 'PLAN', undefined, '']) {
+    for (const t of ['bajzi:implementer', 'bajzi:implementer-risk', 'implementer-risk', 'bajzi:fixer', 'general-purpose', 'claude', 'statusline-setup', 'my-agent', 'explore', 'PLAN', undefined, '']) {
       isDeny(agent(c, t, tool), `${tool} ${t}`);
     }
-    for (const t of ['bajzi:reviewer', 'BAJZI:Reviewer', 'bajzi:implementer-risk', 'bajzi:plan-critic', 'Explore', 'Plan', 'claude-code-guide']) {
+    for (const t of ['bajzi:reviewer', 'BAJZI:Reviewer', 'bajzi:plan-critic', 'Explore', 'Plan', 'claude-code-guide']) {
       assert.strictEqual(agent(c, t, tool), null, `${tool} ${t}`);
     }
   }
@@ -168,16 +380,16 @@ test('every deny appends one cause=blocked line', () => {
   assert.ok(logOf(c).startsWith('2026-10-06T12:00:00Z\t'));
 });
 
-test('peak window: write denies become allows, each logged as cause=peak', () => {
+test('peak window: every block stays a block (the Edit tools, an agent dispatch, a shell write, a PowerShell write), each logged as cause=peak', () => {
   const c = ctx({ CC_WORKER_MODE: 'tight' }, PEAK);
-  assert.strictEqual(edit(c, 'src/x.js'), null);
+  isDeny(edit(c, 'src/x.js'), 'peak Edit');
   assert.strictEqual(logOf(c), '2026-10-06T07:00:00Z\tlevel=tight\tcause=peak\ttool=Edit\n');
-  assert.strictEqual(agent(c, 'general-purpose'), null);
-  assert.strictEqual(bash(c, 'sed -i s/a/b/ x.js'), null);
-  assert.strictEqual(bash(c, 'Set-Content x.js 1', 'PowerShell'), null);
+  isDeny(agent(c, 'general-purpose'), 'peak Agent');
+  isDeny(bash(c, 'sed -i s/a/b/ x.js'), 'peak Bash');
+  isDeny(bash(c, 'Set-Content x.js 1', 'PowerShell'), 'peak PowerShell');
   assert.strictEqual(logOf(c).split('\n').length, 5);
   assert.match(logOf(c), /cause=peak\ttool=Agent\n[^\n]*cause=peak\ttool=Bash\n[^\n]*cause=peak\ttool=PowerShell\n$/);
-  assert.strictEqual(edit(c, 'runtime/x.md'), null);   // an allowed write is not a peak allow: no line
+  assert.strictEqual(edit(c, 'runtime/x.md'), null);   // an allowed write logs nothing
   assert.strictEqual(logOf(c).split('\n').length, 5);
 });
 
@@ -418,7 +630,9 @@ test('BAJZI_SANDBOX=1: the Edit tools write only <project>/runtime/ and ~/.claud
   isDeny(d, 'Edit hooks');
   for (const tool of ['MultiEdit', 'NotebookEdit']) isDeny(call(c, tool, tool === 'NotebookEdit' ? { notebook_path: path.join(c.home, '.gitconfig') } : { file_path: path.join(c.home, '.gitconfig') }), tool);
   isDeny(edit(c, path.join(c.home, '.gitconfig'), { agent_type: 'bajzi:implementer-risk' }), 'implementer-risk outside the project');
-  assert.strictEqual(edit(c, 'src/x.js', { agent_type: 'bajzi:implementer-risk' }), null);
+  isDeny(edit(c, 'src/x.js', { agent_id: 'a1', agent_type: 'bajzi:implementer-risk' }), 'no marker: the writer sub-agent does not edit');
+  marker(c);
+  assert.strictEqual(edit(c, 'src/x.js', { agent_id: 'a1', agent_type: 'bajzi:implementer-risk' }), null, 'fallback writer inside the project (T7)');
 });
 
 test('BAJZI_SANDBOX=1: CLAUDE_CONFIG_DIR moves the memory allow-list; a plain split-less session keeps the old ~/.claude rule', () => {
@@ -432,12 +646,13 @@ test('BAJZI_SANDBOX=1: CLAUDE_CONFIG_DIR moves the memory allow-list; a plain sp
   assert.strictEqual(call(plain, 'Write', { file_path: path.join(plain.home, '.claude', 'hooks', 'x.sh'), content: 'x' }), null);
 });
 
-test('BAJZI_SANDBOX=1: outside the project the Edit deny does not relax in the Z.ai peak window; inside it still does', () => {
+test('BAJZI_SANDBOX=1: inside the Z.ai peak window a code Write is refused too (cause=peak); only runtime/ passes', () => {
   const c = ctx({ CC_WORKER_MODE: 'glm', BAJZI_SANDBOX: '1' }, PEAK);
   isDeny(call(c, 'Write', { file_path: path.join(c.home, '.gitconfig'), content: 'x' }), 'peak, ~/.gitconfig');
   isDeny(call(c, 'Write', { file_path: path.join(c.home, '.claude', 'hooks', 'x.sh'), content: 'x' }), 'peak, ~/.claude/hooks');
-  assert.strictEqual(call(c, 'Write', { file_path: path.join(c.cwd, 'src', 'x.js'), content: 'x' }), null);
-  assert.match(logOf(c), /cause=peak/);
+  isDeny(call(c, 'Write', { file_path: path.join(c.cwd, 'src', 'x.js'), content: 'x' }), 'peak, a code file inside the project');
+  assert.match(logOf(c), /\tcause=peak\ttool=Write\n$/);
+  assert.strictEqual(call(c, 'Write', { file_path: path.join(c.cwd, 'runtime', 'x.md'), content: 'x' }), null);
 });
 
 test('BAJZI_SANDBOX=1: <project>/.git and <project>/.githooks are denied to the Edit tools: risk agent and peak window included', () => {
@@ -449,8 +664,8 @@ test('BAJZI_SANDBOX=1: <project>/.git and <project>/.githooks are denied to the 
       isDeny(edit(c, p, { agent_type: 'bajzi:implementer-risk' }), `risk agent ${f} ${now.toISOString()}`);
     }
   }
-  const plain = ctx({ CC_WORKER_MODE: 'glm' }, PEAK);   // no sandbox: today's rules, the peak window allows it
-  assert.strictEqual(call(plain, 'Write', { file_path: path.join(plain.cwd, '.git', 'config'), content: 'x' }), null);
+  const plain = ctx({ CC_WORKER_MODE: 'glm' }, PEAK);   // no sandbox: the same block in the peak window
+  isDeny(call(plain, 'Write', { file_path: path.join(plain.cwd, '.git', 'config'), content: 'x' }), 'plain session, peak, .git/config');
 });
 
 // F3: Edit/Write targets are judged by real path. A test whose OS refuses symlinks (Windows without the
@@ -478,9 +693,15 @@ test('F3: BAJZI_SANDBOX=1: a file symlink in runtime/ does not carry a Write out
   if (!link(t, path.join(c.home, '.gitconfig'), path.join(rt, 'gc')) || !link(t, path.join(c.cwd, 'src', 'x.js'), path.join(rt, 'sx'))) return;
   isDeny(w(path.join(rt, 'gc')), 'link to ~/.gitconfig');
   isDeny(w(path.join(rt, 'sx')), 'link to a project source file');
-  // Judged by its real path: the risk agent may write project code directly, so through a link too.
-  assert.strictEqual(edit(c, path.join(rt, 'sx'), { agent_type: 'bajzi:implementer-risk' }), null, 'risk agent, link to a project source file');
-  isDeny(edit(c, path.join(rt, 'gc'), { agent_type: 'bajzi:implementer-risk' }), 'risk agent, link to ~/.gitconfig');
+  // Judged by its real path: the main thread never writes project code on Claude at L2/L3. A fallback writer (a valid marker, T7)
+  // reaches a project source file, where it may write anyway, never a file outside the project.
+  isDeny(edit(c, path.join(rt, 'sx'), { agent_id: 'a1', agent_type: 'bajzi:implementer-risk' }), 'no marker: the writer sub-agent does not edit');
+  marker(c);
+  assert.strictEqual(edit(c, path.join(rt, 'sx'), { agent_id: 'a1', agent_type: 'bajzi:implementer-risk' }), null, 'fallback writer, link to a project source file');
+  isDeny(edit(c, path.join(rt, 'gc'), { agent_id: 'a1', agent_type: 'bajzi:implementer-risk' }), 'fallback writer, link to ~/.gitconfig');
+  const l3 = ctx({ CC_WORKER_MODE: 'tight', BAJZI_SANDBOX: '1' });
+  isDeny(edit(l3, path.join(rt, 'sx'), { agent_id: 'a1', agent_type: 'bajzi:implementer-risk' }), 'L3 risk agent, link to a project source file');
+  isDeny(edit(l3, path.join(rt, 'gc'), { agent_id: 'a1', agent_type: 'bajzi:implementer-risk' }), 'L3 risk agent, link to ~/.gitconfig');
   assert.strictEqual(w(path.join(rt, 'plain.js')), null);
 });
 
@@ -1165,4 +1386,63 @@ test('data files: BAJZI_SANDBOX=1 keeps the old Edit rule (a .md or a listed fil
   isDeny(edit(c, path.join(c.home, 'x', 'notes.md')), 'md elsewhere');
   isDeny(edit(c, a), 'listed file');
   assert.strictEqual(edit(c, 'runtime/notes.md'), null);
+});
+
+// --- the main session's block is keyed on the session role, never on a model name ---
+test('the main-session block keys on the role, not the model: a top-level Edit is refused at L2 and L3 whatever the session model; a fallback writer sub-agent with a valid marker passes', () => {
+  for (const lvl of ['glm', 'tight']) for (const model of ['sonnet', 'haiku', 'claude-sonnet-5-5', 'claude-haiku-4-5', undefined]) {
+    const tag = `${lvl} session model ${model}`;
+    const c = ctx(Object.assign({ CC_WORKER_MODE: lvl }, model ? { ANTHROPIC_MODEL: model, ANTHROPIC_DEFAULT_SONNET_MODEL: model, ANTHROPIC_DEFAULT_OPUS_MODEL: model } : {}));
+    marker(c);
+    isDeny(edit(c, 'src/x.js', model ? { model } : {}), `${tag}: top-level Edit`);
+    isDeny(edit(c, 'src/x.js', { agent_id: '' , agent_type: '' }), `${tag}: empty agent fields are the main thread`);
+    assert.strictEqual(edit(c, 'src/x.js', { agent_id: 'a1', agent_type: 'bajzi:implementer' }), null, `${tag}: fallback writer sub-agent`);
+    isDeny(edit(c, 'src/x.js', { agent_id: 'a2', agent_type: 'general-purpose' }), `${tag}: another sub-agent`);
+  }
+});
+
+test('peak window: a Claude Edit of a code file is refused at L2 and at L3, logged cause=peak', () => {
+  for (const lvl of ['glm', 'tight']) {
+    const c = ctx({ CC_WORKER_MODE: lvl }, PEAK);
+    isDeny(edit(c, 'src/x.js'), `${lvl} peak Edit`);
+    assert.match(logOf(c), new RegExp(`^2026-10-06T07:00:00Z\tlevel=${lvl}\tcause=peak\ttool=Edit\n$`));
+    isDeny(agent(c, 'general-purpose'), `${lvl} peak Agent`);
+    isDeny(bash(c, 'echo x > src/a.js'), `${lvl} peak Bash`);
+  }
+});
+
+// --- shell writes under <project>/runtime/: the Kimi review brief and test output ---
+test('shell writes under <project>/runtime/ pass at L2 and L3 (briefs, test output); a cp/mv into it passes, one that leaves it does not', () => {
+  for (const lvl of ['glm', 'tight']) {
+    const c = ctx({ CC_WORKER_MODE: lvl });
+    for (const cmd of ['cat > runtime/briefs/x.txt <<EOF\nbrief\nEOF', "cat >> runtime/briefs/x.txt <<'EOF'\nmore\nEOF", 'echo x | tee runtime/briefs/x.txt',
+      'mkdir -p runtime/briefs && { echo ---; cat runtime/briefs/a.txt; } > runtime/briefs/x.kimi.txt', 'node --test a.test.js > runtime/briefs/out.log 2>&1',
+      'npm test 2>&1 | tee runtime/briefs/test.log | tail -5', 'cp a runtime/briefs/', 'cp a runtime/briefs/x.txt', 'cp runtime/a.txt runtime/briefs/x.txt',
+      'mv a runtime/briefs/x.txt', 'cp -r runtime/a runtime/b', 'cp -t runtime/briefs a', 'cp --target-directory=runtime/briefs a', 'cp -n -i a runtime/briefs/']) {
+      assert.strictEqual(bash(c, cmd), null, `${lvl} ${cmd}`);
+    }
+    assert.strictEqual(logOf(c), '', 'an allowed shell write logs nothing');
+    for (const cmd of ['echo x > bajzi/bin/a.js', 'cat > runtime/briefs/../../bajzi/x.js <<EOF\nx\nEOF', 'echo x >> runtime/../../bajzi/a.js',
+      'cp a runtime/briefs/../../bajzi/x.js', 'mv a runtime/briefs/../../bajzi/x.js', 'cp -t runtime/briefs/../../bajzi a', 'cp a src/', 'mv a.txt b.txt',
+      'cp a runtime/briefs/x.txt bajzi/']) {
+      isDeny(bash(c, cmd), `${lvl} ${cmd}`);
+    }
+    assert.match(logOf(c), /\tcause=blocked\ttool=Bash\n$/);
+    // judged as today, no new deny: a control file is not a copy/move argument target, and cp/mv behind another command word is not judged
+    for (const cmd of ['mv x runtime/bajzi-mode', 'mv -f runtime/tmp runtime/bajzi-mode', 'git mv a b', 'docker cp a c:/p', 'sudo cp a src/']) {
+      assert.strictEqual(bash(c, cmd), null, `${lvl} as today: ${cmd}`);
+    }
+  }
+  assert.strictEqual(bash(ctx({ CC_WORKER_MODE: 'light' }), 'cp a src/'), null, 'L1: the main thread still writes');
+});
+
+test('a link under runtime/briefs/ that points into the code (or nowhere yet) is no way in: a shell write or a copy through it is refused', t => {
+  const c = ctx({ CC_WORKER_MODE: 'glm' });
+  fs.mkdirSync(path.join(c.cwd, 'runtime', 'briefs'), { recursive: true });
+  if (!link(t, path.join(c.cwd, 'src', 'x.js'), path.join(c.cwd, 'runtime', 'briefs', 'dangling'))) return;
+  put(path.join(c.cwd, 'src', 'x.js'), 'x');   // the same link, now resolving
+  fs.symlinkSync(path.join(c.cwd, 'src', 'x.js'), path.join(c.cwd, 'runtime', 'briefs', 'lx'));
+  for (const name of ['lx', 'dangling']) {
+    for (const cmd of [`echo x > runtime/briefs/${name}`, `cp a runtime/briefs/${name}`, `cat > runtime/briefs/${name} <<EOF\nx\nEOF`]) isDeny(bash(c, cmd), cmd);
+  }
 });

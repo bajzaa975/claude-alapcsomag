@@ -37,8 +37,8 @@ test: node --test
 
 ## Dispatch (`/bajzi:implement`)
 
-`tier: 1` dispatches `implementer-risk` (sonnet, effort high, failing test per changed branch); `tier: 2` or `3` dispatches `implementer`
-(sonnet). The skill passes only the slice spec — not surrounding context — so the
+At L0 (`worker --level 0`) `tier: 1` dispatches `implementer-risk` (sonnet, effort high, failing test per changed branch); `tier: 2` or `3` dispatches `implementer`
+(sonnet). At the saver levels L1-L3 no Claude model writes code: the same slice text runs as `glm -p` (flash model for `tier: 2`/`3`, `glm_model` for `tier: 1`), and the saver guard refuses both agents (dispatch.md step 3). The skill passes only the slice spec — not surrounding context — so the
 Tier-1 rule is a lookup against the file, never something the orchestrator has to remember.
 
 ## Sprint file

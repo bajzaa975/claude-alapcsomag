@@ -28,7 +28,7 @@ Sources: `docs/methodology-guide.md`, `docs/slice-format.md`, `docs/findings-for
 |---|---|
 | XS | One general local repo, `notes/<topic>/`. No plan or review unless a real system is touched. |
 | S (default) | Local git, handoff, tests for every behaviour change, one written plan per feature. |
-| M | S + the pre-commit gate, Opus review, `docs/uat/<release>.md`, `docs/DEPLOY.md`. |
+| M | S + the pre-commit gate, a review by the external reviewer, `docs/uat/<release>.md`, `docs/DEPLOY.md`. |
 | L | M + CI, CHANGELOG, `docs/rollback.md`, a `/bajzi:respec-cards` spec before the plan, `docs/definition-of-done.md`. |
 
 - **How the size is decided:** five start questions, and the highest answer wins.
@@ -68,11 +68,11 @@ Sources: `docs/methodology-guide.md`, `docs/slice-format.md`, `docs/findings-for
 ## 3. Agents
 | Agent | Model / effort | Tools | Role and limits |
 |---|---|---|---|
-| implementer | Sonnet / medium | Read, Edit, Write, Grep, Glob, Bash | Tier 2/3 slices. Edits only `files:`, test first. Ends with `SLICE <id> DONE` or `BLOCKED`. Never commits, pushes, rebases, self-reviews, or touches `runtime/**`, hooks, settings or `.githooks`. |
-| implementer-risk | Sonnet / high | same | Tier 1. Same rules, plus a failing test for every changed branch. |
-| fixer | Sonnet / medium (high when risk-bearing) | Read, Edit, Grep, Glob, Bash | Severity-blind copy, all findings treated as equal. Names the invariant a finding breaks and greps for every other path that breaks it; effort high on Tier 1. Reports `FIX DONE n/m`, `OUT_OF_SLICE` / `ATTEMPTED` lines and a mandatory `CAVEAT:` line. Never dispatches agents. |
+| implementer | Sonnet / medium (L0, or at L2 the card-approved Claude fallback with model haiku; L1 and L3: `glm -p` on the flash model, at L3 also sonnet after the fallback card) | Read, Edit, Write, Grep, Glob, Bash | Tier 2/3 slices. Edits only `files:`, test first. Ends with `SLICE <id> DONE` or `BLOCKED`. Never commits, pushes, rebases, self-reviews, or touches `runtime/**`, hooks, settings or `.githooks`. |
+| implementer-risk | Sonnet / high (L0, or at L2/L3 the card-approved Claude fallback with model sonnet; L1: `glm -p` on `glm_model`) | same | Tier 1. Same rules, plus a failing test for every changed branch. |
+| fixer | Sonnet / medium (high when risk-bearing; L0, or at L2/L3 the card-approved Claude fallback; L1: `glm -p`) | Read, Edit, Grep, Glob, Bash | Severity-blind copy, all findings treated as equal. Names the invariant a finding breaks and greps for every other path that breaks it; effort high on Tier 1. Reports `FIX DONE n/m`, `OUT_OF_SLICE` / `ATTEMPTED` lines and a mandatory `CAVEAT:` line. Never dispatches agents. |
 | plan-critic | Fable / high (profile `plan_critic_model`; a Fable limit falls back to opus) | Read, Grep, Glob, Bash | Read-only (Bash only for git show, log and diff). Runs after the slices are cut, in an M/L repo; writes `runtime/critic/<stem>.md` (at most 3 scenarios per slice, 10 per plan). The planner is Opus at high effort and the critic a different model (Fable at high), so the read is independent. |
-| reviewer | Opus / high (sprint review at xhigh, round 2 at high; Tier 2/3 reviews at medium) | Read, Grep, Glob, 2 code-review-graph tools | Read-only, no shell. Its final message is the findings file. Never writes code and never rates lower because a fix looks hard. Model allow-list in `~/.claude/bajzi/config.json`. |
+| reviewer | Sonnet / high (sprint review at xhigh, round 2 at high; Tier 2/3 reviews at medium; the Claude fallback of the external Kimi reviewer, at L2/L3 only after the owner's fallback card) | Read, Grep, Glob, 2 code-review-graph tools | Read-only, no shell. Its final message is the findings file. Never writes code and never rates lower because a fix looks hard. Model allow-list in `~/.claude/bajzi/config.json`, never its entry [0]. |
 
 The orchestrating session never writes slice code, fixes or reviews itself. Every agent goes through the dispatch brief, log and save steps.
 
@@ -80,8 +80,8 @@ The orchestrating session never writes slice code, fixes or reviews itself. Ever
 - **Tier 1:** locks, concurrency, quotas, auth, money, migrations, destructive scripts, secrets, outward-facing actions. File count alone does not make a slice Tier 1.
 - **Tier 2:** everything else, except docs.
 - **Tier 3:** docs only.
-- **Implementer choice:** `FC slice` picks the implementer from `tier:` (Tier 1 → implementer-risk). The orchestrator never chooses it.
-- **Reviewer:** every review is Opus; effort follows the tier (Tier 1 or unknown xhigh in round 1, high in round 2; Tier 2/3 medium).
+- **Implementer choice:** `FC slice` picks the implementer from `tier:` (Tier 1 → implementer-risk). The orchestrator never chooses it. At L1-L3 both are refused by the saver guard and the slice runs as `glm -p` (flash model for Tier 2/3, `glm_model` for Tier 1).
+- **Reviewer:** every review goes to the external Kimi reviewer (dispatch.md `## External reviewer`); its Claude fallback is Sonnet. Effort follows the tier (Tier 1 or unknown xhigh in round 1, high in round 2; Tier 2/3 medium). Checker != writer: at L3 a check of code the flash model wrote runs on GLM-5.4, a check of code GLM-5.4 wrote on Kimi.
 - **Monitoring:** if Tier 1 round-1 majors run at about twice the baseline for two sprints in a row, raise it with the owner.
 - **Lifecycle line:** each slice names, for every new piece of state, where it lives (DB, process memory, browser) and what happens on restart, eviction, chat or thread switch, a failed or repeated send, a second block in the same thread, and day rollover.
 

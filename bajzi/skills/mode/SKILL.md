@@ -65,7 +65,7 @@ printf '%s\n' <mode> > "$t" && mv -f "$t" "<dir>/bajzi-mode"
   If `ANTHROPIC_BASE_URL` is set and its host is not
   `*.anthropic.com`, the level is `tight` whatever the file says. Then read ONE file from
   `${CLAUDE_PLUGIN_ROOT}/skills/mode/`: `light` -> `SAVER-L1.md`, `glm` -> `SAVER-RULES.md` (the
-  L2 text), `tight` -> `SAVER-L3.md` (its PRECEDENCE line overrides the day-run review rows);
+  L2 text), `tight` -> `SAVER-L3.md` (its table overrides the day-run review rows; a GLM session gets `GLM-SESSION.md`);
   `claude` or a missing file -> no saver text. Fail closed like the hook: at `tight`, if
   `SAVER-L3.md` is missing, say so and apply NO day-run review rows as if they were met.
 - `normal`: write `normal` to the resolved target file. State plainly that the day-run rules no
@@ -96,17 +96,30 @@ summaries, 4 first-round fixes, 5 implementing.
 | Level | GLM flash rung (`glm_fast_model`) | GLM rung (`glm_model`) | Stays on Claude | Target GLM share |
 |---|---|---|---|---|
 | **L0 Claude** | - | - | everything | 0% |
-| **L1 Light** | 1-3 (replaces haiku) | - | 4-5 (sonnet), orchestration + every review (reviewer allow-list) | 20-30% |
-| **L2 Optimized** (shown `L2 (Opt.)`) | 1-3 | 4-5 | orchestration, every review (reviewer allow-list), risk-bearing slices (Sonnet, bajzi:implementer-risk) | 60-70% |
-| **L3 Tight** | 1-3 | 4-5, orchestration, Tier-2 findings | the sprint review - **queued** (SAVER-L3.md) | 85-90% build-phase |
+| **L1 Light** | 1-3 (replaces haiku) + implement/fix of a simple (Tier 2/3) slice | a Tier 1 / risk-bearing slice, its fix rounds, debugging | the main agent (Opus), haiku search/locate; reviews on the Sonnet reviewer, effort high | 20-30% |
+| **L2 Optimized** (shown `L2 (Opt.)`) | the L1 rung | the L1 rung + documents > 100 lines | the main agent (Opus, effort medium; never writes code, never checks); reviews on Kimi (a Kimi limit: GLM-5.4 at xhigh); the Claude fallback column of the L2 table (Haiku for flash classes, Sonnet for GLM classes) only after the owner's fallback card | 60-70% |
+| **L3 Tight** | locate, tests/lint/build, long-file summaries, implement/fix of a simple slice | a Tier 1 / risk-bearing slice, debugging, documents > 100 lines | the main agent (Sonnet, effort high; never writes code, never checks); a normal check on GLM-5.4, a critical one on Kimi; the Claude fallback column of the L3 table (Sonnet) only after the owner's fallback card, SAVER-L3.md | 85-90% build-phase |
 
-GLM models (`~/.claude/cc-router.json`): a top-level GLM session (the L3 orchestrator) runs on
-`glm_orchestrator_model` (default `glm-5.4[1m]`, effort `medium`); its sub-agents and every `glm -p` dispatch, GLM rung and
-flash rung alike, run on `glm_model` (default `glm-5.4[1m]`, effort `medium`, `glm_effort`) / `glm_fast_model` (default `glm-5.3-flash`). At the Z.ai peak (06:00-10:00 UTC) the GLM rung falls back to Claude.
+Claude keeps the main agent at L1-L3 (Opus at L1 and L2, Sonnet at L3); at L1 haiku also does
+search/locate. No Claude model writes code there by default: the saver guard refuses every writer sub-agent from L1 up, and at L2/L3
+the main thread's own code writes too (the main session never runs search/map, tests/lint/build or a long-file read itself there: always the GLM Flash dispatch).
+One exception, at L2 and L3: after the owner approves a fallback card (one per GLM peak or limit episode, `glm` exit 75 or 76), `worker --fallback-ok`
+opens the level table's Claude fallback column until the episode ends (`bajzi:implementer`,
+`bajzi:implementer-risk` or `bajzi:fixer` with model haiku or sonnet at L2, sonnet at L3, stated on the dispatch; Haiku for the flash classes, Sonnet for the GLM classes at L2).
+Nothing falls back on its own: any other GLM failure is one fresh GLM retry, then park. L0 (`worker --level 0`) is the all-Claude override.
 
-Fixed rules, all levels: risk-bearing slices never start on GLM below L3; GLM never reviews GLM's
-code as a substitute for a reviewer-allow-list review - where no such review is available the review is queued, never downgraded; the GLM
-peak-window ban applies at every level that uses GLM (L1-L3), enforced by the shim.
+GLM models (`~/.claude/cc-router.json`): a top-level GLM session (started with `glm`, or `worker -p`) runs on
+`glm_orchestrator_model` (default `glm-5.4[1m]`, effort `high` at L3, `medium` at L2; env `GLM_ORCHESTRATOR_EFFORT` or `glm_orchestrator_effort` overrides it); its sub-agents and every `glm -p` dispatch, GLM rung and
+flash rung alike, run on `glm_model` (default `glm-5.4[1m]`, default effort `medium`, `glm_effort`) / `glm_fast_model` (default `glm-5.3-flash`). At L1, L2 and L3 the Z.ai peak (06:00-10:00 UTC) parks the task until the owner's fallback card (above); at L1 the main session then does the task itself, no writer agent.
+At L3 the dispatch lines carry their own `--effort` per task class (`SAVER-L3.md`: locate and tests/lint/build flash low; a long-file read, implementing or fixing a simple slice flash medium; a Tier 1 / risk-bearing slice, debugging and documents > 100 lines `glm_model` high). A GLM session has its own table (`GLM-SESSION.md`).
+At L2 every dispatch line carries `--effort high`, on the flash rung or on `glm_model` (`SAVER-RULES.md`, the L2 table).
+
+Fixed rules, all levels: a risk-bearing slice is implemented on GLM only from `glm_model` up, never
+on the flash rung; checker != writer: code the flash model wrote is checked by GLM-5.4, code GLM-5.4 wrote by Kimi (the one exception is a GLM-5.4 xhigh
+self-check of a Tier 1 slice at a Kimi limit, named in one line of the closing report); elsewhere the review is queued, never downgraded; the GLM
+peak-window ban applies at every level that uses GLM (L1-L3), enforced by the shim: a peak exit (75) or the GLM 5-hour limit (76)
+parks the task at every level until the owner's fallback card: at L2 and L3 it opens the Claude fallback column of the level table
+(never Opus); at L1 the main session does the task itself in its own thread (no writer agent).
 
 - `worker --level N` sets the level (0=claude, 1=light, 2=glm, 3=tight). Typed by the owner
   as `! worker --level N` in the prompt it sets THIS session's level only - other running sessions keep

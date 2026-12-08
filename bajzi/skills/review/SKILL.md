@@ -13,13 +13,16 @@ the skill has no other round.
 1. `FC brief review "<slice-id>" <round> <range>` — writes the diff file and the brief (paths,
    not contents), prints the brief path. Exit 3 = STOP: round 1, but `<slice-id>-r2.md` exists
    (the slice had its two rounds); print the message, do nothing else. Exit 2 -> print, STOP.
-2. Dispatch per dispatch.md: class `review` (round 1) or `rereview` (round 2); `effort` = the output of `FC effort "<slice-id>" <round>`
+2. Dispatch per dispatch.md: class `review` (round 1) or `rereview` (round 2). The review effort follows the saver level (the `level`
+   line of `worker --status`): at L1 and L2 it is always `high` (L1: the Sonnet reviewer; L2: Kimi and its card-approved Sonnet fallback), whatever
+   `FC effort` prints; at L3 SAVER-L3.md decides (dispatch.md rule 0: `high` on GLM-5.4 for a normal check, `high` on Kimi for a critical one); at L0 `effort` = the
+   output of `FC effort "<slice-id>" <round>`
    (Tier 2/3 medium both rounds; Tier 1, unknown or missing tier xhigh round 1, high round 2). A guard deny ->
    print the reason and its rule id, STOP (dispatch.md step 3). Which reviewer runs (the normal Agent reviewer, or an external provider named by `worker --reviewer`) is decided per round by dispatch.md `## External reviewer`; the saved file is the same on both paths; step 3 differs only in what a second invalid file does.
 3. Save the reviewer's final message verbatim to `runtime/findings/<slice-id>-r<round>.md`
    (the reviewer has no write path), then `FC validate <that file>`.
    Exit 2 = the file breaks the format: re-dispatch ONCE with the error lines appended to the
-   brief; still invalid -> on the external path run the round through the Agent reviewer (dispatch.md Fallback), and STOP only when that file is invalid too; on the Agent path STOP and report the errors. Never edit the findings yourself.
+   brief; still invalid -> on the external path run the round through the Agent reviewer (dispatch.md Fallback; at L2/L3 only after the owner's fallback card), and STOP only when that file is invalid too; on the Agent path STOP and report the errors. Never edit the findings yourself.
 4. Print the validate line (verdict + open counts, test-gap last). Then `FC gaps <that file>`: appends every open test-gap
    finding to `runtime/findings/test-gaps.md` (idempotent) and prints the count; print it. Test gaps never reach the fixer,
    `debt.md` or `needs-owner.md`; list them in the closing report.
@@ -44,7 +47,7 @@ the skill has no other round.
    `code: <n> min`, `bookkeeping: <n> min`, `review: <n> min`, `fix: <n> min`, `tests: <n> min`, `gate: <n> min`, then one line
    `tier-1 r1 majors: <slice-id> <n>` per Tier 1 slice of the sprint (round-1 blocker + major findings located in that slice's `files:`;
    `tier-1 r1 majors: none` when there is no Tier 1 slice). Rule: when two consecutive sprints show Tier 1 round-1 majors at about
-   twice the project's recorded baseline for Opus-written Tier 1 slices, raise it with the owner as a scope question (Tier 1 back to Opus).
+   twice the project's recorded baseline for GLM-written Tier 1 slices, raise it with the owner as a scope question (split the slice; a Claude writer is never the first choice at L1-L3: at L2 and L3 it is only the card-approved fallback column, elsewhere only the `worker --level 0` override).
    After the report, if the repo has a GitHub remote and `gh pr view --json state -q .state` prints `OPEN` for the current branch, end with
    `Next for you: type /steward to watch the pull request (CI, conflicts, review comments).` `/steward` is a built-in only the user can start:
    never run it, never use `/ship` (it reviews and fixes in one session, breaking the independent reviewer rule). No open PR: print nothing more.
