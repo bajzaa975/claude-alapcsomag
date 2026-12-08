@@ -119,7 +119,8 @@ Check the install with `claude plugin list`.
   the handoff, read-only git and `brain digest|note|find`, so you can always save state; the refusal
   names the handoff file to write. Always on, in every session: a background `Agent` or `Workflow`
   launch needs a `RESULT_FILE: runtime/results/<name>.md` line in its prompt, and in an app pane every
-  `Agent` call needs it.
+  `Agent` call needs it. The app can change both limits while a session runs: a JSON file named by
+  `ORCH_CTX_LIMITS_FILE` overrides the two variables per field.
 
 ### Orchestration
 

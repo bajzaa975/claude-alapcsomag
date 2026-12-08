@@ -52,7 +52,9 @@ A token-efficient working method for Claude Code and Cowork.
   `model (effort) · Lx · branch* · task · <used>k / <window> · Limit: <n>k · 5h NN% · 7d NN% · GLM NN% · Qn · peak …`. Used tokens
   and window size (`400k`, `1M`) come from the context window; `Limit` shows only when `ORCH_CTX_LIMIT_TOKENS` is set;
   no percentage. Green below the soft limit (`ORCH_CTX_LIMIT_TOKENS`, else 200k), yellow from it,
-  red from `ORCH_CTX_HARD_TOKENS`. `GLM` only at L1-L3, `Qn` only with open review-queue items, `peak` only within 2 h
+  red from `ORCH_CTX_HARD_TOKENS`. Both limits are read on every render and hook call, and the JSON file at
+  `ORCH_CTX_LIMITS_FILE` (absolute path, written by the app) overrides each of them field by field, so a Settings change
+  reaches a running session; a missing or malformed file leaves the env values. `GLM` only at L1-L3, `Qn` only with open review-queue items, `peak` only within 2 h
   before or inside the Z.ai peak window (14:00-18:00 UTC+8). It writes
   `<tmpdir>/bajzi-ctx-<session>.json`, which the context guard reads.
 - **Combined tool hooks** — hooks.json wires ONE node process per tool event:

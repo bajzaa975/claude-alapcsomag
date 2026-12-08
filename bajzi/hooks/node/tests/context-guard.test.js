@@ -447,6 +447,89 @@ test('RF2: context guard survives bad stdin', () => {
   assert.match(bom.stderr, LINE_RE(234000, 200000));
 });
 
+// ---- ORCH_CTX_LIMITS_FILE: the app rewrites the limits of a running session (lib/hook-io.js ctxLimits)
+// One bridge dir per test; every rewrite of the limits file changes its size (the cache keys on mtime + size).
+function limitsFixture(t, tokens) {
+  const clean = d => t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const dir = tmpDir('bajzi-cglf-');
+  const file = path.join(dir, 'limits.json');
+  clean(dir);
+  const now = Date.now();
+  writeBridge('s1', 50, now, dir, tokens);
+  return { file, put: s => fs.writeFileSync(file, s), setTokens: n => writeBridge('s1', 50, now, dir, n),
+    unWarn: () => fs.rmSync(path.join(dir, 'bajzi-ctx-s1-warned.json'), { force: true }),   // the warning is once per 5 calls
+    drop: () => fs.rmSync(file, { force: true }),
+    go: (input, env) => decide(input, { nowMs: now, dir, env }) };
+}
+const withFile = (file, env = {}) => ({ ...env, ORCH_CTX_LIMITS_FILE: file });
+
+test('limits file: file soft overrides env soft; the PostToolUse warning fires at the file value and the pane is at soft', t => {
+  const { file, put, go } = limitsFixture(t, 160000);
+  const env = () => withFile(file, { ORCH_CTX_LIMIT_TOKENS: '200000' });
+  assert.deepStrictEqual(go(post('Read'), env()), ALLOW, 'no file yet: env soft 200000');
+  isBg(go(pre('Agent', NOFIELD), env()), 'no file yet: env soft 200000, under the limit');
+  put('{"soft":150000}');
+  const w = go(post('Read'), env());
+  assert.strictEqual(w.kind, 'context');
+  assert.match(w.text, /Context is at 160k tokens \(warn at 150k\)/);
+  isSoft(go(pre('Agent', NOFIELD), env()), 'file soft', 160000, 150000);
+  put('{"soft":190000}');
+  assert.deepStrictEqual(go(post('Read'), env()), ALLOW, 'file soft raised: no warning at 160k');
+});
+
+test('limits file: file hard blocks at the new value with no restart', t => {
+  const { file, put, go } = limitsFixture(t, 150000);
+  put('{"hard":200000}');
+  assert.deepStrictEqual(go(LS, withFile(file)), ALLOW, 'under the file hard');
+  put('{"hard":99999}');
+  denied(go(LS, withFile(file)), 'file hard lowered', 150000, 99999);
+  const dir = path.dirname(file);
+  const r = runScript(SCRIPT, JSON.stringify(LS), { TMPDIR: dir, ORCH_CTX_LIMIT_TOKENS: undefined, ORCH_CTX_HARD_TOKENS: undefined, ORCH_CTX_LIMITS_FILE: file });
+  assert.deepStrictEqual([r.code, r.stdout], [2, '']);
+  assert.match(r.stderr, LINE_RE(150000, 99999));
+  put('{"hard":250000}');
+  assert.deepStrictEqual(go(LS, withFile(file)), ALLOW, 'file hard raised over env');
+  assert.deepStrictEqual(go(LS, withFile(file, { ORCH_CTX_HARD_TOKENS: '100000' })), ALLOW, 'file hard overrides env hard in both directions');
+});
+
+test('limits file: each field overrides alone; the other field keeps its env value', t => {
+  const { file, put, go } = limitsFixture(t, 234000);
+  put('{"soft":150000}');
+  denied(go(LS, withFile(file, { ORCH_CTX_HARD_TOKENS: '200000' })), 'file soft only: env hard kept');
+  isSoft(go(pre('Agent', NOFIELD), withFile(file, { ORCH_CTX_HARD_TOKENS: '300000' })), 'file soft only', 234000, 150000);
+  put('{"hard":100000}');
+  assert.deepStrictEqual(go(post('Read'), withFile(file, { ORCH_CTX_LIMIT_TOKENS: '250000' })), ALLOW, 'file hard only: env soft kept (250k)');
+  put('{"soft":100000,"hard":"x","extra":[1]}');
+  isSoft(go(pre('Agent', NOFIELD), withFile(file, { ORCH_CTX_HARD_TOKENS: '300000' })), 'valid soft next to an invalid hard', 234000, 100000);
+});
+
+test('limits file: bad JSON, a missing or relative file, an invalid field = the env values, and never a deny on their own', t => {
+  const { file, put, drop, go, setTokens, unWarn } = limitsFixture(t, 150000);   // 150k: under the 200k default warning
+  const bad = ['{oops', '', '[]', '"abc"', 'null', '5', '{"soft":"x"}', '{"soft":0}', '{"soft":1.5}', '{"soft":-5}', '{"soft":null}',
+    '{"soft":true}', '{"soft":9007199254740992}', '{"soft":1e400}', '{"hard":"5"}', '{"soft":{"n":1}}'];
+  const ENV = { ORCH_CTX_LIMIT_TOKENS: '200000', ORCH_CTX_HARD_TOKENS: '200000' };
+  const check = (label, env) => {
+    assert.deepStrictEqual(go(pre('Agent', NOFIELD), env), ALLOW, `${label}: no env, Agent`);
+    assert.deepStrictEqual(go(pre('Bash', { command: 'ls' }), env), ALLOW, `${label}: no env, Bash`);
+    assert.deepStrictEqual(go(post('Read'), env), ALLOW, `${label}: no env, no warning`);
+    setTokens(150000);
+    assert.deepStrictEqual(go(pre('Agent', NOFIELD), env), ALLOW, `${label}: no env, Agent`);
+    assert.deepStrictEqual(go(pre('Bash', { command: 'ls' }), env), ALLOW, `${label}: no env, Bash`);
+    assert.deepStrictEqual(go(post('Read'), env), ALLOW, `${label}: no env, no warning`);
+    setTokens(234000);
+    unWarn();
+    const kept = { ...ENV, ...env };
+    denied(go(LS, kept), `${label}: env values kept`);
+    assert.match(go(post('Read'), kept).text, /warn at 200k/, `${label}: env soft kept`);
+  };
+  const cases = [...bad.map(text => [JSON.stringify(text), withFile(file), () => put(text)]),
+    ['relative path', { ORCH_CTX_LIMITS_FILE: path.basename(file) }, () => put('{"soft":100000,"hard":50000}')],
+    ['empty path', { ORCH_CTX_LIMITS_FILE: '' }, () => {}],
+    ['missing file', withFile(file), () => drop()],
+    ['a directory', withFile(path.dirname(file)), () => {}]];
+  for (const [label, env, arrange] of cases) { arrange(); check(label, env); }
+});
+
 test('end to end: exit-2 block, exempt = no output, warn envelope', () => {
   const d = spawnGuard(JSON.stringify(pre('Agent', { prompt: 'x' })), 60);
   assert.deepStrictEqual([d.code, d.stdout], [2, '']);

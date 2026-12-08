@@ -510,6 +510,36 @@ test('GLM share boundary: exactly 60 at L2 shows no ! marker', () => {
   assert.strictEqual(strip(render({ workspace: { current_dir: cwd } }, { env: { CC_WORKER_MODE: 'glm' }, home, nowMs: NIGHT })), 'L2 (Opt.) \u00b7 GLM 60%');
 });
 
+test('context field: ORCH_CTX_LIMITS_FILE overrides the env limits per render; a bad, missing or relative file leaves them', t => {
+  const home = tmpDir('bajzi-h-');
+  const d = tmpDir('bajzi-lf-');
+  t.after(() => { for (const x of [home, d]) fs.rmSync(x, { recursive: true, force: true }); });
+  const file = path.join(d, 'limits.json');
+  const col = (n, limitsFile = file) => render({ context_window: { context_window_size: 400000, current_usage: { input_tokens: n } }, workspace: { current_dir: d } },
+    { env: { ORCH_CTX_LIMIT_TOKENS: '130000', ORCH_CTX_LIMITS_FILE: limitsFile }, home, nowMs: NIGHT, color: true });
+  const put = s => fs.writeFileSync(file, s);
+  const ctx = (n, limitsFile = file) => strip(col(n, limitsFile)).match(/\d+k \/ 400k(?: · Limit: \d+k)?/)[0];
+  put('{"soft":130000}');                                     // file soft = env soft
+  assert.match(col(150000), /\x1b\[33m150k \/ 400k/);
+  assert.strictEqual(ctx(150000), '150k / 400k · Limit: 130k');
+  put('{"soft":160000}');                                     // the app raised it: same tokens, next render
+  assert.match(col(150000), /\x1b\[32m150k \/ 400k/);
+  assert.strictEqual(ctx(150000), '150k / 400k · Limit: 160k');
+  put('{"soft":160000,"hard":155000}');                       // file hard: red from it
+  assert.match(col(154999), /\x1b\[32m155k/);
+  assert.match(col(155000), /\x1b\[31m155k \/ 400k/);
+  put('{"soft":"x"}');                                        // invalid field = the env value
+  assert.strictEqual(ctx(150000), '150k / 400k · Limit: 130k');
+  assert.doesNotMatch(col(300000), /\x1b\[31m/, 'no env hard: the invalid file hard never makes it red');
+  put('{oops');                                               // bad JSON
+  assert.strictEqual(ctx(150000), '150k / 400k · Limit: 130k');
+  fs.rmSync(file);                                            // missing file
+  assert.strictEqual(ctx(150000), '150k / 400k · Limit: 130k');
+  put('{"soft":90000}');                                      // a relative or empty path is never read
+  assert.strictEqual(ctx(150000, 'limits.json'), '150k / 400k · Limit: 130k');
+  assert.strictEqual(ctx(150000, ''), '150k / 400k · Limit: 130k');
+});
+
 test('context field: tokens / window, Limit, colour, no percentage; record keeps ctx_pct and adds ctx_window', () => {
   const cwd = fixtureRepo();
   const cu = n => ({ input_tokens: n });

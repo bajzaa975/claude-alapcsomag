@@ -1,20 +1,23 @@
 'use strict';
 // Context guard. One script, behaviour by hook_event_name:
 //   PostToolUse: additionalContext warning, at most once per 5 tool calls, when used tokens >=
-//     env ORCH_CTX_LIMIT_TOKENS (a positive integer), else >= DEFAULT_WARN_TOKENS (200k); no tokens = no warning.
-//   PreToolUse, main session only (a non-empty agent_id = sub-agent = always allow), used tokens >= env
-//     ORCH_CTX_HARD_TOKENS (a positive integer; unset / invalid / no tokens in the bridge = never block):
+//     the soft limit (ORCH_CTX_LIMIT_TOKENS, a positive integer), else >= DEFAULT_WARN_TOKENS (200k); no tokens = no warning.
+//   PreToolUse, main session only (a non-empty agent_id = sub-agent = always allow), used tokens >=
+//     the hard limit (ORCH_CTX_HARD_TOKENS, a positive integer; unset / invalid / no tokens in the bridge = never block):
 //     allow only Read/Grep/Glob, TaskOutput block:false, the handoff skill, Write/Edit/MultiEdit on
 //     <root>/runtime/handoff/<name>.md or <root>/runtime/HANDOFF.md (root = env CLAUDE_PROJECT_DIR, the nearest
 //     .git ancestor of cwd, or cwd) or the one absolute path in env ORCH_CTX_EXTRA_WRITE_PATH, and Bash exactly
 //     `git symbolic-ref --quiet --short HEAD` / ONE `brain digest|note|find` (one plain command); deny everything else (every Agent, Workflow, background
 //     launch, blocking TaskOutput included) with exit 2 and ONE stderr line (CTX-HARD ..., naming the handoff file).
-//   PreToolUse launches: in an app pane (env ORCH_CTX_LIMIT_TOKENS a positive integer) every Agent and Workflow
+//   PreToolUse launches: in an app pane (soft limit known: the file or env ORCH_CTX_LIMIT_TOKENS) every Agent and Workflow
 //     call counts as a background launch (run_in_background ignored); outside it only Workflow and Agent with
 //     run_in_background === true. Soft first: app pane, tokens known and >= the limit -> deny (CTX-SOFT). Then a
 //     background launch whose prompt has no `RESULT_FILE: runtime/results/<name>.md` line -> deny (BG-RESULT-FILE),
 //     tokens or not.
 //   Never wired to UserPromptSubmit: prompts and slash commands are never blocked.
+//   Both limits come from ctxLimits() (lib/hook-io.js) on every call: env ORCH_CTX_LIMIT_TOKENS /
+//   ORCH_CTX_HARD_TOKENS, each overridden by the same-named positive integer in the JSON file at env
+//   ORCH_CTX_LIMITS_FILE (absolute path, written by the app); a missing or malformed file leaves the env values.
 // used = the bridge the status line writes, whatever its age (tokens only grow); missing / unparseable /
 // future-dated / written before the session's last compaction = unknown = allow. Fails open on any
 // internal error.
@@ -22,7 +25,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
-const { readInput, exitBlock, addContext, runHook, limitFrom } = require('./lib/hook-io');
+const { readInput, exitBlock, addContext, runHook, ctxLimits } = require('./lib/hook-io');
 // Libs other than hook-io load inside runHook (F4): a partial install still fails open.
 let readBridgeInfo, warnPath;
 function loadLibs() { ({ readBridgeInfo, warnPath } = require('./lib/bridge')); }
@@ -189,12 +192,11 @@ function decide(input, { nowMs = Date.now(), dir, env = process.env } = {}) {
   if (ev === 'PreToolUse' && sub) return { kind: 'allow' };
   const info = readBridgeInfo(input.session_id, nowMs, dir);
   const tokens = info === null ? undefined : info.used_tokens;
+  const { soft, hard } = ctxLimits(env);   // read once per call: the file may have changed since the last one
   if (ev === 'PreToolUse') {
-    const hard = limitFrom(env.ORCH_CTX_HARD_TOKENS);
     if (hard !== null && tokens !== undefined && tokens >= hard) {
       return allowedAtHard(input, env) ? { kind: 'allow' } : block('ctx-block-50', hardLine(tokens, hard, input, env));
     }
-    const soft = limitFrom(env.ORCH_CTX_LIMIT_TOKENS);
     if (!launchesBackground(input, soft !== null)) return { kind: 'allow' };
     if (soft !== null && tokens !== undefined && tokens >= soft) {
       return block('ctx-soft', `CTX-SOFT: context is at the soft limit (${tokens}/${soft}) and every Agent or Workflow launch in this pane runs in the background, so its result would land after the handoff; do not launch, finish the step inline or write the handoff with this work as the next step.`);
@@ -206,7 +208,7 @@ function decide(input, { nowMs = Date.now(), dir, env = process.env } = {}) {
   }
   if (info === null) return { kind: 'allow' };
   if (ev === 'PostToolUse') {
-    const limit = limitFrom(env.ORCH_CTX_LIMIT_TOKENS) ?? DEFAULT_WARN_TOKENS;
+    const limit = soft ?? DEFAULT_WARN_TOKENS;
     if (tokens === undefined || tokens < limit || !shouldWarn(input.session_id, dir)) return { kind: 'allow' };
     const at = `${fmtTokens(tokens)} tokens (warn at ${fmtTokens(limit)})`;
     return {
