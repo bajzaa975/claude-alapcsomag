@@ -1273,6 +1273,8 @@ test('the exit-75 message tells an L2/L3 session to post the fallback card and r
   const r = run('worker', ['-p', 'x'], Object.assign(peakEnv('2026-09-23T07:00:00Z'), { CC_WORKER_MODE: 'tight' }));
   assert.strictEqual(r.code, 75);
   assert.match(r.stderr, /At saver level L2\/L3 stop here and post the fallback card; after the owner approves, run worker --fallback-ok/);
+  assert.match(r.stderr, /At L0\/L1 wait for the window to end, or ask Amy\./);
+  assert.doesNotMatch(r.stderr, /task on Claude/);
   assert.doesNotMatch(r.stderr, /no Claude fallback|fallback column/);
 });
 
