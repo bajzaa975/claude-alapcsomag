@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.63.2
+- Changed: the glm wrapper's peak-window refusal no longer tells an L0/L1 session to do the task on Claude; it says to wait for the window to end or ask Amy.
+
 ## 1.63.1
 - Changed: the plan critic runs on Fable at effort medium everywhere: the `plan-critic` agent's frontmatter and both critic dispatches in `/bajzi:critic` (the critic run and the harm-plan verdict run). New test `bajzi/hooks/node/tests/fable-effort.test.js` enforces it: every Fable-model agent declares `effort: medium` and every Fable dispatch line in the skills says `effort: medium`.
 
