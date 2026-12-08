@@ -25,9 +25,10 @@ unparseable `debt.md`): the next slice/sprint does not start. Print the output; 
 
 **--calibrate** (acceptance sprints only, D7):
 1. `FC copy blind` -> `runtime/findings/debt.blind.md` (no severities).
-2. `FC brief calibrate` (it carries the guard's single-file opt-out line), dispatch class
-   `calibrate`. Save the reply to `runtime/findings/debt.rerate.txt`.
-3. `FC calibrate runtime/findings/debt.rerate.txt` — writes `blind_severity` into `debt.md` and
+2. `FC brief calibrate` (it carries the guard's single-file opt-out line and its own per-run
+   `RESULT_FILE:` line), dispatch class `calibrate`. Save the reply to that brief's
+   `RESULT_FILE:` path only (`runtime/results/debt-calibrate-<UTC stamp>-<suffix>.md`).
+3. `FC calibrate <the brief's RESULT_FILE path>` — writes `blind_severity` into `debt.md` and
    appends only the disagreements to `needs-owner.md` (`original: x · blind: y · <if_unfixed> ·
    your call`). Exit 2 (an id not re-rated, or rated twice) -> re-dispatch once, then STOP.
 

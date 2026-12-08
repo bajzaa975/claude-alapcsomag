@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.63.3
+- Changed: context guard: stale token bridge no longer lets an idle session pass the hard limit; CTX-HARD text names the allowed brain note; debt calibrate gets a per-run RESULT_FILE (the brief names `runtime/results/debt-calibrate-<stamp>.md` and dispatch-guard R1 accepts exactly that token, so `/bajzi:debt --calibrate` works from an app pane).
+
 ## 1.63.2
 - Changed: the glm wrapper's peak-window refusal no longer tells an L0/L1 session to do the task on Claude; it says to wait for the window to end or ask Amy.
 

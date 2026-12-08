@@ -1387,3 +1387,34 @@ test('brief: every diff-review brief carries one RESULT_FILE line (class and rou
   }
   fs.rmSync(d, { recursive: true, force: true });
 });
+
+test('brief calibrate: one per-run lowercase RESULT_FILE line the guard accepts; two briefs in the same second get different result files', () => {
+  const fs = require('fs'); const os = require('os'); const path = require('path');
+  const { execFileSync } = require('child_process');
+  const { decide } = require('../../hooks/node/context-guard');
+  const cli = path.join(__dirname, '..', 'findings-cli.js');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'brief-cal-'));
+  fs.mkdirSync(path.join(d, 'runtime/findings'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'runtime/findings/debt.blind.md'), '# Blind re-rate · debt\n');
+  const run = () => fs.readFileSync(path.join(d, execFileSync('node', [cli, 'brief', 'calibrate'], { cwd: d, encoding: 'utf8' }).trim()), 'utf8');
+  const nameOf = (t) => /^RESULT_FILE: runtime\/results\/(debt-calibrate-[a-z0-9._-]+\.md)$/m.exec(t)[1];
+  const b1 = run();
+  assert.strictEqual(b1.match(/^RESULT_FILE: .*$/gm).length, 1, 'exactly one RESULT_FILE line');
+  assert.match(nameOf(b1), /^debt-calibrate-\d{8}-\d{6}-[a-z0-9]{6}\.md$/, 'compact lowercase stamp + per-call suffix, no T/Z/colon');
+  assert.notStrictEqual(nameOf(b1), nameOf(run()), 'identical clock second still differs: the random per-call suffix decides');
+  assert.strictEqual(decide({ hook_event_name: 'PreToolUse', tool_name: 'Agent', session_id: 'x',
+    tool_input: { prompt: b1, run_in_background: true } },
+  { nowMs: Date.now(), dir: d, env: { ORCH_CTX_LIMIT_TOKENS: '200000' } }).kind, 'allow', 'the real calibrate brief passes the app-pane guard');
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
+test('debt_skill_and_dispatch_table_name_no_debt_rerate_txt: the reply goes to the brief\'s RESULT_FILE only', () => {
+  const fs = require('fs'); const path = require('path');
+  const skill = fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'debt', 'SKILL.md'), 'utf8');
+  const dispatch = fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'lib', 'dispatch.md'), 'utf8');
+  assert.ok(!skill.includes('debt.rerate.txt'), 'debt/SKILL.md has no debt.rerate.txt');
+  assert.ok(!dispatch.includes('debt.rerate.txt'), 'dispatch.md has no debt.rerate.txt');
+  const step3 = /3\. `FC calibrate ([^`]+)`/.exec(skill);
+  assert.ok(step3 && /RESULT_FILE/i.test(step3[1]), 'debt step 3 re-rates the brief\'s RESULT_FILE path');
+  assert.match(dispatch, /\| calibrate \| reviewer \| `calibrate debt` \| `FC brief calibrate` \| the brief's `RESULT_FILE:` path \(`runtime\/results\/debt-calibrate-/);
+});

@@ -23,8 +23,8 @@ function at(pct, input, ageSec = 0, env = HARD, tokens = 234000) {
   return decide(input, { nowMs: now, dir, env });
 }
 
-// Rule A: every CTX-HARD refusal names the absolute handoff target (group 1).
-const LINE_RE = (t, h) => new RegExp(`^CTX-HARD ${t}/${h}: context hard limit\\. Only the handoff can be written now: write (/\\S.*?|[A-Za-z]:/.*?) \\(run /bajzi:handoff\\), then stop\\. The app clears this session and continues you from the handoff\\.\\n?$`);
+// Rule A: every CTX-HARD refusal names the absolute handoff target (group 1) and the one brain note template (group 2).
+const LINE_RE = (t, h) => new RegExp(`^CTX-HARD ${t}/${h}: context hard limit\\. Only the handoff can be written now: write (/\\S.*?|[A-Za-z]:/.*?) \\(run /bajzi:handoff\\); if a decision is unrecorded, run one plain brain note ('<one line, no single quote>') first; then stop\\. The app clears this session and continues you from the handoff\\.\\n?$`);
 const ALLOW = { kind: 'allow' };
 
 function denied(d, label, tokens = 234000, hard = 200000) {
@@ -272,13 +272,100 @@ test('brain_note_allowed_at_hard', () => {
   assert.deepStrictEqual(atCwd('Bash', { command: 'brain digest', run_in_background: true }).kind, 'deny', 'background brain');
 });
 
-test('unknown context = allow: no bridge, stale (61 s), corrupt, unsafe id', () => {
+test('unknown context = allow: no bridge, corrupt, future-dated, unsafe id (age alone never makes a bridge unknown)', () => {
   const dir = tmpDir('bajzi-cg-');
   assert.deepStrictEqual(decide(pre('Agent', {}), { nowMs: Date.now(), dir }), { kind: 'allow' });
-  assert.deepStrictEqual(at(90, pre('Agent', {}), 61), { kind: 'allow' });
   fs.writeFileSync(path.join(dir, 'bajzi-ctx-s1.json'), 'garbage');
   assert.deepStrictEqual(decide(pre('Agent', {}), { nowMs: Date.now(), dir }), { kind: 'allow' });
+  fs.writeFileSync(path.join(dir, 'bajzi-ctx-s1.json'), JSON.stringify({ used_pct: 90, used_tokens: 234000, ts: Date.now() + 6000 }));
+  assert.deepStrictEqual(decide(pre('Agent', {}), { nowMs: Date.now(), dir }), { kind: 'allow' });
   assert.deepStrictEqual(decide(Object.assign(pre('Agent', {}), { session_id: '../s1' }), { nowMs: Date.now(), dir }), { kind: 'allow' });
+});
+
+// ---- the bridge has no age limit (only compaction forgets a value): an idle session at hard is still denied
+const LS = pre('Bash', { command: 'ls' }, { cwd: CWD });
+const ENV = { ORCH_CTX_HARD_TOKENS: '170000' };
+// SessionStart with source `compact` for s1 at time T, through the real hook module (status dir sd, bridge dir dir).
+const compact = (dir, sd, T) => require('../session-signal.js').handle({ session_id: 's1', hook_event_name: 'SessionStart', source: 'compact' }, {}, T, sd, dir);
+
+test('stale_bridge_above_hard_still_denies', () => {
+  const dir = tmpDir('bajzi-cg-');
+  const now = Date.now();
+  writeBridge('s1', 60, now - 600_000, dir, 200000);
+  denied(decide(LS, { nowMs: now, dir, env: ENV }), 'decide', 200000, 170000);
+  const r = runScript(SCRIPT, JSON.stringify(LS), { TMPDIR: dir, ORCH_CTX_LIMIT_TOKENS: undefined, ...ENV });
+  assert.deepStrictEqual([r.code, r.stdout], [2, '']);
+  assert.match(r.stderr, LINE_RE(200000, 170000));
+});
+
+test('compact_clears_bridge', () => {
+  const dir = tmpDir('bajzi-cg-');
+  const now = Date.now();
+  writeBridge('s1', 60, now - 600_000, dir, 200000);
+  compact(dir, tmpDir('bajzi-sd-'), now);
+  assert.ok(!fs.existsSync(path.join(dir, 'bajzi-ctx-s1.json')));
+  assert.deepStrictEqual(decide(LS, { nowMs: now + 1, dir, env: ENV }), ALLOW);
+});
+
+test('compact_clears_bridge_even_when_status_dir_unwritable', () => {
+  const dir = tmpDir('bajzi-cg-');
+  const file = path.join(tmpDir('bajzi-sd-'), 'file');
+  const now = Date.now();
+  fs.writeFileSync(file, 'x');
+  writeBridge('s1', 60, now - 600_000, dir, 200000);
+  // prune/put come after the delete: a status dir that cannot be written, and one whose prune throws, change nothing.
+  assert.doesNotThrow(() => compact(dir, path.join(file, 'sub'), now));
+  const ss = require('../lib/session-status');
+  const prune = ss.prune;
+  ss.prune = () => { throw new Error('status dir gone'); };
+  try { writeBridge('s1', 60, now - 600_000, dir, 200000); compact(dir, file, now + 1); } catch { /* runHook logs it and exits 0 */ } finally { ss.prune = prune; }
+  assert.ok(!fs.existsSync(path.join(dir, 'bajzi-ctx-s1.json')));
+  assert.deepStrictEqual(decide(LS, { nowMs: now + 2, dir, env: ENV }), ALLOW);
+});
+
+test('compact_then_late_statusline_write_does_not_block_first_tool_call', () => {
+  // A status-line render that began before the compact ends after it and stores its old high value (ts = its start).
+  const dir = tmpDir('bajzi-cg-');
+  const T = Date.now();
+  compact(dir, tmpDir('bajzi-sd-'), T);
+  writeBridge('s1', 60, T - 1500, dir, 200000);
+  assert.deepStrictEqual(decide(LS, { nowMs: T + 1000, dir, env: ENV }), ALLOW);
+  writeBridge('s1', 60, T, dir, 200000);                              // at the marker = before the compact
+  assert.deepStrictEqual(decide(LS, { nowMs: T + 1000, dir, env: ENV }), ALLOW);
+});
+
+test('post_compact_fresh_bridge_above_hard_still_denies', () => {
+  const dir = tmpDir('bajzi-cg-');
+  const T = Date.now();
+  compact(dir, tmpDir('bajzi-sd-'), T);
+  writeBridge('s1', 60, T + 1, dir, 200000);
+  denied(decide(LS, { nowMs: T + 2000, dir, env: ENV }), 'first render after the compact', 200000, 170000);
+  const w = decide(post('Read'), { nowMs: T + 2000, dir, env: {} });
+  assert.strictEqual(w.kind, 'context');                               // the warning reads the same fresh value
+  assert.match(w.text, /Context is at 200k tokens/);
+});
+
+test('hard_brain_note_template_from_ctx_hard_text_is_allowed', () => {
+  const line = atCwd('Bash', { command: 'npm test' }).reason;
+  const tpl = LINE_RE(234000, 200000).exec(line)[2];
+  const fill = 'ctx guard: `readBridgeInfo` keeps the old value; $x "y" \\ stay inside the quotes';
+  const cmd = `brain note ${tpl.replace('<one line, no single quote>', fill)}`;
+  assert.ok(cmd.includes('`'), 'the fill carries a backtick');
+  assert.deepStrictEqual(atCwd('Bash', { command: cmd }), ALLOW, cmd);
+  // The rule behind the single quotes still holds inside double quotes.
+  for (const cmd of ['brain note "a`id`"', 'brain note "$HOME"', 'brain note "a\\b"', 'brain note "say \\"hi\\""']) {
+    denied(atCwd('Bash', { command: cmd }), JSON.stringify(cmd));
+  }
+});
+
+test('doc: the handoff skill at-hard step names the CTX-HARD brain note template, one bare brain note, no check script', () => {
+  const tpl = LINE_RE(234000, 200000).exec(atCwd('Bash', { command: 'npm test' }).reason)[2];
+  const sec = hardSection('bajzi');
+  assert.ok(sec.includes(`brain note ${tpl}`), 'the skill quotes the guard template');
+  const cmds = [...sec.matchAll(/```bash\n([\s\S]*?)```/g)].map(m => m[1].trim());
+  assert.ok(cmds.includes(`brain note ${tpl}`), 'one bare brain note in its own code block');
+  assert.doesNotMatch(sec, /brain-note-check|node </, 'the check script is refused at hard');
+  assert.deepStrictEqual(hardAt(repo('main'), 'Bash', { command: `brain note ${tpl.replace('<one line, no single quote>', 'kept `bridge.js` age-free')}` }), ALLOW);
 });
 
 test('PostToolUse with ORCH_CTX_LIMIT_TOKENS warns by tokens (not percent), states the tokens, keeps the tag and the debounce', () => {
@@ -452,20 +539,21 @@ test('F2: every CTX-HARD refusal names the absolute handoff target; the slug fol
   assert.strictEqual(targetOf(hardAt(mk(d, 'web', 'src'), 'Agent', {})), `${d}/runtime/handoff/main.md`, 'git root from a subfolder');
 });
 
+// The "At the context hard limit" section of a handoff skill (bajzi, or its cowork build).
+const hardSection = file => /^## At the context hard limit\n([\s\S]*?)(?=^## )/m.exec(fs.readFileSync(path.join(NODE_DIR, '..', '..', '..', file, 'skills', 'handoff', 'SKILL.md'), 'utf8'))[1];
+
 test('F2: Bash at hard allows exactly the symbolic-ref command; the handoff skill hard branch uses only allowed calls', () => {
   const d = repo('main');
   assert.deepStrictEqual(hardAt(d, 'Bash', { command: 'git symbolic-ref --quiet --short HEAD' }), ALLOW);
   denied(hardAt(d, 'Bash', { command: 'git status' }), 'git status refused at hard');
   for (const [file, cowork] of [['bajzi', false], ['bajzi-cowork', true]]) {
-    const md = fs.readFileSync(path.join(NODE_DIR, '..', '..', '..', file, 'skills', 'handoff', 'SKILL.md'), 'utf8');
-    const sec = /^## At the context hard limit\n([\s\S]*?)(?=^## )/m.exec(md);
-    assert.ok(sec, `${file}: hard branch section`);
-    assert.match(sec[1], /CTX-HARD/);
-    assert.match(sec[1], /no mkdir|No mkdir/);
-    const cmds = [...sec[1].matchAll(/```bash\n([\s\S]*?)```/g)].map(m => m[1].trim());
-    assert.ok(cmds.length <= 1, `${file}: at most one Bash call`);
+    const sec = hardSection(file);
+    assert.match(sec, /CTX-HARD/);
+    assert.match(sec, /no mkdir|No mkdir/);
+    const cmds = [...sec.matchAll(/```bash\n([\s\S]*?)```/g)].map(m => m[1].trim());
+    assert.ok(cmds.length <= 2, `${file}: at most two Bash blocks`);
     for (const c of cmds) assert.deepStrictEqual(hardAt(d, 'Bash', { command: c }), ALLOW, `${file}: ${c}`);
-    assert.ok(cowork || cmds.length === 1);
+    assert.ok(cowork || cmds.length === 2, `${file}: the slug command and the brain note`);
   }
 });
 
@@ -506,4 +594,15 @@ test('F4: ORCH_CTX_EXTRA_WRITE_PATH allows exactly one path; unset or malformed 
   assert.deepStrictEqual(w('E:\\extra\\state.md', WIN), ALLOW, 'windows backslashes');
   assert.deepStrictEqual(w('e:/Extra/State.md', WIN), ALLOW, 'windows case-insensitive');
   denied(w('/srv/extra/state.md', WIN), 'other form');
+});
+
+test('calibrate_brief_result_line_passes_context_guard_app_pane', () => {
+  const d = tmpDir('bajzi-calib-');
+  fs.mkdirSync(path.join(d, 'runtime/findings'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'runtime/findings/debt.blind.md'), '# Blind re-rate\n');
+  // The real FC brief calibrate output, verbatim, as an app-pane Agent prompt.
+  const brief = execFileSync('node', [path.join(NODE_DIR, '..', '..', 'lib', 'findings-cli.js'), 'brief', 'calibrate'], { cwd: d, encoding: 'utf8' });
+  const prompt = fs.readFileSync(path.join(d, brief.trim()), 'utf8');
+  assert.match(prompt, /^RESULT_FILE: runtime\/results\/debt-calibrate-[a-z0-9._-]+\.md$/m, 'per-run line, lowercase name');
+  assert.deepStrictEqual(decide(pre('Agent', { prompt, run_in_background: true }), { nowMs: Date.now(), dir: tmpDir('bajzi-cg-'), env: APP }), ALLOW);
 });

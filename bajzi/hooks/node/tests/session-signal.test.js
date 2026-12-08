@@ -158,6 +158,46 @@ test('CLI: exit 0, empty stdout and stderr on any stdin, an unsafe id or an unwr
   assert.equal(JSON.parse(fs.readFileSync(path.join(def.home, '.claude', 'bajzi', 'sessions', 's3.event.json'), 'utf8')).state, 'appears')
 })
 
+test('SessionStart with source compact clears the session\'s bridge first and writes the compact marker; other sources never do', () => {
+  const { writeBridge, readBridgeInfo } = require('../lib/bridge')
+  const T = 1759340000000
+  const input = source => ({ session_id: 's1', hook_event_name: 'SessionStart', ...(source ? { source } : {}) })
+  for (const source of ['compact', 'startup', 'resume', 'clear', undefined]) {
+    const sd = tmp(); const bd = tmp()
+    writeBridge('s1', 60, T - 600_000, bd, 200000); writeBridge('other', 60, T - 600_000, bd, 200000)
+    sig.handle(input(source), {}, T, sd, bd)
+    assert.equal(fs.existsSync(path.join(bd, 'bajzi-ctx-s1.compact')), source === 'compact', String(source))
+    assert.equal(ev(sd).state, 'appears')                        // the SessionStart record is unchanged
+    assert.deepEqual(fs.readdirSync(bd).sort(), source === 'compact' ? ['bajzi-ctx-other.json', 'bajzi-ctx-s1.compact']
+      : ['bajzi-ctx-other.json', 'bajzi-ctx-s1.json'])
+    if (source === 'compact') {
+      writeBridge('s1', 60, T, bd, 200000)                       // a status-line render that began before the compact
+      assert.equal(readBridgeInfo('s1', T + 1000, bd), null)
+    }
+  }
+})
+
+test('a failing bridge delete or marker write never breaks the hook: nothing throws, exit 0, the SessionStart record is still written', () => {
+  const T = 1759340000000
+  const input = { session_id: 's1', hook_event_name: 'SessionStart', source: 'compact' }
+  const sd = tmp(); const root = tmp(); const file = path.join(root, 'file')
+  fs.writeFileSync(file, 'x')
+  for (const bd of [file, path.join(file, 'sub'), null, 42]) assert.doesNotThrow(() => sig.handle(input, {}, T, sd, bd))
+  assert.equal(ev(sd).state, 'appears')
+  assert.equal(fs.readFileSync(file, 'utf8'), 'x')
+  // The CLI uses the tmp dir as the bridge dir and an unwritable status dir.
+  const r = runScript(SCRIPT, JSON.stringify(input), { BAJZI_STATUS_DIR: path.join(file, 'status') })
+  assert.deepEqual([r.code, r.stdout, r.stderr], [0, '', ''])
+  assert.match(fs.readFileSync(path.join(r.tmp, 'bajzi-ctx-s1.compact'), 'utf8'), /^\d{13}$/)
+  // Partial install, lib/bridge.js missing: the delete cannot run, the record is still written, exit 0.
+  const dir = tmp(); fs.mkdirSync(path.join(dir, 'lib'))
+  for (const f of ['session-signal.js', 'lib/hook-io.js', 'lib/session-status.js', 'lib/proc.js']) fs.copyFileSync(path.join(NODE_DIR, f), path.join(dir, f))
+  const sd2 = tmp()
+  const p = runScript(path.join(dir, 'session-signal.js'), JSON.stringify({ ...input, session_id: 's2' }), { BAJZI_STATUS_DIR: sd2 })
+  assert.deepEqual([p.code, p.stdout, p.stderr], [0, '', ''])
+  assert.equal(JSON.parse(fs.readFileSync(path.join(sd2, 's2.event.json'), 'utf8')).state, 'appears')
+})
+
 test('CLI with lib/session-status.js missing (partial install) exits 0 silently and logs', () => {
   const dir = tmp(); fs.mkdirSync(path.join(dir, 'lib'))
   fs.copyFileSync(SCRIPT, path.join(dir, 'session-signal.js'))

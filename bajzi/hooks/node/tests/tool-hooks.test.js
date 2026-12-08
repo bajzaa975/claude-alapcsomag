@@ -60,7 +60,7 @@ test('(a) pre-tool: Read of .env is denied by the secret check, byte-identical t
 // The line names the absolute handoff file (Rule A), so it is matched, not compared.
 const hard2 = (r, t) => {
   assert.deepStrictEqual([r.code, r.stdout], [2, '']);
-  assert.match(r.stderr, new RegExp(`^CTX-HARD ${t}/200000: context hard limit\\. Only the handoff can be written now: write /\\S.*/runtime/handoff/[a-z0-9._-]+\\.md \\(run /bajzi:handoff\\), then stop\\. The app clears this session and continues you from the handoff\\.\\n$`));
+  assert.match(r.stderr, new RegExp(`^CTX-HARD ${t}/200000: context hard limit\\. Only the handoff can be written now: write /\\S.*/runtime/handoff/[a-z0-9._-]+\\.md \\(run /bajzi:handoff\\); if a decision is unrecorded, run one plain brain note '<one line, no single quote>' first; then stop\\. The app clears this session and continues you from the handoff\\.\\n$`));
 };
 
 test('(b) pre-tool: a context block at the hard token limit exits 2 with the one-line reason, identical to context-guard.js', () => {

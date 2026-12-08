@@ -53,9 +53,15 @@ function release(input, env) {
   try { require('./file-lock').releaseAll(input, env); } catch { /* fail-open */ }
 }
 
+// After a compaction the context shrank, so the status line's bridge (lib/bridge.js) is no lower
+// bound: forget it. bridgeDir = the bridge dir (os.tmpdir(); `dir` is the status dir).
+function clearBridge(id, nowMs, bridgeDir) {
+  try { require('./lib/bridge').clearBridge(id, nowMs, bridgeDir); } catch { /* fail-open: the cost is an over-block */ }
+}
+
 // The event file is written whole on every row of the contract table; it is read only by the idle
 // rule and the resume rule.
-function handle(input, env, nowMs, dir) {
+function handle(input, env, nowMs, dir, bridgeDir = os.tmpdir()) {
   if (!input || typeof input !== 'object') return;
   const ss = require('./lib/session-status');
   const id = input.session_id;
@@ -75,7 +81,10 @@ function handle(input, env, nowMs, dir) {
     } catch { /* fail-open */ }
   };
   switch (input.hook_event_name) {
-    case 'SessionStart': ss.prune(dir, WEEK_MS, nowMs); put('appears', 'started', true); return;
+    case 'SessionStart':
+      // First step: prune/put can fail or time out, and this must not. (/clear starts a new session id.)
+      if (input.source === 'compact') clearBridge(id, nowMs, bridgeDir);
+      ss.prune(dir, WEEK_MS, nowMs); put('appears', 'started', true); return;
     case 'UserPromptSubmit': {
       // Tired mode: the typed command only records state; tired.js re-injects after a compaction.
       const t = /^\/bajzi:tired(\s+off)?$/i.exec(str(input.prompt).trim());

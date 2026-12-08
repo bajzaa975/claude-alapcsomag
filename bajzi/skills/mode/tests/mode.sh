@@ -927,6 +927,12 @@ out=$(dg 'calibrate' "$RV" 'GRAPH: n/a single-file runtime/findings/debt.blind.m
 is_deny "$out" R1 && pass "13d7 opt-out brief naming a bare file name -> deny R1" || fail "13d7" "$out"
 out=$(dg 'calibrate debt' "$RV" 'Calibration mode.\nGRAPH: n/a single-file D:\\r\\runtime\\findings\\debt.blind.md\nRead (D:\\r\\runtime\\findings\\debt.blind.md), see runtime/briefs/debt-calibrate.txt.' $G)
 is_allow "$out" && pass "13d8 opt-out with backslash paths + its own runtime/briefs file -> allow" || fail "13d8" "$out"
+out=$(dg 'calibrate debt' "$RV" 'Calibration mode.\nGRAPH: n/a single-file runtime/findings/debt.blind.md\nRESULT_FILE: runtime/results/debt-calibrate-20261208-1712-a1.md\nRead it.' $G)
+is_allow "$out" && pass "13d9 calibrate: its own runtime/results RESULT_FILE token passes R1" || fail "13d9" "$out"
+out=$(dg 'calibrate debt' "$RV" 'Calibration mode.\nGRAPH: n/a single-file runtime/findings/debt.blind.md\nRESULT_FILE: runtime/results/debt-calibrate-20261208-1712-a1.md\nAlso read runtime/results/debt-calibrate-old.md' $G)
+is_deny "$out" R1 && pass "13d10 calibrate: a second runtime/results path is still extra -> deny R1" || fail "13d10" "$out"
+out=$(dg 'calibrate debt' "$RV" 'GRAPH: n/a single-file runtime/findings/debt.blind.md\nRESULT_FILE: runtime/results/other.md\nRead it.' $G)
+is_deny "$out" R1 && pass "13d11 calibrate: a results token not named debt-calibrate-* is extra -> deny R1" || fail "13d11" "$out"
 # 13e: typed classification wins over the description; foreign FIX/OTHER never hit R1.
 out=$(dg 'implement code-review skill (review round 2 wiring)' "$IM" 'Build the code-review skill.' $G)
 is_allow "$out" && [ "$(logf 2)" = "IMPLEMENTER" ] && pass "13e implementer with 'review' in the description -> allow" || fail "13e" "$out $(lastlog)"

@@ -152,12 +152,24 @@ esac
 
 # The calibrate opt-out's scope: the first path-like token (has a / or ends in
 # .<ext>, after trimming quotes/brackets/punctuation) that is NOT under
-# runtime/findings/ or runtime/briefs/. Empty = the brief names only its own files.
+# runtime/findings/ or runtime/briefs/, and is not the brief's own RESULT_FILE
+# token (the one debt-calibrate-* path on its RESULT_FILE line). Empty = the
+# brief names only its own files.
 # ponytail: token heuristic -- prose like "e.g." also counts; calibrate briefs are
 # machine-written (findings-cli.js brief calibrate), so that never bites.
-calib_extra() { printf '%s' "$prompt_lc" | tr -s '[:space:]' '\n' \
-    | sed -E "s/^[(\"'\`<]+//; s/[)\"'\`>.,;:]+\$//" | grep -vx 'n/a' \
-    | grep -E '/|[a-z0-9_-]\.[a-z0-9]{1,6}$' | grep -vE '(^|/)runtime/(findings|briefs)/[^/]+$' | head -n 1; }
+calib_extra() {
+    # The brief's own RESULT_FILE token (findings-cli brief calibrate writes
+    # 'RESULT_FILE: runtime/results/debt-calibrate-<UTC stamp>-<suffix>.md'):
+    # exempt exactly that one token, never the runtime/results tree -- a second
+    # results path in the brief, or a RESULT_FILE naming anything else, is extra.
+    local own
+    own=$(printf '%s' "$prompt_lc" | tr -s '[:space:]' '\n' | grep -A1 -x 'result_file:' | sed -n '2p')
+    printf '%s' "$own" | grep -qE '^runtime/results/debt-calibrate-[a-z0-9._-]+\.md$' || own=""
+    printf '%s' "$prompt_lc" | tr -s '[:space:]' '\n' \
+        | sed -E "s/^[(\"'\`<]+//; s/[)\"'\`>.,;:]+\$//" | grep -vx 'n/a' \
+        | grep -E '/|[a-z0-9_-]\.[a-z0-9]{1,6}$' | grep -vE '(^|/)runtime/(findings|briefs)/[^/]+$' \
+        | grep -Fvx "$own" | head -n 1
+}
 # Distinct *.fixer.md path tokens in the prompt.
 fixer_paths() { printf '%s' "$prompt_lc" | grep -oE "$FIXER_RE" 2>/dev/null | sort -u | wc -l | tr -cd '0-9'; }
 

@@ -11,7 +11,7 @@ argument you pass to it or to git (`"<slice-id>"`); `FC` refuses slice ids and c
    PATHS of the diff, the round-1 findings, the fixer report or `debt.md`, and the reviewer (it
    has Read) reads them in full. Implement and fixer briefs carry their content inline (Write
    tool). Both end with the pacing sentence (fixer brief below; for implement, append it after the slice file text). Never tell an agent to "read the brief/plan/review".
-   **Every brief carries one line `RESULT_FILE: runtime/results/<slice>-<class>-r<round>.md`** (the context guard refuses an app-pane Agent prompt without it; `runtime/results/` is gitignored). `FC brief` adds it to reviewer briefs (class `review`, `rereview`, `drain-review`; not `calibrate`: dispatch-guard R1 allows only runtime/findings and runtime/briefs paths in that brief; run calibrate from a non-app session, in the foreground, until calibrate gains RESULT_FILE support); add it by hand, just above the pacing sentence, to implement (round 1) and fixer briefs (class `fix` / `drain-fix`, round = the round being fixed). The round keeps round 2 from overwriting round 1.
+   **Every brief carries one line `RESULT_FILE: runtime/results/<slice>-<class>-r<round>.md`** (the context guard refuses an app-pane Agent prompt without it; `runtime/results/` is gitignored). `FC brief` adds it to every reviewer brief (class `review`, `rereview`, `drain-review`, and `calibrate` per run: `runtime/results/debt-calibrate-<UTC stamp>-<suffix>.md`, so two calibrations never overwrite each other; dispatch-guard R1 accepts exactly that one token in a calibrate brief); add it by hand, just above the pacing sentence, to implement (round 1) and fixer briefs (class `fix` / `drain-fix`, round = the round being fixed). The round keeps round 2 from overwriting round 1.
 2. **Dispatch** with the Agent tool: `subagent_type: bajzi:<agent>`, `prompt` = the brief file's
    text verbatim, `description` = the row's description below (the dispatch guard classifies on it), `effort` = the
    routing row's effort (implement and fix medium, high for a risk-bearing slice (`FC effort "<slice-id>" fix` decides the fixer's: high for Tier 1 or unknown, else medium); the sprint review (= the whole-branch review) xhigh, its round-2 re-review high; `FC effort "<slice-id>" <round>` decides it: Tier 2/3 reviews run at medium, Tier 1 or unknown at xhigh/high).
@@ -59,7 +59,7 @@ argument you pass to it or to git (`"<slice-id>"`); `FC` refuses slice ids and c
 | fix | fixer | `fix round <slice>` | fixer brief below | `runtime/findings/<slice>-r1.report.md` |
 | drain-fix | fixer | `fix round debt` | fixer brief on `debt.fixer.md` | `runtime/findings/debt.report.md` |
 | drain-review | reviewer | `re-review debt round 2` | `FC brief review debt 2 <base>..<tip>` | `runtime/findings/debt-r2.md` |
-| calibrate | reviewer | `calibrate debt` | `FC brief calibrate` | `runtime/findings/debt.rerate.txt` |
+| calibrate | reviewer | `calibrate debt` | `FC brief calibrate` | the brief's `RESULT_FILE:` path (`runtime/results/debt-calibrate-<UTC stamp>-<suffix>.md`) |
 
 ## External reviewer
 
@@ -97,8 +97,9 @@ diff size; over 24000 chars it exits 2 (split the slice). Round 1 when `<slice>-
 exits 3 (STOP: the slice had its two rounds). `FC brief calibrate` writes
 `runtime/briefs/debt-calibrate.txt`: `Calibration mode.`, the opt-out line
 `GRAPH: n/a single-file runtime/findings/debt.blind.md` (the guard's R1 needs a range from
-every `bajzi:reviewer` brief except this one: no range plus the opt-out on a `.blind.md`), and
-the file to re-rate.
+every `bajzi:reviewer` brief except this one: no range plus the opt-out on a `.blind.md`),
+a per-run `RESULT_FILE:` line (`runtime/results/debt-calibrate-<UTC stamp>-<suffix>.md`; R1
+accepts exactly that token in the brief), and the file to re-rate.
 
 ## Fixer brief
 

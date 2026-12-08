@@ -15,8 +15,9 @@
 //     background launch whose prompt has no `RESULT_FILE: runtime/results/<name>.md` line -> deny (BG-RESULT-FILE),
 //     tokens or not.
 //   Never wired to UserPromptSubmit: prompts and slash commands are never blocked.
-// used = the bridge the status line writes; missing / unparseable / older than 60 s = unknown
-// = allow. Fails open on any internal error.
+// used = the bridge the status line writes, whatever its age (tokens only grow); missing / unparseable /
+// future-dated / written before the session's last compaction = unknown = allow. Fails open on any
+// internal error.
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
@@ -176,7 +177,7 @@ const fmtTokens = n => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 // Names the absolute handoff file (canonical root + slug), so the session writes it without any Bash step.
 const hardLine = (tokens, hard, input, env) => {
   const cwd = cwdOf(input);
-  return `CTX-HARD ${tokens}/${hard}: context hard limit. Only the handoff can be written now: write ${canonicalRoot(cwd, env)}/runtime/handoff/${handoffSlug(cwd)}.md (run /bajzi:handoff), then stop. The app clears this session and continues you from the handoff.`;
+  return `CTX-HARD ${tokens}/${hard}: context hard limit. Only the handoff can be written now: write ${canonicalRoot(cwd, env)}/runtime/handoff/${handoffSlug(cwd)}.md (run /bajzi:handoff); if a decision is unrecorded, run one plain brain note '<one line, no single quote>' first; then stop. The app clears this session and continues you from the handoff.`;
 };
 
 function decide(input, { nowMs = Date.now(), dir, env = process.env } = {}) {
@@ -186,7 +187,7 @@ function decide(input, { nowMs = Date.now(), dir, env = process.env } = {}) {
   // Main session only: a non-empty agent_id is a sub-agent call, never denied for the parent's context.
   const sub = typeof input.agent_id === 'string' && input.agent_id !== '';
   if (ev === 'PreToolUse' && sub) return { kind: 'allow' };
-  const info = readBridgeInfo(input.session_id, nowMs, 60, dir);
+  const info = readBridgeInfo(input.session_id, nowMs, dir);
   const tokens = info === null ? undefined : info.used_tokens;
   if (ev === 'PreToolUse') {
     const hard = limitFrom(env.ORCH_CTX_HARD_TOKENS);
