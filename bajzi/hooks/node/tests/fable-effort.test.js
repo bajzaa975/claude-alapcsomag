@@ -29,7 +29,7 @@ test('agents: every Fable-model agent declares effort medium', () => {
 
 test('skills: every Fable dispatch line with an effort says effort: medium', () => {
   const skills = path.join(ROOT, 'bajzi', 'skills');
-  const FABLE_DISPATCH = /claude-fable-5-2|model: fable/;
+  const FABLE_DISPATCH = /claude-fable-5-2|model: fable|bajzi:plan-critic/;
   const hit = [];
   const walk = d => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
