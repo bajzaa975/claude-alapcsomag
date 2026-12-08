@@ -1137,7 +1137,10 @@ description) → `FIX` (`fix round|fix r[0-9]|findings to fix`, or the descripti
   A range is a diff review, so the opt-out never covers one; and with the opt-out the brief may
   name no other path-like token (one with a `/`, or ending `.<ext>`, after trimming quotes,
   brackets and trailing punctuation) outside `runtime/findings/` or `runtime/briefs/`
-  (`calib_extra`), so a review of source files cannot ride on it. The check is a token
+  (`calib_extra`), so a review of source files cannot ride on it — except the brief's own
+  `RESULT_FILE:` token, the one `runtime/results/debt-calibrate-<UTC stamp>-<suffix>.md`
+  path named on its `RESULT_FILE:` line; a second `runtime/results/` path, or a `RESULT_FILE:`
+  naming anything else, is still extra. The check is a token
   heuristic sized for the machine-written calibrate brief: prose like `e.g.` also counts. No write path is required: the reviewer
   never writes (Invariant 10); the skill saves its final message.
 - **R2** — every class but `FIXER` and `REVIEWER`: deny, "fixed through `/bajzi:fix`", if the
@@ -1498,7 +1501,7 @@ and `Agent` with `run_in_background === true` do.
    stringified `args`) -> deny; the text prints that format so the retry is mechanical. Needs neither
    tokens nor env. A call carrying `agent_id` is never refused, so a writer agent can write its file
    while the parent is at hard. `FC brief` writes `RESULT_FILE: runtime/results/<slice>-<class>-r<round>.md`
-   into every diff-review brief (`review`, `rereview`, `drain-review`; the calibrate brief has none, because dispatch-guard R1 refuses a path outside `runtime/findings`/`runtime/briefs` there; run calibrate from a non-app session, in the foreground, until calibrate gains RESULT_FILE support); `skills/lib/dispatch.md`
+   into every diff-review brief (`review`, `rereview`, `drain-review`; `calibrate` gets a per-run line `runtime/results/debt-calibrate-<UTC stamp>-<suffix>.md`, so two calibrations never overwrite each other, and dispatch-guard R1 exempts exactly that token in the brief); `skills/lib/dispatch.md`
    has the same line added by hand to implement and fixer briefs. Writer agents write the full report
    there as their last step; read-only agents (reviewer, plan-critic) return it as their final message
    and the receiving session saves it below the hard limit (at hard it copies nothing: the handoff
@@ -2091,7 +2094,9 @@ below), resolved SHAs and the graph
 marker line, so it stays far under the guard's R3 cap whatever the diff size; the reviewer has
 Read and reads the files in full. The calibrate brief carries the single-file opt-out line
 `GRAPH: n/a single-file runtime/findings/debt.blind.md`, because R1 lets a `bajzi:reviewer` brief
-without a commit range through only with that opt-out on a `.blind.md` copy. Implement and fixer briefs carry their content inline.
+without a commit range through only with that opt-out on a `.blind.md` copy, plus a per-run
+`RESULT_FILE:` line (`runtime/results/debt-calibrate-<UTC stamp>-<suffix>.md`; the reply is
+saved there and R1 exempts exactly that token). Implement and fixer briefs carry their content inline.
 
 Review policy (optional `docs/review-policy.md`, never created by default): short markdown with
 `## Trusted inputs` and `## Accepted risks`; each bullet = what + where + why. `brief review` reads
@@ -2833,7 +2838,7 @@ root.
 | `<cwd>/runtime/findings/<slice>-r<n>.md`, `<slice>-r1.fixer.md`, `<slice>-r1.report.md` | `/bajzi:review` (the reviewer's message), `findings-cli.js:cmds.copy`, `/bajzi:fix` (the fixer's message) | `findings-cli.js` `validate`/`close` | `docs/findings-format.md` | one set per slice; never deleted by code |
 | `<cwd>/runtime/findings/debt.md`, `needs-owner.md` | `findings-cli.js` `close`/`drain`/`calibrate` (`toOwner` for `needs-owner.md`) | `findings-cli.js check`, `/bajzi:implement`, the user | `docs/findings-format.md`; `needs-owner.md` = §6.12 | `debt.md` shrinks only through `--drain`; `needs-owner.md` is append-only, the user clears it |
 | `<cwd>/runtime/findings/test-gaps.md` | `findings-cli.js` `gaps`/`drain` (`toGaps`) | the user, the closing report | `docs/findings-format.md`; one `- <slice>/<id> · <location> · <finding> · <test>` line per gap | append-only, idempotent per `<slice>/<id>`; the user clears it |
-| `<cwd>/runtime/findings/debt.fixer.md`, `debt.blind.md`, `debt.report.md`, `debt-r2.md`, `debt.rerate.txt` | `findings-cli.js:cmds.copy` (`fixer` / `blind`); `/bajzi:debt` (the drain fixer's message, the drain review, the calibrate reply) | the drain fixer / calibrating reviewer; `findings-cli.js` `brief review debt 2` (`debt.md` + `debt.report.md` as round 1), `drain` (`debt-r2.md`), `calibrate` (`debt.rerate.txt`) | `docs/findings-format.md` (fixer / blind copies, round-2 file); `debt.rerate.txt` = one `<id> · <severity> · <rubric line>` per entry | overwritten per drain / calibrate; never deleted by code; the id `debt` is reserved, so no slice writes these names |
+| `<cwd>/runtime/findings/debt.fixer.md`, `debt.blind.md`, `debt.report.md`, `debt-r2.md` | `findings-cli.js:cmds.copy` (`fixer` / `blind`); `/bajzi:debt` (the drain fixer's message, the drain review) | the drain fixer / calibrating reviewer; `findings-cli.js` `brief review debt 2` (`debt.md` + `debt.report.md` as round 1), `drain` (`debt-r2.md`), `calibrate` (the brief's per-run `runtime/results/debt-calibrate-<UTC stamp>-<suffix>.md`, one `<id> · <severity> · <rubric line>` per entry) | `docs/findings-format.md` (fixer / blind copies, round-2 file) | overwritten per drain / calibrate; never deleted by code; the id `debt` is reserved, so no slice writes these names |
 | `<cwd>/runtime/slices/<slice-id>.md` | the user (by hand); a sprint file `<stem>.md` is generated by `findings-cli.js sprint` | `findings-cli.js:cmds.slice` (`/bajzi:implement`; `cmds.effort` and `cmds.preflight` read `tier:` and `changes:`/`files:`; `/bajzi:fix` reads `files:`, `test:` and the `acceptance:` line for the fixer brief); `findings-cli.js brief` (existence check) and the reviewer agent; the implementer agent (the file is its whole brief) | `docs/slice-format.md` | one per slice; `sprint` overwrites its `<stem>.md`, otherwise never written or deleted by code |
 | `<cwd>/runtime/briefs/<slice>-<class>.txt`, `<slice>-r<n>.diff`, `<slice>-r<n>.policy.md`, `<slice>-r2.fix.diff` | the skills (`bajzi/skills/lib/dispatch.md` step 1); reviewer briefs, the `.diff`, the `.policy.md` and the `.fix.diff` by `findings-cli.js:cmds.brief` | the dispatched agent (the reviewer Reads the `.diff`, `.policy.md` and `.fix.diff`), `findings-cli.js log` (char count), the user | plain text: the exact dispatch prompt; the complete `git diff <base> <tip>`; `docs/review-policy.md` as of the range base, capped; `git diff <r1 tip> <tip>` | overwritten per dispatch of that class / round |
 | `<repo>/.gate-baseline.json` (path: profile `gate.baseline`) | `pre-commit.js --init` (a user step, once); `pre-commit.js:main` lowers a count and stages it | `pre-commit.js:main` (ratchet) | JSON `{"pyright": <n>, "tsc": <n>}`, only the tools in scope | committed; only ever lowered by code, raised by hand |
@@ -3138,8 +3143,8 @@ Current versions (the `release.test.js` row reads the first line below):
 
 | Release unit | Current version | Where the version lives |
 |---|---|---|
-| bajzi plugin release | 1.63.2 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
-| `bajzi-cowork` variant | 1.63.2 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
+| bajzi plugin release | 1.63.3 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
+| `bajzi-cowork` variant | 1.63.3 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
 | `cache-timer`, `nightrun-pane` mods | 0.1.0 | each mod's own `.claude-plugin/plugin.json` and its marketplace entry |
 Skill descriptions stay short: purpose + trigger phrases only; they load into every session's start-up context.
 

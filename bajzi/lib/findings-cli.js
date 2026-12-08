@@ -457,8 +457,17 @@ acceptance: ${s.acceptance}`);
       const blind = at('debt.blind.md');
       mustRead(blind);
       // dispatch-guard R1: a bajzi:reviewer brief without a range passes only with this opt-out on a .blind.md.
+      // Per-run RESULT_FILE (a fixed name would hand the next session last sprint's re-rate): compact
+      // lowercase stamp (the context guard's RESULT_FILE rule: a-z 0-9 . _ - only, no T/Z/colon) plus a
+      // random per-call suffix, so two briefs in the same second still differ. R1 exempts exactly this
+      // token in the calibrate brief, never the runtime/results tree.
+      const d = new Date();
+      const p = (n) => String(n).padStart(2, '0');
+      const stamp = `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}-${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}`;
+      const resultFile = `runtime/results/debt-calibrate-${stamp}-${Math.random().toString(36).slice(2, 8).padEnd(6, '0')}.md`;
       text = `Calibration mode.\nGRAPH: n/a single-file ${blind}\n`
-        + `Read ${blind} (a # Blind re-rate copy, no severities) and re-rate every entry.\n`;
+        + `Read ${blind} (a # Blind re-rate copy, no severities) and re-rate every entry.\n`
+        + `RESULT_FILE: ${resultFile}\n`;
       out = path.posix.join(BRIEFS, 'debt-calibrate.txt');
     } else if (kind === 'review') {
       checkId(slice);

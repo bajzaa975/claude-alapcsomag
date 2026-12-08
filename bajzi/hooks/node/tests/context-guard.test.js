@@ -595,3 +595,14 @@ test('F4: ORCH_CTX_EXTRA_WRITE_PATH allows exactly one path; unset or malformed 
   assert.deepStrictEqual(w('e:/Extra/State.md', WIN), ALLOW, 'windows case-insensitive');
   denied(w('/srv/extra/state.md', WIN), 'other form');
 });
+
+test('calibrate_brief_result_line_passes_context_guard_app_pane', () => {
+  const d = tmpDir('bajzi-calib-');
+  fs.mkdirSync(path.join(d, 'runtime/findings'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'runtime/findings/debt.blind.md'), '# Blind re-rate\n');
+  // The real FC brief calibrate output, verbatim, as an app-pane Agent prompt.
+  const brief = execFileSync('node', [path.join(NODE_DIR, '..', '..', 'lib', 'findings-cli.js'), 'brief', 'calibrate'], { cwd: d, encoding: 'utf8' });
+  const prompt = fs.readFileSync(path.join(d, brief.trim()), 'utf8');
+  assert.match(prompt, /^RESULT_FILE: runtime\/results\/debt-calibrate-[a-z0-9._-]+\.md$/m, 'per-run line, lowercase name');
+  assert.deepStrictEqual(decide(pre('Agent', { prompt, run_in_background: true }), { nowMs: Date.now(), dir: tmpDir('bajzi-cg-'), env: APP }), ALLOW);
+});
