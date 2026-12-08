@@ -15,7 +15,7 @@ const MATCH = /^\s*\/bajzi:level(\s|$)/;
 const WORDS = ['claude', 'light', 'glm', 'tight'];
 const SCOPES = ['session', 'repo', 'global'];
 const USAGE = 'usage: /bajzi:level [<0-3|L0-L3|claude|light|glm|tight> [session|repo|global]] | /bajzi:level unset [session|repo|global]';
-const NOSWITCH = ' The level does not switch the provider of a session that is already running: a GLM session starts with worker (or glm).';
+const NOSWITCH = ' The level does not switch the provider of a session that is already running: a GLM session starts with glm.';
 
 function atomicWrite(target, text) {
   const tmp = `${target}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;

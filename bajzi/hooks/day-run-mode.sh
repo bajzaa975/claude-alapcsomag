@@ -33,30 +33,33 @@
 #      `glm -p` spawned from a Claude session)
 #                                 -> GLM-WORKER.md ONLY, no day-run table: a
 #                                    dispatched worker must not orchestrate.
-#   2. provider is non-Anthropic otherwise -> SAVER-L3.md, whatever the level
+#   2. provider is non-Anthropic otherwise -> GLM-SESSION.md, whatever the level
 #      says. This is the MECHANICAL check: a session served by GLM (or any other
-#      non-Anthropic model) can never be handed the L0-L2 text, which promises
-#      Claude reviews it cannot reach.
+#      non-Anthropic model) can never be handed the L0-L3 table for a Claude
+#      session (SAVER-L3.md) or an L0-L2 text, which promise Claude reviews it
+#      cannot reach.
 #   NON-ANTHROPIC = ANTHROPIC_BASE_URL is set and, lowercased, its HOST (scheme,
 #   userinfo, path, query, fragment and port stripped; a backslash ends the host
 #   like a slash, as it does for Node's URL parser) is neither anthropic.com
 #   nor a subdomain of it. So z.ai, cc-router's deepseek route, and a URL that
 #   only mentions anthropic.com in its query or userinfo all count. Unset or
 #   empty = Anthropic.
-#   FAIL CLOSED: on a non-Anthropic session whose worker/L3 file is missing or
-#   empty, the hook emits a warning-only systemMessage and NEVER the day-run
-#   table, which would tell a GLM session its reviews are Claude reviews.
+#   FAIL CLOSED: on a non-Anthropic session whose worker/GLM-session file is
+#   missing or empty, the hook emits a warning-only systemMessage and NEVER the
+#   day-run table, which would tell a GLM session its reviews are Claude reviews.
 #   3. level = CC_WORKER_MODE (night runner), else this session's level file,
 #      else BAJZI_SESSION_LEVEL (inherited from a parent session), else first
 #      line of $HOME/.claude/worker-mode (`worker` wrapper, a leading UTF-8 BOM
 #      is dropped), else claude; same normalization as the mode read: claude -> none,
 #      light -> SAVER-L1.md, glm -> SAVER-RULES.md (L2),
-#      tight -> SAVER-L3.md (a Claude session at tight must queue, not review).
+#      tight -> SAVER-L3.md on a Claude session (it dispatches every code write
+#      and review), GLM-SESSION.md on a non-Anthropic one (rule 2).
 #   4. any other level -> no saver block, and the systemMessage says
 #      "worker-mode unreadable, treated as L0".
 # L1/L2 also require the dispatch launcher on PATH ("glm", or BAJZI_SAVER_LAUNCHER
 # so the tests can probe a command that exists / does not); L3 and the worker
-# block do not, the session is already on GLM.
+# block do not (a GLM session has no launcher; a Claude session at L3 keeps its
+# table whatever PATH holds).
 #
 # GATE. Anything is emitted only when day-run is on, OR CC_WORKER_MODE is set, OR
 # the provider is non-Anthropic. A bare install with none of the three prints {}.
@@ -155,7 +158,7 @@ block=""
 # REVIEWER MODELS (spec Invariant 3): the reviewer allow-list of the served-model check, validated by
 # hooks/node/lib/reviewer-models.js (the one bajzi validator; BAJZI_HOME defaults to this hook's HOME so
 # the tests' fake home holds). Only on an Anthropic session -- a GLM one runs the review in the session on
-# the Kimi path and queues it only when $SAVER_QUEUE_FILE is set (SAVER-L3.md).
+# the Kimi path and queues it only when $SAVER_QUEUE_FILE is set (GLM-SESSION.md).
 # No review is launched on entry [0]: it is the MAIN-SESSION launch default (night-run MODEL, the
 # supervisor tick, the day-run Fable-depletion restart); reviews go to the external reviewer
 # (dispatch.md "External reviewer"), the Claude fallback is Sonnet.
@@ -181,16 +184,17 @@ name=""
 case "$level" in
     light) command -v "$launcher" >/dev/null 2>&1 && { saver_file="SAVER-L1.md"; name="L1 (light)"; } ;;
     glm) command -v "$launcher" >/dev/null 2>&1 && { saver_file="SAVER-RULES.md"; name="L2 (glm)"; } ;;
-    tight) saver_file="SAVER-L3.md"; name="L3 (tight)" ;;
+    tight) saver_file="SAVER-L3.md"; [ "$nonanth" = "yes" ] && saver_file="GLM-SESSION.md"; name="L3 (tight)" ;;
 esac
 saver_block=""
 [ -n "$saver_file" ] && [ -f "$mdir/$saver_file" ] && saver_block=$(head -40 "$mdir/$saver_file" 2>/dev/null)
 # The saver md files name the worker deny-list as {{WORKER_SETTINGS}}; render the absolute path (no token survives).
 saver_block="${saver_block//'{{WORKER_SETTINGS}}'/$root/lib/worker-deny.settings.json}"
 if [ "$nonanth" = "no" ] && { [ "$level" = "glm" ] || [ "$level" = "tight" ]; }; then
-    # Level/provider mismatch: the saver guard blocks code writing on a Claude session at L2/L3,
+    # Level/provider mismatch: the saver guard blocks code writing on a Claude session at L2/L3
+    # (the session GLM-only coders wants: Opus at L2, Sonnet at L3, GLM writes through glm -p),
     # whether or not a saver block was injected (the L2 block needs the launcher on PATH).
-    mm="L$([ "$level" = "glm" ] && echo 2 || echo 3) but this session runs on Claude: the saver guard blocks code writing here. For a full GLM session relaunch with: worker"
+    mm="L$([ "$level" = "glm" ] && echo 2 || echo 3) but this session runs on Claude: the saver guard blocks code writing here. GLM writes the code: glm -p."
     [ -n "$saver_block" ] && saver_block="$mm
 $saver_block"
     warn="$warn $mm"
@@ -218,10 +222,10 @@ $saver_block"
     fi
 fi
 
-# FAIL CLOSED: a non-Anthropic session without its L3 text gets a warning only --
-# never the day-run table on its own, which says every review is Opus.
+# FAIL CLOSED: a non-Anthropic session without its GLM-session text gets a warning
+# only -- never the day-run table on its own, which says every review is Opus.
 if [ "$nonanth" = "yes" ] && [ -z "$saver_block" ]; then
-    emit "saver L3 rules missing ($mdir/SAVER-L3.md absent or empty) on a non-Anthropic provider; day-run rules withheld. Reinstall the bajzi plugin." ""
+    emit "saver L3 rules missing ($mdir/$saver_file absent or empty) on a non-Anthropic provider; day-run rules withheld. Reinstall the bajzi plugin." ""
     exit 0
 fi
 

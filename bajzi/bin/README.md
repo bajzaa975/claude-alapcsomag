@@ -2,8 +2,10 @@
 
 `cc-router.js` is a per-process model router for Claude Code: no proxy, no daemon, no
 global settings. Thin launchers next to it (`worker`, `glm`, `kimi`, `ccr`, `split`) set `CC_ROUTER_ENTRY`
-and run this file. `worker ...` follows the saver switch (`claude|light` = plain Claude
-subscription, `glm|tight` = Z.ai GLM); `glm ...` is always GLM; `kimi ...` is always Kimi (never chosen by a level); `ccr code ...` keeps the
+and run this file. `worker ...` follows the saver switch: `claude|light` = plain Claude subscription; `glm|tight` (L2/L3) = a Claude
+main session (`claude --model opus --effort medium` at L2, `claude --model sonnet --effort high` at L3; the caller's own
+`--model`/`--effort` win) with `CC_WORKER_MODE=<mode>`, so GLM writes the code through `glm -p`; `worker -p ...` (print) still runs
+the whole child on GLM. `glm ...` is always GLM; `kimi ...` is always Kimi (never chosen by a level); `ccr code ...` keeps the
 old claude-code-router launcher working (`--model deepseek-*` goes to DeepSeek, everything
 else to GLM); `split ...` starts an L2 split session on the Claude subscription (Claude
 orchestrates, GLM writes: `CC_WORKER_MODE=glm`, `BAJZI_SPLIT=1`), on Linux with bubblewrap +
@@ -21,10 +23,43 @@ written by an older `--set-model`/`--set-fast-model` pins every key (`glm_model:
 glm fast model, delete that key from the file to get the default.
 
 Admin commands (run via `worker`): `--level 0|1|2|3 [--global]` (0 claude, 1 light, 2 glm,
-3 tight), `--set claude|light|glm|tight [--global]`, `--status`, `--set-orchestrator-model <id>`, `--set-orchestrator-effort low|medium|high|xhigh|max`,
+3 tight), `--set claude|light|glm|tight [--global]`, `--fallback-ok`, `--status`, `--set-orchestrator-model <id>`, `--set-orchestrator-effort low|medium|high|xhigh|max`,
 `--set-model <id>`, `--set-fast-model <id>`, `--log [n]`, `--usage [since] [--until <t>] [--json]`. Anything else
 is passed to Claude Code unchanged. State lives under `~/.claude`: `worker-mode` (the machine
-default level word), `cc-router.json` (models), `cc-router.log`.
+default level word), `cc-router.json` (models), `cc-router.log`, `bajzi/glm-limit.json` (the GLM
+5-hour limit a print launch hit), `bajzi/fallback-ok.json` (the owner's fallback approval),
+`bajzi/logs/kimi-errors.log` (every failed Kimi launch). `--status` shows what `worker` starts at
+the level: `worker launch   claude --model sonnet --effort high   (interactive; worker -p runs on GLM)`.
+
+**Exit codes**: the child's own, else 64 usage error, 73 a level or `split` sandbox settings write
+failed, 75 peak-window refusal, 76 the GLM 5-hour limit, 78 missing API key (or deny list), 127
+cannot start the `claude` binary.
+
+## Claude fallback (`worker --fallback-ok`)
+
+At L2/L3 a session on Claude does not write code itself: GLM writes. When GLM is unavailable (the Z.ai
+peak window, or the 5-hour limit) the session posts a fallback card; after the owner approves, run
+`worker --fallback-ok`. It writes `~/.claude/bajzi/fallback-ok.json`
+`{"until":"<ISO UTC>","reason":"peak|glm-limit","set":"<ISO UTC>"}` and prints the until time. `until` is
+the end of the episode: inside the peak window its end (10:00 UTC of that day), else the `reset_at`
+of `glm-limit.json` when it lies in the future. Outside both it exits 64 (`no GLM peak or limit
+episode now; nothing to approve`). While the marker is valid the saver guard lets the Claude fallback
+writers (`bajzi:implementer`, `bajzi:implementer-risk`, `bajzi:fixer`) pass at L2 and L3: model haiku
+or sonnet on the dispatch at L2, sonnet only at L3. The shim itself refuses nothing here: who may run
+it is the level texts' call. The saver guard does not block the command.
+
+## GLM 5-hour limit (exit 76)
+
+A print launch (`-p`/`--print`) on GLM (`glm`, `worker` at L2/L3) passes the child's stdout and
+stderr through unchanged while reading them. When they carry Z.ai's limit line
+(`[1308][Usage limit reached for 5 hour. Your limit will reset at <time>]`), the shim writes
+`~/.claude/bajzi/glm-limit.json` `{"reset_at":"<ISO UTC>","seen":"<ISO UTC>"}` (the time is read as
+UTC+8; one sample so far), prints one stderr line (`[glm] GLM 5-hour limit until <ISO UTC> -- post
+the fallback card (worker --fallback-ok after approval)`) and exits 76. An interactive launch keeps
+stdio inherit and is not read.
+
+A failed `kimi` launch (non-zero exit) appends a block with its exit code and the last 40 output
+lines to `~/.claude/bajzi/logs/kimi-errors.log`; the exit code and the output are unchanged.
 
 The level is per session when set from inside a session. `--level`/`--set` run from a Claude
 Code session's Bash/PowerShell tool (`CLAUDE_CODE_SESSION_ID` set) write only
@@ -47,7 +82,7 @@ every /bajzi:review round, Tier 1 included, goes to Kimi at L0 and at L2; under 
 
 ## Permission guard
 
-A session the shim starts on GLM, Kimi or DeepSeek (`glm`, `kimi`, `ccr code`, `worker` at L2/L3; not `split`) never runs in
+A session the shim starts on GLM, Kimi or DeepSeek (`glm`, `kimi`, `ccr code`, `worker -p` at L2/L3; not `split`, not the Claude main session an interactive `worker` starts there) never runs in
 `auto` mode (its classifier only exists on Anthropic's servers, so every tool call would prompt) and never in
 `bypassPermissions` without the deny list `lib/worker-deny.settings.json`. `auto` (flag or `permissions.defaultMode`
 in `--settings`, project or user settings) and bare bypass become `--permission-mode bypassPermissions --settings
@@ -85,7 +120,7 @@ resumes. Tests: `tests/set-zai-project-key.test.js`.
   shell over `cc-router.json`; `worker --status` marks a forced value.
 - `CC_GLM_PEAK_OK=1` — bypass the GLM peak-window refusal. Without it, a GLM-bound launch
   inside the Z.ai peak window (06:00-10:00 UTC = 14:00-18:00 UTC+8, 3x quota) is refused
-  with exit 75 and one line is appended to the peak log. At saver level L3 that exit stops the work (no Claude fallback); at L2 the task runs on the Claude fallback column of the L2 table; at L0/L1 the task runs on Claude.
+  with exit 75 and one line is appended to the peak log. At saver level L2/L3 that exit stops the work: the session posts the fallback card, and after the owner approves it runs `worker --fallback-ok` (see above). At L0/L1 the task runs on Claude.
 - `CC_ROUTER_WORKER=1` — set by the shim on every Claude process it spawns from inside a
   Claude session, so the bajzi hooks can tell a spawned `glm -p` worker session from the
   interactive one (the GLM-WORKER block instead of a saver level).

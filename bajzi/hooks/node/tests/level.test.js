@@ -43,7 +43,7 @@ test('session scope writes the word; 2, L2, glm and --flags are equivalent', () 
     const t = fx(); const r = t.run('/bajzi:level ' + a);
     assert.equal(t.get(t.f.session), 'glm\n', a);
     assert.match(r.json.reason, /This session is now L2 \(glm\) from session\./, a);
-    assert.ok(r.json.reason.includes('a GLM session starts with worker (or glm).'), a);
+    assert.ok(r.json.reason.includes('a GLM session starts with glm.'), a);
     assert.equal(t.get(t.f.repo), null); assert.equal(t.get(t.f.global), null);
   }
 });

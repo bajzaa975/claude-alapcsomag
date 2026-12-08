@@ -73,7 +73,7 @@ test('live rules/prompt files name no version-named model (reviewer prose goes t
     'skills/night-run/templates/BRIEF.md.tmpl', 'skills/night-run/templates/config.env.tmpl',
     'skills/night-run/run.sh', 'skills/night-run/SKILL.md', 'skills/mode/SKILL.md',
     'skills/mode/DAY-RUN-RULES.md', 'skills/mode/SAVER-L1.md', 'skills/mode/SAVER-RULES.md',
-    'skills/mode/SAVER-L3.md', 'skills/mode/GLM-WORKER.md', 'skills/mode/templates/dispatch-review.md',
+    'skills/mode/SAVER-L3.md', 'skills/mode/GLM-SESSION.md', 'skills/mode/GLM-WORKER.md', 'skills/mode/templates/dispatch-review.md',
   ];
   const re = /\b(?:opus|fable|sonnet|haiku)[ -]?\d|claude-(?:opus|fable|sonnet|haiku)/gi;
   const hits = [];

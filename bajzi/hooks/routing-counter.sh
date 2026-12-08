@@ -49,8 +49,15 @@
 # invalid list has no members. Judged by node/lib/reviewer-models.js (the one
 # validator); without node nothing is counted.
 #
+# CARD-GATED FALLBACK: the three writer agents on haiku or sonnet are a violation like
+# any other, UNLESS the owner's marker ~/.claude/bajzi/fallback-ok.json has `until`
+# in the future (worker --fallback-ok writes it during a GLM peak or limit
+# episode) and the model fits the level (haiku or sonnet at L2, sonnet at L3).
+# Then the line is the same with fallback=<model>: a fallback the owner approved.
+#
 # Writes one line per violation to <cwd>/runtime/routing-violations.log:
 #   <ISO-UTC> level=<level> model=<model>
+#   <ISO-UTC> level=<level> fallback=<model>   (an approved Claude fallback)
 #   <ISO-UTC> level=<level> reviewer-model=<served id> cause=<off-list|no-allowlist>
 #   (one per off-list id; no-allowlist = the list is missing or invalid, a config
 #   error rather than a routing one)
@@ -139,6 +146,20 @@ if [ "$v" = "yes" ] && [ "$(printf '%s' "$sub" | tr '[:upper:]' '[:lower:]')" = 
     case "$model" in sonnet | sonnet1m | claude-sonnet-*) v="no" ;; esac
 fi
 
+# CARD-GATED FALLBACK: while the owner's approval ~/.claude/bajzi/fallback-ok.json has `until` in the
+# future (worker --fallback-ok writes it during a GLM peak or limit episode; the saver guard reads the
+# same marker), a writer agent dispatch that fit the level (haiku or sonnet at L2, sonnet at L3) is a
+# fallback the owner approved: it is logged as fallback=<model>, not as a violation.
+tag="model"
+case "$(printf '%s' "$sub" | tr '[:upper:]' '[:lower:]')" in
+    implementer | *:implementer | implementer-risk | *:implementer-risk | fixer | *:fixer)
+        until=$(sed -n 's/.*"until"[ \t]*:[ \t]*"\([^"]*\)".*/\1/p' "${HOME:-}/.claude/bajzi/fallback-ok.json" 2>/dev/null | head -n 1)
+        until_s=$(date -u -d "$until" +%s 2>/dev/null || echo 0)
+        case "$until_s" in '' | *[!0-9]*) until_s=0 ;; esac
+        case "$level:$model" in glm:*haiku* | glm:*sonnet* | tight:*sonnet*) fits=1 ;; *) fits=0 ;; esac
+        if [ "$v" = "yes" ] && [ "$fits" = 1 ] && [ "$until_s" -gt "$(date -u +%s 2>/dev/null || echo 0)" ]; then tag="fallback"; fi ;;
+esac
+
 if [ "$v" = "yes" ]; then
     peak="${CC_PEAK_LOG:-${HOME:-}/.claude/glm-peak-refusals.log}"
     if [ -f "$peak" ]; then
@@ -155,7 +176,7 @@ fi
 
 if [ "$v" = "yes" ]; then
     { mkdir -p "$cwd/runtime" \
-        && printf '%s level=%s model=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$level" "$model" \
+        && printf '%s level=%s %s=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$level" "$tag" "$model" \
             >> "$cwd/runtime/routing-violations.log"; } 2>/dev/null || true
 fi
 

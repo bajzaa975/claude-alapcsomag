@@ -34,7 +34,9 @@
 #                       machine default), else "claude".
 #                       All the level files are read by saver_read_word (leading UTF-8 BOM dropped,
 #                       whitespace incl. CR stripped, lowercased); forced to "tight" on a
-#                       non-Anthropic provider. NOT validated: the caller rejects unknowns.
+#                       non-Anthropic provider (day-run-mode.sh hands such a session
+#                       GLM-SESSION.md, never SAVER-L3.md). NOT validated: the caller
+#                       rejects unknowns.
 #
 # <status dir> = $BAJZI_STATUS_DIR, else ${BAJZI_HOME:-$HOME}/.claude/bajzi/sessions, and
 # SAFE_ID = ^[A-Za-z0-9_-]{1,128}$ -- both exactly as hooks/node/lib/session-status.js. An
@@ -124,7 +126,7 @@ saver_resolve() { # $1 = cwd, $2 = session id (optional)
     [ -z "$SAVER_LEVEL" ] && [ -n "$_proj" ] && SAVER_LEVEL=$(saver_read_word "$_proj/runtime/worker-mode")
     [ -z "$SAVER_LEVEL" ] && SAVER_LEVEL=$(saver_read_word "${HOME:-}/.claude/worker-mode")
     [ -z "$SAVER_LEVEL" ] && SAVER_LEVEL="claude"
-    # Mechanical: a non-Anthropic session is always L3.
+    # Mechanical: a non-Anthropic session is always L3 (the level of the GLM-SESSION.md text).
     [ "$SAVER_NON_ANTHROPIC" = "yes" ] && SAVER_LEVEL="tight"
     return 0
 }

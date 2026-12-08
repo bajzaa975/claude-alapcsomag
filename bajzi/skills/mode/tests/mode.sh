@@ -399,7 +399,7 @@ run_hook_env() { # $1 = cwd, $2 = home, $3 = plugin root, then KEY=VALUE pairs
     printf '{"cwd":"%s"}' "$c" | env -u ANTHROPIC_BASE_URL -u CC_ROUTER_WORKER -u CC_WORKER_MODE -u BAJZI_SPLIT -u BAJZI_SANDBOX \
         HOME="$h" CLAUDE_PLUGIN_ROOT="$r" BAJZI_SAVER_LAUNCHER=bash "$@" bash "$HOOK_SH"
 }
-for f in SAVER-L1.md SAVER-L3.md GLM-WORKER.md; do ln -sf "$MODE_DIR/$f" "$FAKE_ROOT/skills/mode/$f"; done
+for f in SAVER-L1.md SAVER-L3.md GLM-SESSION.md GLM-WORKER.md; do ln -sf "$MODE_DIR/$f" "$FAKE_ROOT/skills/mode/$f"; done
 ZAI=ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic
 rm -f "$FAKE_CWD/runtime/bajzi-mode"
 printf 'day-run\n' > "$FAKE_HOME/.claude/bajzi-mode"
@@ -451,11 +451,11 @@ expect "11i day-run off, no env, z.ai provider -> L3 block, no day-run table" "$
 expect_msg "11i systemMessage credits the non-Anthropic provider" "$out" 'non-Anthropic provider (api.z.ai)'
 printf 'day-run\n' > "$FAKE_HOME/.claude/bajzi-mode"; rm -f "$FAKE_HOME/.claude/worker-mode"
 
-# 11j: FAIL CLOSED. Non-Anthropic provider, day-run on, but no SAVER-L3.md /
+# 11j: FAIL CLOSED. Non-Anthropic provider, day-run on, but no GLM-SESSION.md /
 # GLM-WORKER.md in the plugin root (NOSAVER_ROOT has DAY-RUN-RULES.md only):
 # the day-run table ("review a diff -> OPUS 5.5") must NOT reach a GLM session.
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$NOSAVER_ROOT" "$ZAI")"
-expect "11j z.ai + day-run on + L3 file absent -> no day-run table" "$out" 'L3 rules missing' 'ROUTING TABLE'
+expect "11j z.ai + day-run on + L3 file absent -> no day-run table" "$out" 'GLM-SESSION.md absent or empty' 'ROUTING TABLE'
 expect "11j no DAY-RUN MODE text either" "$out" 'withheld' 'DAY-RUN MODE'
 expect_msg "11j systemMessage says the L3 rules are missing" "$out" 'L3 rules missing'
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$NOSAVER_ROOT" "$ZAI" CC_ROUTER_WORKER=1)"
@@ -499,7 +499,7 @@ expect "11p CC_WORKER_MODE=TIGHT -> L3" \
   "$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=TIGHT)" 'SAVER LEVEL L3' 'treated as L0'
 
 # 11q: level/provider mismatch line (L2/L3 on Claude); absent on a GLM provider.
-MM='but this session runs on Claude: the saver guard blocks code writing here. For a full GLM session relaunch with: worker'
+MM='but this session runs on Claude: the saver guard blocks code writing here. GLM writes the code: glm -p.'
 printf 'day-run
 ' > "$FAKE_HOME/.claude/bajzi-mode"; printf 'glm
 ' > "$FAKE_HOME/.claude/worker-mode"
@@ -579,6 +579,18 @@ out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=light)"
 expect "11q3'' L1: peak line keeps the Claude task model" "$out" 'do that task on the Claude model the day-run table names'
 rm -f "$FAKE_HOME/.claude/worker-mode"
 
+# 11r: a GLM session has its own text. A non-Anthropic session gets GLM-SESSION.md (whatever the level
+# file says: the provider forces tight); a Claude session at tight gets SAVER-L3.md. Both files in the fake
+# root are swapped for one marked line, so the choice is visible; then the symlinks are restored.
+for f in GLM-SESSION.md SAVER-L3.md; do rm -f "$FAKE_ROOT/skills/mode/$f"; printf 'SAVER LEVEL L3 from %s\n' "$f" > "$FAKE_ROOT/skills/mode/$f"; done
+out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" "$ZAI" CC_WORKER_MODE=light)"
+expect "11r GLM session -> GLM-SESSION.md, whatever the level says" "$out" 'SAVER LEVEL L3 from GLM-SESSION.md' 'SAVER LEVEL L3 from SAVER-L3.md'
+out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=tight)"
+expect "11r' Claude session at tight -> SAVER-L3.md" "$out" 'SAVER LEVEL L3 from SAVER-L3.md' 'GLM-SESSION.md'
+expect "11r'' an explicit Anthropic URL is a Claude session: L1 text, no GLM-SESSION.md" \
+  "$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=light ANTHROPIC_BASE_URL=https://api.anthropic.com)" 'SAVER LEVEL L1' 'GLM-SESSION.md'
+for f in GLM-SESSION.md SAVER-L3.md; do ln -sf "$MODE_DIR/$f" "$FAKE_ROOT/skills/mode/$f"; done
+
 # --- case 12: routing-violation counter (PostToolUse on Agent) ---
 #
 # Same gate and level as the SessionStart hook (both source hooks/lib-saver-level.sh).
@@ -605,6 +617,30 @@ rm -f "$viol"; cnt opus CC_WORKER_MODE=tight >/dev/null
 grep -q 'level=tight model=opus' "$viol" 2>/dev/null && pass "12e' L3 + opus sub-agent is logged" || fail "12e'" "missing"
 rm -f "$viol"; printf '{"tool_name":"Agent","tool_input":{"model":"sonnet","subagent_type":"bajzi:implementer-risk"},"cwd":"%s"}' "$FAKE_CWD" | cnt_raw CC_WORKER_MODE=glm >/dev/null
 grep -q 'level=glm model=sonnet' "$viol" 2>/dev/null && pass "12r L2 + bajzi:implementer-risk (sonnet) is logged: the exemption is gone" || fail "12r" "missing"
+# 12s: the card-gated fallback. A writer agent that fits the level (haiku or sonnet at L2, sonnet at L3) is
+# logged as a fallback while the owner's marker ~/.claude/bajzi/fallback-ok.json (worker --fallback-ok)
+# has `until` in the future. No marker, an expired one, another agent, haiku at L3, or L1: a violation.
+mk="$FAKE_HOME/.claude/bajzi"; mkdir -p "$mk"; rm -f "$mk/fallback-ok.json"
+w() { printf '{"tool_name":"Agent","tool_input":{"model":"%s","subagent_type":"%s"},"cwd":"%s"}' "$1" "$2" "$FAKE_CWD"; }
+logged() { # $1 what was logged, $2 name, $3 must-not
+    if grep -q -- "$1" "$viol" 2>/dev/null && ! grep -q -- "$3" "$viol" 2>/dev/null; then pass "$2"; else fail "$2" "$(cat "$viol" 2>&1)"; fi; }
+printf '{"until":"%s","reason":"peak","set":"2026-12-08T06:00:00.000Z"}\n' "$(date -u -d '+30 minutes' +%Y-%m-%dT%H:%M:%S.000Z)" > "$mk/fallback-ok.json"
+rm -f "$viol"; w sonnet bajzi:implementer | cnt_raw CC_WORKER_MODE=glm >/dev/null
+logged 'level=glm fallback=sonnet' "12s L2 + fallback writer (sonnet) with a valid marker -> logged as fallback" 'model='
+rm -f "$viol"; w haiku bajzi:fixer | cnt_raw CC_WORKER_MODE=glm >/dev/null
+logged 'level=glm fallback=haiku' "12s' L2 + fallback writer (haiku) with a valid marker -> logged as fallback" 'model='
+rm -f "$viol"; w sonnet implementer-risk | cnt_raw CC_WORKER_MODE=tight >/dev/null
+logged 'level=tight fallback=sonnet' "12s'' L3 + fallback writer (sonnet) with a valid marker -> logged as fallback" 'model='
+rm -f "$viol"; w haiku bajzi:implementer | cnt_raw CC_WORKER_MODE=tight >/dev/null
+logged 'level=tight model=haiku' "12s''' L3 + haiku (the guard refuses it): a violation" 'fallback='
+rm -f "$viol"; w sonnet general-purpose | cnt_raw CC_WORKER_MODE=glm >/dev/null
+logged 'level=glm model=sonnet' "12s'''' another agent with the marker: a violation" 'fallback='
+rm -f "$viol"; w sonnet bajzi:implementer | cnt_raw CC_WORKER_MODE=light >/dev/null
+logged 'level=light model=sonnet' "12s''''' L1 never falls back: a violation" 'fallback='
+printf '{"until":"2026-01-01T00:00:00.000Z","reason":"peak"}\n' > "$mk/fallback-ok.json"
+rm -f "$viol"; w sonnet bajzi:implementer | cnt_raw CC_WORKER_MODE=glm >/dev/null
+logged 'level=glm model=sonnet' "12s'''''' an expired marker: a violation" 'fallback='
+rm -f "$mk/fallback-ok.json" "$viol"
 rm -f "$viol"; cnt opus CC_WORKER_MODE=claude >/dev/null
 [ ! -s "$viol" ] && pass "12e'' L0 + opus never logs (the all-Claude override)" || fail "12e''" "$(cat "$viol")"
 rm -f "$viol"; printf '%s entry=glm\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" > "$TMP/peak.log"
@@ -1020,7 +1056,7 @@ rm -f "$FAKE_CWD/runtime"; mkdir -p "$FAKE_CWD/runtime"
 # --- case 14: writing-plans execution-method rule reaches every injected text ---
 # "never ask the execution method" after superpowers:writing-plans must be in every text the
 # hook can inject: the day-run rules and all three saver levels (L1, L2=SAVER-RULES.md, L3).
-for f in "$RULES_MD" "$MODE_DIR/SAVER-L1.md" "$MODE_DIR/SAVER-RULES.md" "$MODE_DIR/SAVER-L3.md"; do
+for f in "$RULES_MD" "$MODE_DIR/SAVER-L1.md" "$MODE_DIR/SAVER-RULES.md" "$MODE_DIR/SAVER-L3.md" "$MODE_DIR/GLM-SESSION.md"; do
     grep -q 'never ask the execution method' "$f" \
         && pass "14 $(basename "$f") carries the never-ask-execution-method line" \
         || fail "14 $(basename "$f")" "line missing"
