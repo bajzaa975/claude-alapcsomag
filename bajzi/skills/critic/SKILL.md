@@ -17,7 +17,7 @@ Plan = `runtime/plans/<stem>.md` or `docs/superpowers/plans/<stem>.md`; slices =
    (only a harm plan goes on outside an M/L repo; never widen the critic to other small-repo plans).
 1. `FC critic-slices "<stem>"` exit 2 -> print "cut the slices first", stop (before any dispatch). `FC critic-model` -> `<model>` (exit 2 = invalid `plan_critic_model`: print it, stop).
 2. Record the current UTC time (`date -u +%Y-%m-%dT%H:%M:%SZ`) as `<start>` before the first dispatch. Brief (`runtime/briefs/<stem>-critic.txt`): the plan path, the slice paths, the stem. Dispatch per dispatch.md with
-   `subagent_type: bajzi:plan-critic`, `model: <model>`, `effort: high`, description `critic <stem>`.
+   `subagent_type: bajzi:plan-critic`, `model: <model>`, `effort: medium`, description `critic <stem>`.
    The dispatch fails on the Fable session or usage limit: a harm plan -> STOP, post a non-blocking card ("Fable plan review waits
    for the limit reset"), park the plan; opus never stands in. A non-harm plan -> re-dispatch once with `model: opus`, set the header line
    to `model: opus (fable limit)` and keep the FIRST `<start>`; never stop for the limit.
@@ -36,7 +36,7 @@ Plan = `runtime/plans/<stem>.md` or `docs/superpowers/plans/<stem>.md`; slices =
 7. Fable verdict (harm plan only; it needs the finished triage and step 5). `FC verdict-next "<stem>"` -> `<n>`, or:
    `approved: ...` -> print it, stop; exit 2 "fix the plan first" -> print it, stop; only exit 3 -> go to the owner (below).
    `<hash>` = `FC plan-hash "<stem>"`. Dispatch per dispatch.md with `subagent_type: bajzi:plan-critic`, `model: fable`
-   (`claude-fable-5-2`), `effort: high`, description `critic-verdict <stem> r<n>`, brief `runtime/briefs/<stem>-verdict.txt`:
+   (`claude-fable-5-2`), `effort: medium`, description `critic-verdict <stem> r<n>`, brief `runtime/briefs/<stem>-verdict.txt`:
    "verdict mode", the plan path, the slice paths, the critic file path and `runtime/critic/<stem>.md` triage. Save the final
    message to `runtime/critic/<stem>.verdict-r<n>.md`, replacing its header with these lines (keep the findings after them):
    `# Verdict · <stem>`, `model: fable`, `round: <n>`, `plan-sha256: <hash>`, `verdict: approve|changes`.

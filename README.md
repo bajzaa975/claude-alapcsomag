@@ -12,8 +12,8 @@ Marketplace name: `bajzi-plugins` (GitHub: `bajzaa975/claude-alapcsomag`). Full 
 
 | Plugin | Version | What it is |
 |---|---|---|
-| `bajzi` | 1.63.0 | The full Claude Code package: skills, hooks, agents, launchers, status line. |
-| `bajzi-cowork` | 1.63.0 | Skills-only subset for claude.ai / Cowork (no hooks, no `bin/`). |
+| `bajzi` | 1.63.1 | The full Claude Code package: skills, hooks, agents, launchers, status line. |
+| `bajzi-cowork` | 1.63.1 | Skills-only subset for claude.ai / Cowork (no hooks, no `bin/`). |
 | `cache-timer` | 0.1.0 | Optional mod: status line entry with the minutes left on the prompt cache. |
 | `nightrun-pane` | 0.1.0 | Optional mod: a `/nightrun` pane for an external orchestrator's night run. |
 
@@ -139,7 +139,7 @@ Check the install with `claude plugin list`.
   acceptance criteria, test command); format in [`docs/slice-format.md`](docs/slice-format.md).
 - **Agents** — `implementer` (sonnet, medium effort, tier 2/3 slices), `implementer-risk` (sonnet,
   high, tier 1 slices), `fixer` (sonnet, medium, fixes every finding, never sees severity; these three are L0 only, bar the card-approved Claude fallback at L2/L3),
-  `reviewer` (sonnet, high, read-only, returns a findings file; the Claude fallback of the external reviewer), `plan-critic` (fable, high, read-only,
+  `reviewer` (sonnet, high, read-only, returns a findings file; the Claude fallback of the external reviewer), `plan-critic` (fable, medium, read-only,
   returns failure scenarios for an M/L plan). Findings file format: [`docs/findings-format.md`](docs/findings-format.md).
 - **Review loop** — `/bajzi:implement <id>`, per slice; after the last slice `/bajzi:review <sprint> <range>` (`findings-cli.js sprint`), then
   `/bajzi:fix <findings-file>`. Test gaps go to `runtime/findings/test-gaps.md`. Routing and the two-round cap are decided by code on files, not by
