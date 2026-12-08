@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.63.4
+- Changed: the context guard and the status line read the soft and hard context limits from a live JSON file (`ORCH_CTX_LIMITS_FILE`, `{"soft": n, "hard": n}`, re-read on every hook call) before the spawn-time environment values, so a Settings change reaches a running session without a restart; a missing or bad file falls back to the environment and never blocks.
+
 ## 1.63.3
 - Changed: context guard: stale token bridge no longer lets an idle session pass the hard limit; CTX-HARD text names the allowed brain note; debt calibrate gets a per-run RESULT_FILE (the brief names `runtime/results/debt-calibrate-<stamp>.md` and dispatch-guard R1 accepts exactly that token, so `/bajzi:debt --calibrate` works from an app pane).
 
