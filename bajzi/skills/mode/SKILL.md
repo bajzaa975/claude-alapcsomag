@@ -110,16 +110,16 @@ Nothing falls back on its own: any other GLM failure is one fresh GLM retry, the
 
 GLM models (`~/.claude/cc-router.json`): a top-level GLM session (started with `glm`, or `worker -p`) runs on
 `glm_orchestrator_model` (default `glm-5.4[1m]`, effort `high` at L3, `medium` at L2; env `GLM_ORCHESTRATOR_EFFORT` or `glm_orchestrator_effort` overrides it); its sub-agents and every `glm -p` dispatch, GLM rung and
-flash rung alike, run on `glm_model` (default `glm-5.4[1m]`, default effort `medium`, `glm_effort`) / `glm_fast_model` (default `glm-5.3-flash`). At L1 the Z.ai peak (06:00-10:00 UTC) moves the task to the Claude model the day-run table names; at L2 and L3 it parks the task until the owner's fallback card (above).
+flash rung alike, run on `glm_model` (default `glm-5.4[1m]`, default effort `medium`, `glm_effort`) / `glm_fast_model` (default `glm-5.3-flash`). At L1, L2 and L3 the Z.ai peak (06:00-10:00 UTC) parks the task until the owner's fallback card (above); at L1 the main session then does the task itself, no writer agent.
 At L3 the dispatch lines carry their own `--effort` per task class (`SAVER-L3.md`: locate and tests/lint/build flash low; a long-file read, implementing or fixing a simple slice flash medium; a Tier 1 / risk-bearing slice, debugging and documents > 100 lines `glm_model` high). A GLM session has its own table (`GLM-SESSION.md`).
 At L2 every dispatch line carries `--effort high`, on the flash rung or on `glm_model` (`SAVER-RULES.md`, the L2 table).
 
 Fixed rules, all levels: a risk-bearing slice is implemented on GLM only from `glm_model` up, never
 on the flash rung; checker != writer: code the flash model wrote is checked by GLM-5.4, code GLM-5.4 wrote by Kimi (the one exception is a GLM-5.4 xhigh
 self-check of a Tier 1 slice at a Kimi limit, named in one line of the closing report); elsewhere the review is queued, never downgraded; the GLM
-peak-window ban applies at every level that uses GLM (L1-L3), enforced by the shim: at L2 and L3 a peak exit (75) or the GLM 5-hour limit (76)
-parks the task until the owner's fallback card opens the Claude fallback column of the level table
-(never Opus), at L1 the task runs on the Claude model the day-run table names.
+peak-window ban applies at every level that uses GLM (L1-L3), enforced by the shim: a peak exit (75) or the GLM 5-hour limit (76)
+parks the task at every level until the owner's fallback card: at L2 and L3 it opens the Claude fallback column of the level table
+(never Opus); at L1 the main session does the task itself in its own thread (no writer agent).
 
 - `worker --level N` sets the level (0=claude, 1=light, 2=glm, 3=tight). Typed by the owner
   as `! worker --level N` in the prompt it sets THIS session's level only - other running sessions keep

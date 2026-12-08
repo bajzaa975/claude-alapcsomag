@@ -55,6 +55,9 @@ const CODE_DIRS = new Set(['skills', 'agents', 'commands', 'hooks']);   // a .md
 const SINKS =/^(?:\/dev\/null|&[\d-]|\$null)$/i;
 
 const blockedReason = n => `saver-guard: this session is at L${n} but runs on Claude. Writing code is GLM's job here: run it as glm -p with the brief on stdin (Bash run_in_background). Risk slices (Tier 1) and debugging: glm -p on glm_model (glm-5.4). GLM peak or limit: the owner approves on a card, then run worker --fallback-ok, and the Claude fallback writers pass until the episode ends: bajzi:implementer, bajzi:implementer-risk or bajzi:fixer with model haiku or sonnet stated on the dispatch (at L3 sonnet only; never without a model, never opus). Shell writes reach <project>/runtime/ (review briefs, test output). A design doc or spec you author yourself: write it under runtime/ (allowed), then have glm -p copy it byte-for-byte to its place (cp, then cmp). Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md) and files the owner lists in ~/.claude/bajzi/saver-data-paths are allowed. Owner override: type ! worker --level 0 in the prompt.`;
+// The same deny at L1, where only the Agent rule is live (a main-thread code write passes, no fallback writer ever does): the L2/L3 text would
+// send the session through a card approval that still ends in this deny. GLM down: the task parks behind the owner's card, then the main session does it itself.
+const L1_AGENT_REASON = 'saver-guard: this session is at L1 (light), where a Claude writer sub-agent is refused, in the Z.ai peak window as outside it: code goes to glm -p with the brief on stdin (Bash run_in_background; a Tier 1 slice and debugging on glm_model, glm-5.4). When GLM is down (exit 75, the peak window, or 76, the 5-hour limit) the task parks and ONE owner card is posted per episode; after the owner approves, the main session does the task itself in its own thread, never a writer agent. Owner override: type ! worker --level 0 in the prompt.';
 // The fallback marker (worker --fallback-ok writes {until, reason, set}): open only while it exists with `until` in the future.
 function fallbackOpen(home, nowMs) {
   try { const u = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'bajzi', 'fallback-ok.json'), 'utf8')).until; return typeof u === 'string' && Date.parse(u) > nowMs; } catch { return false; }
@@ -416,7 +419,8 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
     }
     if (!write) return null;
     // Inside the Z.ai peak window the block stays a block; only the log word tells the peak-time denies apart.
-    return blocked(blockedReason(level), peakStatus(now.getTime()).inPeak ? 'peak' : 'blocked');
+    // At L1 only the Agent rule reaches this line, so the deny carries the L1 text.
+    return blocked(level === 1 ? L1_AGENT_REASON : blockedReason(level), peakStatus(now.getTime()).inPeak ? 'peak' : 'blocked');
   } catch {
     return null;
   }

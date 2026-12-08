@@ -11,8 +11,10 @@ every review -> bajzi:reviewer with model sonnet, effort high (not Kimi, whateve
 The review effort: at L1 and L2 it is always high, whatever `FC effort` prints; L3 follows SAVER-L3.md, L0 keeps `FC effort` (review/SKILL.md step 2).
 No Claude writer at L1: the saver guard refuses bajzi:implementer, bajzi:implementer-risk, bajzi:fixer, general-purpose and every other
 sub-agent; run that brief as `glm -p` (dispatch.md step 3, `saver-guard:` exception). Your own Edit/Write stays allowed at L1.
-PEAK: if `glm` exits 75 (Z.ai peak window), do that task on the Claude model the day-run table names
-(flash classes -> haiku, GLM classes -> sonnet); do not retry GLM until the window closes.
+FALLBACK (never on your own): `glm` exits 75 (Z.ai peak window) or 76 (GLM 5-hour limit) -> park the task and post ONE owner card per
+episode (non-blocking; default = no fallback, the task parks): "do the remaining GLM tasks of this session on Claude, in this thread, until <episode end>?". The owner approves
+-> do the task YOURSELF in this thread until the episode ends, never a writer agent (the saver guard refuses them at L1, before and after the card). No new card per task.
+  Autopilot needs no card: on 75/76 do the task yourself and log the switch in the autopilot decision log. A night run parks the task; the morning report lists it.
 Dispatch first line: model: glm-flash -- saver L1.   DAY-RUN.log: model=glm-flash.
 After superpowers:writing-plans never ask the execution method; use superpowers:subagent-driven-development + the bajzi review loop (one review per sprint).
 CLOSING REPORT: run `worker --usage <session start ISO>` and paste its last two lines.

@@ -142,6 +142,7 @@ case "$level:$model" in
     light:*opus* | glm:*opus* | tight:*opus*) v="yes" ;;
 esac
 # REVIEWER EXEMPTION (see header): bajzi:reviewer on sonnet is the review the level mandates.
+# `sonnet[1m]` arrives as sonnet1m: the log-safe pass above drops its brackets.
 if [ "$v" = "yes" ] && [ "$(printf '%s' "$sub" | tr '[:upper:]' '[:lower:]')" = "bajzi:reviewer" ]; then
     case "$model" in sonnet | sonnet1m | claude-sonnet-*) v="no" ;; esac
 fi

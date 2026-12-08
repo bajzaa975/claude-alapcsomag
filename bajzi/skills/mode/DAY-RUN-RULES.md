@@ -12,8 +12,8 @@ ROUTING TABLE, task class -> model, effort:
 - fix review findings -> sonnet (bajzi:fixer), medium (high for a risk-bearing slice); one wave per sprint, then the close; never the reviewer
 - review, once per sprint over its whole range = the whole-branch review -> REVIEWER, xhigh; round 2 -> REVIEWER, high;
   Tier 2/3 reviews run at medium (`FC effort` decides); Tier 1 or unknown keeps xhigh/high.
-  ALWAYS. Never ORCH's or the implementer's model. EVIDENCE line required or FAIL. REVIEWER = the external Kimi reviewer (dispatch.md External reviewer);
-  fallback bajzi:reviewer, model sonnet, effort high; never the writer or allow-list [0].
+  ALWAYS. Never ORCH's or the implementer's model. EVIDENCE line required or FAIL. REVIEWER = the review of this session's level
+  (the REVIEWER = line below the table); never the writer or allow-list [0].
 - debugging -> high; sonnet when a failing test/repro exists (verbatim), climbing the LADDER; else opus, then ORCH, never down to sonnet
 - design/planning/brainstorming -> ORCH, main thread; see the DESIGN line
 EFFORT: pass the row's effort as the Agent tool's `effort` parameter on every Claude dispatch (none for glm -p); never change the

@@ -84,6 +84,8 @@ test('GLM-only coders T1/T2: at L1, L2 and L3 Explore (Haiku locate) and bajzi:r
 
 const WRITERS = ['bajzi:implementer', 'bajzi:implementer-risk', 'implementer-risk', 'BAJZI:Implementer-Risk', 'bajzi:fixer'];
 const NOT_FALLBACK_MODELS = [undefined, '', 'opus', 'claude-opus-5-5', 'haikux', 'sonnet-fast', 'fable', 'haiku,opus'];
+// Every writer deny opens with its level; the L1 text is the L1 rule (the next test), L2/L3 carry the card-gated fallback.
+const AT_LEVEL = n => new RegExp(`saver-guard: this session is at L${n} ${n >= 2 ? 'but runs on Claude' : '\\(light\\)'}`);
 
 test('GLM-only coders T3: without the fallback marker general-purpose is refused at L1, L2 and L3, and the three writer agents with no model, on opus or in any other form', () => {
   for (const [lvl, n] of SAVER_LEVELS) {
@@ -93,15 +95,40 @@ test('GLM-only coders T3: without the fallback marker general-purpose is refused
         for (const model of ['haiku', 'sonnet', 'opus', undefined]) {
           const d = model === undefined ? agent(c, 'general-purpose', tool) : withModel(c, 'general-purpose', model, tool);
           isDeny(d, `${lvl} ${tool} general-purpose ${model}`);
-          assert.match(d.reason, new RegExp(`this session is at L${n} but runs on Claude`));
+          assert.match(d.reason, AT_LEVEL(n));
         }
         for (const t of WRITERS) {
           for (const model of [...NOT_FALLBACK_MODELS, 'haiku', 'sonnet']) {
             const d = withModel(c, t, model, tool);
             isDeny(d, `${lvl} ${tool} ${t} "${model}"`);
-            assert.match(d.reason, new RegExp(`this session is at L${n} but runs on Claude`));
+            assert.match(d.reason, AT_LEVEL(n));
             if (n >= 2) assert.match(d.reason, /GLM peak or limit: the owner approves on a card, then run worker --fallback-ok, and the Claude fallback writers pass until the episode ends/);
           }
+        }
+      }
+    }
+  }
+});
+
+// The L1 writer deny gives the L1 rule: at L1 no marker opens a writer agent, so the text promises no card-gated fallback. L2/L3 keep theirs.
+test('the writer-agent deny at L1 carries the L1 rule, with a valid marker and in the peak window too; L2/L3 keep the card-gated text', () => {
+  const l2 = ctx({ CC_WORKER_MODE: 'glm' }), l3 = ctx({ CC_WORKER_MODE: 'tight' });
+  for (const now of [NOON, PEAK]) {
+    const l1 = ctx({ CC_WORKER_MODE: 'light' }, now), marked = ctx({ CC_WORKER_MODE: 'light' }, now);
+    marker(marked);
+    for (const tool of ['Agent', 'Task']) {
+      for (const t of [...WRITERS, 'general-purpose']) {
+        const d = withModel(l1, t, 'sonnet', tool);
+        isDeny(d, `L1 ${tool} ${t}`);
+        assert.match(d.reason, /^saver-guard: this session is at L1 \(light\), where a Claude writer sub-agent is refused/);
+        assert.match(d.reason, /code goes to glm -p /);
+        assert.match(d.reason, /after the owner approves, the main session does the task itself in its own thread, never a writer agent/);
+        assert.doesNotMatch(d.reason, /fallback-ok|Writing code is GLM's job|fallback writers pass/);
+        assert.strictEqual(withModel(marked, t, 'sonnet', tool).reason, d.reason, 'the marker changes nothing at L1, the text included');
+        for (const c of [l2, l3]) {
+          const r = withModel(c, t, 'sonnet', tool).reason;
+          assert.match(r, /Writing code is GLM's job here.*then run worker --fallback-ok, and the Claude fallback writers pass/);
+          assert.notStrictEqual(r, d.reason, `${c.opts.env.CC_WORKER_MODE} keeps its own text`);
         }
       }
     }

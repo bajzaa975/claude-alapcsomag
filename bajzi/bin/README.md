@@ -124,7 +124,7 @@ resumes. Tests: `tests/set-zai-project-key.test.js`.
   or any other value keeps the per-level launch.
 - `CC_GLM_PEAK_OK=1` — bypass the GLM peak-window refusal. Without it, a GLM-bound launch
   inside the Z.ai peak window (06:00-10:00 UTC = 14:00-18:00 UTC+8, 3x quota) is refused
-  with exit 75 and one line is appended to the peak log. At saver level L2/L3 that exit stops the work: the session posts the fallback card, and after the owner approves it runs `worker --fallback-ok` (see above). At L0/L1 the task runs on Claude.
+  with exit 75 and one line is appended to the peak log. At saver level L2/L3 that exit stops the work: the session posts the fallback card, and after the owner approves it runs `worker --fallback-ok` (see above). At L1 it parks the task the same way, and after the owner's card the main session does the task itself in its own thread (no writer agent at L1). At L0 the task runs on Claude.
 - `CC_ROUTER_WORKER=1` — set by the shim on every Claude process it spawns from inside a
   Claude session, so the bajzi hooks can tell a spawned `glm -p` worker session from the
   interactive one (the GLM-WORKER block instead of a saver level).

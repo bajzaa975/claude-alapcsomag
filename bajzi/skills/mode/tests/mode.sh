@@ -551,7 +551,8 @@ expect_msg "11q5 BAJZI_SANDBOX=1: scratch line not in the systemMessage" "$out" 
 expect "11q5 no BAJZI_SANDBOX: no scratch line" "$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=glm)" 'SAVER LEVEL L2' "$SCR"
 expect "11q5 BAJZI_SPLIT=1 alone (no sandbox): no scratch line" "$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=glm BAJZI_SPLIT=1)" 'SAVER LEVEL L2' "$SCR"
 # 11q3: at L2 and L3 a GLM peak exit (75) or the GLM 5-hour limit (76) never falls back to Claude on its own: the task parks
-# and ONE owner card per episode decides; after `worker --fallback-ok` the table's Claude fallback column runs. L1 keeps its line.
+# and ONE owner card per episode decides; after `worker --fallback-ok` the table's Claude fallback column runs. At L1 the same
+# card parks the task and the main session then does it itself (no writer agent at L1, so no fallback column there).
 # (a dispatch line wraps `<task>` in quotes; the hook's JSON escapes them, so a pattern hops each with .*)
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=tight)"
 expect "11q3 L3 on Claude: a Sonnet session, no GLM-session text" "$out" 'SAVER LEVEL L3 (tight): a Claude main session on Sonnet at effort high' 'THIS SESSION RUNS ON GLM'
@@ -596,8 +597,10 @@ expect "11q6x' L2 keeps: own code writes still blocked" "$out" 'it also blocks y
 expect "11q6x'' L2: the top-level GLM session line and the old ladder are gone (L2 is a Claude main session)" "$out" 'L2 TABLE, task -> GLM rung, effort -> Claude fallback' 'glm_orchestrator_model'
 expect "11q6x''' L2 keeps: the background-dispatch rule" "$out" 'EXCEPT in a headless .claude -p. session'
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=light)"
-expect "11q3'' L1: peak line keeps the Claude task model" "$out" 'do that task on the Claude model the day-run table names'
-expect "11q3x L1: no card text (L1 keeps its automatic peak fallback)" "$out" 'SAVER LEVEL L1' 'ONE owner card per'
+expect "11q3'' L1: exit 75 or 76 parks the task, ONE owner card per episode; after the card the main session does the task itself" "$out" 'exits 75 (Z.ai peak window) or 76 (GLM 5-hour limit) -> park the task and post ONE owner card per' 'dispatch the ORIGINAL Agent call'
+expect "11q3x L1: no task moves to a Claude model of the day-run table (no writer agent at L1)" "$out" 'SAVER LEVEL L1' 'day-run table names'
+expect "11q3x' L1: after the card the main session does the task itself; the fallback marker is not named" "$out" 'do the task YOURSELF in this thread until the episode ends' 'worker --fallback-ok'
+expect "11q3x'' L1: autopilot does the task itself without a card; a night run parks it" "$out" 'on 75/76 do the task yourself and log the switch in the autopilot decision log. A night run parks the task' 'flash classes -> haiku'
 rm -f "$FAKE_HOME/.claude/worker-mode"
 
 # 11r: a GLM session has its own text. A non-Anthropic session gets GLM-SESSION.md (whatever the level
@@ -764,6 +767,13 @@ for lvl in light glm tight; do
     rm -f "$viol"; subag bajzi:reviewer sonnet | cnt_raw CC_WORKER_MODE=$lvl >/dev/null
     [ ! -s "$viol" ] && pass "12u bajzi:reviewer + sonnet at $lvl -> not logged (the review the level mandates)" || fail "12u $lvl" "$(cat "$viol" 2>&1)"
 done
+# 12u1: the `sonnet[1m]` spelling is exempt too (the counter drops the brackets: it arrives as sonnet1m).
+for lvl in light glm tight; do
+    rm -f "$viol"; subag bajzi:reviewer 'sonnet[1m]' | cnt_raw CC_WORKER_MODE=$lvl >/dev/null
+    [ ! -s "$viol" ] && pass "12u1 bajzi:reviewer + sonnet[1m] at $lvl -> not logged" || fail "12u1 $lvl" "$(cat "$viol" 2>&1)"
+done
+rm -f "$viol"; subag bajzi:implementer 'sonnet[1m]' | cnt_raw CC_WORKER_MODE=light >/dev/null
+grep -q 'level=light model=sonnet1m' "$viol" 2>/dev/null && pass "12u1' bajzi:implementer + sonnet[1m] at L1 -> logged (brackets dropped: sonnet1m)" || fail "12u1'" "$(cat "$viol" 2>&1)"
 rm -f "$viol"; subag BAJZI:Reviewer claude-sonnet-5-5 | cnt_raw CC_WORKER_MODE=light >/dev/null
 [ ! -s "$viol" ] && pass "12u' bajzi:reviewer (any case) + a full sonnet id at L1 -> not logged" || fail "12u'" "$(cat "$viol" 2>&1)"
 mkagent "$FAKE_HOME/.claude/agents/reviewer.md" 'model: sonnet'
@@ -1086,8 +1096,8 @@ done
 # --- case 15: the reviewer allow-list line (spec Invariant 3) ---
 # day-run on a Claude session appends REVIEWER MODELS from $HOME/.claude/bajzi/config.json; an
 # invalid list (GLM id, missing, malformed, empty) gets a stated warning + a setup warning; no
-# review is launched on entry [0] (the main-session launch default): Kimi reviews, Sonnet is the fallback;
-# a non-Anthropic session never gets the line.
+# review is launched on entry [0] (the main-session launch default): the REVIEWER line names the reviewer of the
+# session's saver level (15a', 15h); a non-Anthropic session never gets the line.
 rm -f "$FAKE_CWD/runtime/bajzi-mode" "$FAKE_HOME/.claude/worker-mode"
 printf 'day-run
 ' > "$FAKE_HOME/.claude/bajzi-mode"
@@ -1096,13 +1106,14 @@ mkdir -p "$FAKE_HOME/.claude/bajzi"
 printf '{"reviewer_models": ["claude-a-1", "claude-b-2"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME=)"
 expect "15a valid list -> REVIEWER MODELS allow-list line, in order" "$out" 'REVIEWER MODELS (allow-list of the served-model check; entry \[0\] is the main-session launch default, never a reviewer): claude-a-1, claude-b-2' 'REVIEWER = Opus'
-expect "15a' REVIEWER = the external Kimi reviewer, a Kimi limit -> GLM-5.4 xhigh, the Sonnet fallback only after the owner's card; never 'launch the first'" "$out" 'REVIEWER = the external Kimi reviewer (dispatch.md External reviewer); on a Kimi limit GLM-5.4 at effort xhigh; the Claude fallback bajzi:reviewer with model sonnet only after the owner approved the fallback card (worker --fallback-ok); never the provider that wrote the code.' 'launch the first'
+expect "15a' REVIEWER = at L0 the reviewer switch decides; a failed external launch goes to the Sonnet reviewer with no card; never 'launch the first'" "$out" 'REVIEWER = per the reviewer switch (dispatch.md External reviewer): Kimi or GLM on the external path, else the bajzi:reviewer Agent with model sonnet, effort high; a failed external launch goes to that Sonnet reviewer with no fallback card; never the provider that wrote the code.' 'launch the first'
 expect "15a rules tail still intact" "$out" 'Day-run never merges\.'
+expect "15a'' L0: the table's review row defers to the REVIEWER line, no unconditional Kimi" "$out" "REVIEWER = the review of this session's level\\\\n  (the REVIEWER = line below the table)" 'REVIEWER = the external Kimi reviewer'
 expect_msg "15a no setup warning on a valid list" "$out" 'day-run mode active' 'bajzi:setup'
 printf '{"reviewer_models": ["claude-a-1", "glm-5.3"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME=)"
 expect "15b GLM id voids the list -> stated warning, no id printed" "$out" 'REVIEWER MODELS: the reviewer allow-list is invalid' 'claude-a-1,'
-expect "15b' invalid list: REVIEWER is still the external Kimi reviewer, never Opus" "$out" 'REVIEWER = the external Kimi reviewer (dispatch.md External reviewer); on a Kimi limit GLM-5.4 at effort xhigh' 'REVIEWER = Opus'
+expect "15b' invalid list: the REVIEWER line is still the level's own (L0: the reviewer switch), never Opus" "$out" 'REVIEWER = per the reviewer switch (dispatch.md External reviewer)' 'REVIEWER = Opus'
 expect_msg "15b warns: run /bajzi:setup" "$out" 'reviewer allow-list invalid, run /bajzi:setup'
 for bad in '{"reviewer_models": [' '{"reviewer_models": []}' '{"other": 1}'; do
     printf '%s' "$bad" > "$RMCFG"
@@ -1115,6 +1126,17 @@ expect "15d missing config -> stated warning, never Opus" "$out" 'REVIEWER MODEL
 printf '{"reviewer_models": ["claude-a-1"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= "$ZAI")"
 expect "15e non-Anthropic session: no REVIEWER MODELS line" "$out" 'SAVER LEVEL L3' 'launch the first)'
+# 15h: the REVIEWER line is level-aware, so it never contradicts the saver text injected with it: L1 the Sonnet Agent
+# reviewer, L2/L3 the external Kimi reviewer with the card-gated Sonnet fallback, L0 the reviewer switch (15a', no card).
+printf '{"reviewer_models": ["claude-a-1"]}' > "$RMCFG"
+out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= CC_WORKER_MODE=light)"
+expect "15h L1: REVIEWER = the bajzi:reviewer Agent on sonnet, effort high" "$out" 'REVIEWER = the bajzi:reviewer Agent with model sonnet, effort high (L1 reviews stay on Sonnet: never Kimi, never Opus); never the provider that wrote the code.'
+expect "15h' L1: not the Kimi-first line, in the table or under it" "$out" 'SAVER LEVEL L1' 'REVIEWER = the external Kimi reviewer'
+expect "15h'' L1: no card-gated fallback next to the L1 review rule" "$out" 'every review -> bajzi:reviewer with model sonnet, effort high' 'worker --fallback-ok'
+for lvl in glm tight; do
+    out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= CC_WORKER_MODE=$lvl)"
+    expect "15h''' $lvl: REVIEWER = the external Kimi reviewer, card-gated Sonnet fallback, never Opus" "$out" 'REVIEWER = the external Kimi reviewer (dispatch.md External reviewer); on a Kimi limit GLM-5.4 at effort xhigh; the Claude fallback bajzi:reviewer with model sonnet only after the owner approved the fallback card (worker --fallback-ok); never the provider that wrote the code.' 'REVIEWER = Opus'
+done
 rm -rf "$FAKE_HOME/.claude/bajzi"
 # 15f: Fable depletion never restarts on the depleted model, even when entry [0] is Fable.
 grep -q 'the first REVIEWER MODELS id that is not a Fable model' "$RULES_MD"     && pass "15f Fable-depletion restart skips Fable ids" || fail "15f" "restart line may name the depleted model"

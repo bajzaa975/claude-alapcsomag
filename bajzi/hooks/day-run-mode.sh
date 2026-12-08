@@ -161,7 +161,7 @@ block=""
 # the Kimi path and queues it only when $SAVER_QUEUE_FILE is set (GLM-SESSION.md).
 # No review is launched on entry [0]: it is the MAIN-SESSION launch default (night-run MODEL, the
 # supervisor tick, the day-run Fable-depletion restart); reviews go to the external reviewer
-# (dispatch.md "External reviewer"), the Claude fallback is Sonnet, card-gated.
+# (dispatch.md "External reviewer"), the Claude fallback is Sonnet, card-gated. Per saver level: the REVIEWER line below.
 # DESIGN: ORCH_AMY_PROJECT (the orchestrator app sets it at pane launch) picks the DESIGN line under the table.
 # Invalid or unreadable list, or no node -> a stated warning plus a /bajzi:setup warning.
 if [ -n "$block" ] && [ "$nonanth" = "no" ]; then
@@ -173,9 +173,16 @@ REVIEWER MODELS (allow-list of the served-model check; entry [0] is the main-ses
 REVIEWER MODELS: the reviewer allow-list is invalid (${rv:-node unavailable}); every Claude review is counted off-list until /bajzi:setup fixes it."
         warn="$warn reviewer allow-list invalid, run /bajzi:setup."
     fi
-    # both states: the review itself is routed the same way
+    # both states: the review itself is routed the same way, by saver level, so the line never contradicts the saver
+    # text injected with it: L1 the Sonnet Agent reviewer (SAVER-L1.md), L2/L3 the external Kimi reviewer with the
+    # card-gated Sonnet fallback, L0 the reviewer switch (dispatch.md `## External reviewer`; no fallback card).
+    case "$level" in
+        light) rline="the bajzi:reviewer Agent with model sonnet, effort high (L1 reviews stay on Sonnet: never Kimi, never Opus)" ;;
+        glm | tight) rline="the external Kimi reviewer (dispatch.md External reviewer); on a Kimi limit GLM-5.4 at effort xhigh; the Claude fallback bajzi:reviewer with model sonnet only after the owner approved the fallback card (worker --fallback-ok)" ;;
+        *) rline="per the reviewer switch (dispatch.md External reviewer): Kimi or GLM on the external path, else the bajzi:reviewer Agent with model sonnet, effort high; a failed external launch goes to that Sonnet reviewer with no fallback card" ;;
+    esac
     block="$block
-REVIEWER = the external Kimi reviewer (dispatch.md External reviewer); on a Kimi limit GLM-5.4 at effort xhigh; the Claude fallback bajzi:reviewer with model sonnet only after the owner approved the fallback card (worker --fallback-ok); never the provider that wrote the code."
+REVIEWER = $rline; never the provider that wrote the code."
     # DESIGN (the design row of the table): ORCH_AMY_PROJECT, set by the orchestrator app at pane launch, says whether
     # this is an Amy project. Only "1" is one; "0", unset or any other value keeps the Opus design sub-agent.
     if [ "${ORCH_AMY_PROJECT:-}" = "1" ]; then

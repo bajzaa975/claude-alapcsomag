@@ -737,8 +737,9 @@ test('R1g GLM-SESSION.md keeps the GLM session table and parks on every fallback
 });
 
 // R2 (1.63.0): the Claude fallback is card-gated in the L2 and L3 texts: a `glm` exit 75 or 76 parks the task and posts ONE owner
-// card per episode; no text sends a task to Claude on its own. L1 keeps its automatic peak line.
-test('R2 fallback texts: L2 and L3 fall back to Claude only after the owner card; L1 unchanged', () => {
+// card per episode; no text sends a task to Claude on its own. At L1 the same card parks the task, and after it the main
+// session does the task itself: no writer agent is ever opened at L1.
+test('R2 fallback texts: L2 and L3 fall back to Claude only after the owner card; L1 parks behind the same card and the main session does the task', () => {
   for (const f of ['SAVER-RULES.md', 'SAVER-L3.md']) {
     const t = MODE(f);
     const fall = t.slice(t.indexOf('FALLBACK (never on your own):')).split('\n')[0];
@@ -758,7 +759,21 @@ test('R2 fallback texts: L2 and L3 fall back to Claude only after the owner card
   assert.match(MODE('SAVER-RULES.md'), /GUARD: at L1 and L3 the saver guard refuses every Claude writer agent \(bajzi:implementer, bajzi:implementer-risk, bajzi:fixer, general-purpose\)\. At L2 it passes those three only as the FALLBACK above, with model haiku or sonnet stated on the dispatch/);
   assert.match(MODE('SAVER-RULES.md'), /At L2\/L3 it also blocks your own code writes/);
   assert.match(MODE('SAVER-L3.md'), /GUARD: the saver guard refuses every Claude writer agent here \(bajzi:implementer, bajzi:implementer-risk, bajzi:fixer, general-purpose\) and your own code writes .*It passes those three only as the FALLBACK above, with model sonnet stated on the dispatch/);
-  assert.match(MODE('SAVER-L1.md'), /PEAK: if `glm` exits 75 \(Z\.ai peak window\), do that task on the Claude model the day-run table names\n\(flash classes -> haiku, GLM classes -> sonnet\); do not retry GLM until the window closes\./);
+  const l1 = MODE('SAVER-L1.md');
+  assert.match(l1, /FALLBACK \(never on your own\): `glm` exits 75 \(Z\.ai peak window\) or 76 \(GLM 5-hour limit\) -> park the task and post ONE owner card per\nepisode \(non-blocking; default = no fallback, the task parks\)/);
+  assert.match(l1, /-> do the task YOURSELF in this thread until the episode ends, never a writer agent/);
+  assert.match(l1, /Autopilot needs no card: on 75\/76 do the task yourself and log the switch in the autopilot decision log\. A night run parks the task/);
+  assert.doesNotMatch(l1, /day-run table names|worker --fallback-ok|flash classes -> haiku/);
+});
+
+// The saver guard refuses every writer agent at L1 (saver-guard.test.js), in the peak window too: no rules text may send an L1
+// task to a Claude writer when GLM is down, nor tell L1 to run the fallback marker.
+test('R2b no rules text sends an L1 task to a Claude writer or names the fallback marker for L1', () => {
+  const stale = /allows writes in the peak window|ORIGINAL Agent call|on the Claude model the day-run table names|At L0\/L1 the task runs on Claude/;
+  for (const f of ['skills/lib/dispatch.md', 'skills/mode/SKILL.md', 'skills/mode/DAY-RUN-RULES.md', 'skills/mode/SAVER-RULES.md', 'skills/mode/SAVER-L3.md', 'skills/mode/GLM-SESSION.md', 'bin/README.md']) {
+    assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '..', '..', '..', f), 'utf8'), stale, f);
+  }
+  assert.doesNotMatch(MODE('SAVER-L1.md'), /worker --fallback-ok|bajzi:implementer \/ bajzi:fixer with model/);
 });
 
 // R3: dispatch.md `## External reviewer`. Rule 0 is the L3 split for a Claude session (a normal check on GLM-5.4, a critical one
@@ -847,7 +862,8 @@ test('R6 mode SKILL.md level table: L2/L3 rows name the card-gated fallback colu
   assert.match(skill, /One exception, at L2 and L3: after the owner approves a fallback card \(one per GLM peak or limit episode, `glm` exit 75 or 76\), `worker --fallback-ok`\nopens the level table's Claude fallback column until the episode ends/);
   assert.match(skill, /Nothing falls back on its own: any other GLM failure is one fresh GLM retry, then park\./);
   assert.match(skill, /checker != writer: code the flash model wrote is checked by GLM-5\.4, code GLM-5\.4 wrote by Kimi/);
-  assert.match(skill, /at L2 and L3 a peak exit \(75\) or the GLM 5-hour limit \(76\)\nparks the task until the owner's fallback card opens the Claude fallback column of the level table\n\(never Opus\), at L1 the task runs on the Claude model the day-run table names\./);
+  assert.match(skill, /a peak exit \(75\) or the GLM 5-hour limit \(76\)\nparks the task at every level until the owner's fallback card: at L2 and L3 it opens the Claude fallback column of the level table\n\(never Opus\); at L1 the main session does the task itself in its own thread \(no writer agent\)\./);
+  assert.doesNotMatch(skill, /moves the task to the Claude model/);
   assert.doesNotMatch(skill, /when `glm` exits 75 or a GLM dispatch\nfails twice|GLM-5\.4 at effort `max`|at L3 a peak exit \(75\)\nstops the work/);
 });
 
