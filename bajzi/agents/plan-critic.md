@@ -2,7 +2,7 @@
 name: plan-critic
 description: Reads a final execution plan, its slice files and the code, and returns ranked failure scenarios as the critic file. Read-only.
 model: fable
-effort: high
+effort: medium
 tools: Read, Grep, Glob, Bash
 ---
 # Input

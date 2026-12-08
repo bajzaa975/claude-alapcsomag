@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.63.1
+- Changed: the plan critic runs on Fable at effort medium everywhere: the `plan-critic` agent's frontmatter and both critic dispatches in `/bajzi:critic` (the critic run and the harm-plan verdict run). New test `bajzi/hooks/node/tests/fable-effort.test.js` enforces it: every Fable-model agent declares `effort: medium` and every Fable dispatch line in the skills says `effort: medium`.
+
 ## 1.63.0
 - Changed: GLM-only coders at the saver levels L1-L3. Claude keeps the main agent (Opus at L1 and L2, Sonnet at L3) and, at L1, haiku for search/locate; at L2 and L3 the main session never runs search/map, tests/lint/build or a long-file read itself (always the GLM Flash dispatch), and Opus never writes code and never reviews. Implement or fix a simple (Tier 2/3) slice -> `glm -p` on the flash model (`glm_fast_model`); a Tier 1 or risk-bearing slice, its fix rounds and debugging -> `glm -p` on `glm_model`. `bajzi:implementer`, `bajzi:implementer-risk` and `bajzi:fixer` are L0 only, bar the card-approved Claude fallback at L2 and L3 below. L0 (`worker --level 0`) stays the all-Claude override.
 - Changed: the saver guard refuses every Claude writer sub-agent (`bajzi:implementer`, `bajzi:implementer-risk`, `bajzi:fixer`, `general-purpose`) from L1 up; the implementer-risk exemption is removed at every level (one new exception at L2 and L3: the card-approved Claude fallback below). At L1 a main-thread Edit/Write of a code file still passes; at L2/L3 it is denied as before. `Explore` and `bajzi:reviewer` pass at every level. The refusal text is the level's own: at L1 it says a writer agent is refused there and that, when GLM is down, the main session does the task after the owner's card; at L2/L3 it keeps the card-gated fallback text.
