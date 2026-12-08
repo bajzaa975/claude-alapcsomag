@@ -164,9 +164,12 @@ function writeLine(input, facts, nowMs, env = process.env) {
 function main() {
   runHook('statusline', () => {
     loadLibs();
+    // The bridge ts is this render's start: a render that began before a compaction must end up as a
+    // pre-compact value (lib/bridge.js clearBridge), never as a fresh high one written after it.
+    const started = Date.now();
     const input = readInput() || {};
     const used = usedPct(input);
-    if (used !== null) writeBridge(input.session_id, used, Date.now(), undefined, usedTokens(input) ?? undefined);
+    if (used !== null) writeBridge(input.session_id, used, started, undefined, usedTokens(input) ?? undefined);
     const facts = {};
     writeAll(render(input, { facts }) + '\n');
     // After the line is out: a missing lib or a failed write never costs the status line.

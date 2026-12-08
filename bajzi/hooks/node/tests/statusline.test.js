@@ -256,6 +256,25 @@ test('the bridge carries used_tokens = input + cache creation + cache read; no c
   assert.ok(!('used_tokens' in j));
 });
 
+test('the bridge ts is the render\'s start time, taken before the input is read (a render that spans a compaction stays a pre-compact value)', () => {
+  const cwd = tmpDir('bajzi-nr-');
+  const aux = tmpDir('bajzi-sa-');
+  const stamp = path.join(aux, 'stdin-read-at');
+  // Preloaded into the status line: stamps the moment stdin is first read, then holds that read 200 ms.
+  const preload = path.join(aux, 'hold-stdin.js');
+  fs.writeFileSync(preload, `const fs = require('node:fs'); const read = fs.readFileSync;
+fs.readFileSync = function (fd, ...a) {
+  if (fd === 0) { fs.writeFileSync(${JSON.stringify(stamp)}, String(Date.now())); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200); }
+  return read.call(fs, fd, ...a);
+};`);
+  const r = runScript(SCRIPT, JSON.stringify({ session_id: 'sess-ts', context_window: { remaining_percentage: 45 }, workspace: { current_dir: cwd } }), { NODE_OPTIONS: `--require ${preload}` }, { cwd });
+  assert.strictEqual(r.code, 0);
+  const ts = JSON.parse(fs.readFileSync(path.join(r.tmp, 'bajzi-ctx-sess-ts.json'), 'utf8')).ts;
+  const readAt = Number(fs.readFileSync(stamp, 'utf8'));
+  assert.ok(Math.abs(ts - readAt) < 60_000, 'the same clock');
+  assert.ok(ts <= readAt, `bridge ts ${ts} is later than the stdin read ${readAt}`);
+});
+
 // --- the line file <status dir>/<session_id>.line.json (the status record contract, spec §6.5) ---
 const LINE = 'Opus 5.5 \u00b7 L0 \u00b7 feat/x* \u00b7 status line port \u00b7 128k / 301k \u00b7 5h 42% \u00b7 7d 34% \u00b7 Q1';
 const lineRe = line => new RegExp('^' + line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '( \u00b7 peak [^\u00b7\n]+)?\n$');
