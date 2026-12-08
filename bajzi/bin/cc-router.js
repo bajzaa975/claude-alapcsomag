@@ -4,6 +4,7 @@
 //   worker ...     follows the saver switch: claude|light = plain Claude subscription. glm|tight (L2/L3) = a Claude
 //                  main session (L2: claude --model opus --effort medium; L3: claude --model sonnet --effort high; the
 //                  caller's own --model / --effort win) with CC_WORKER_MODE=<mode>: GLM writes through `glm -p`.
+//                  Amy project (ORCH_AMY_PROJECT=1): main session Sonnet high at every level (interactive launches only).
 //                  `worker -p ...` (print) still runs the whole child on GLM
 //   glm ...        always GLM
 //   kimi ...       always Kimi (KIMI_API_KEY, base URL and model from env / cc-router.json); never chosen by a level
@@ -459,7 +460,9 @@ function workerAdmin() {
     console.log('mode            ' + md);
     // What `worker` starts: at L2/L3 a Claude main session (GLM writes through `glm -p`); `worker -p` runs on GLM there.
     const main = { glm: 'claude --model opus --effort medium', tight: 'claude --model sonnet --effort high' }[md];
-    console.log('worker launch   ' + (main ? main + '   (interactive; worker -p runs on GLM)' : 'claude   (the given arguments pass through)'));
+    const launch = process.env.ORCH_AMY_PROJECT === '1' ? 'claude --model sonnet --effort high   (interactive; Amy project: every level)'
+      : main ? main + '   (interactive; worker -p runs on GLM)' : 'claude   (the given arguments pass through)';
+    console.log('worker launch   ' + launch);
     console.log('orchestrator    ' + m.orch + (process.env.GLM_ORCHESTRATOR_MODEL ? '   (forced by GLM_ORCHESTRATOR_MODEL)' : main ? '   (a GLM session: glm, or worker -p)' : ''));
     console.log('orch. effort    ' + m.effort + (process.env.GLM_ORCHESTRATOR_EFFORT ? '   (forced by GLM_ORCHESTRATOR_EFFORT)' : readConf(true).glm_orchestrator_effort ? '' : LEVEL_OF[md] === 3 ? '   (tight-mode default)' : ''));
     console.log('glm effort      ' + m.geffort + (process.env.GLM_EFFORT ? '   (forced by GLM_EFFORT)' : ''));
@@ -505,15 +508,17 @@ else if (entry === 'split') {   // the main session stays on the Claude subscrip
   if (workerAdmin()) { process.exit(0); }
   const rm = resolveMode();
   // L2/L3: a print launch runs on GLM as before; an interactive one starts a Claude main session, and GLM writes through `glm -p`.
+  // An Amy project (ORCH_AMY_PROJECT=1, set by the orchestrator app): an interactive main session is Sonnet at high at every level.
+  const amy = process.env.ORCH_AMY_PROJECT === '1' && !PRINT;
   const main = GLM_MODES.includes(rm.mode) && !PRINT;
   provider = GLM_MODES.includes(rm.mode) && !main ? 'glm' : 'claude';
   if (rm.src.startsWith('session')) sessionMode = rm.mode;
-  if (main) {
-    // L2: Opus at medium effort; L3: Sonnet at high. The caller's own --model / --effort win.
-    const [model, effort] = rm.mode === 'tight' ? ['sonnet', 'high'] : ['opus', 'medium'];
+  if (main || amy) {
+    // L2: Opus at medium effort; L3 and an Amy project: Sonnet at high. The caller's own --model / --effort win.
+    const [model, effort] = amy || rm.mode === 'tight' ? ['sonnet', 'high'] : ['opus', 'medium'];
     if (!modelArg(args)) args = ['--model', model].concat(args);
     if (!args.some(a => a === '--effort' || a.startsWith('--effort='))) args = args.concat(['--effort', effort]);
-    workerMode = rm.mode;
+    if (main) workerMode = rm.mode;
   }
 }
 

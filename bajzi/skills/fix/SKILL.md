@@ -5,7 +5,7 @@ description: Fix a round-1 findings file, run the gate, commit, then round-2 re-
 
 # /bajzi:fix <runtime/findings/<slice-id>-r1.md>
 
-Every fix goes through `bajzi:fixer`; you never fix the findings yourself. `FC` = `node "${CLAUDE_PLUGIN_ROOT}/lib/findings-cli.js"` (run from the repo root); the dispatch steps: `${CLAUDE_PLUGIN_ROOT}/skills/lib/dispatch.md`. On a Claude session at a saver level (L1-L3) `bajzi:fixer` is refused by the saver guard: run the same brief on GLM (dispatch.md step 3, `saver-guard:` exception), on `glm_model` for the fix rounds of a Tier 1 slice. At L2 only, when `glm` exits 75 or fails twice, the fallback is `bajzi:fixer` with model `haiku` (a simple slice) or `sonnet` (a Tier 1 slice) at effort `high` (dispatch.md step 3).
+Every fix goes through `bajzi:fixer`; you never fix the findings yourself. `FC` = `node "${CLAUDE_PLUGIN_ROOT}/lib/findings-cli.js"` (run from the repo root); the dispatch steps: `${CLAUDE_PLUGIN_ROOT}/skills/lib/dispatch.md`. On a Claude session at a saver level (L1-L3) `bajzi:fixer` is refused by the saver guard: run the same brief on GLM (dispatch.md step 3, `saver-guard:` exception), on `glm_model` for the fix rounds of a Tier 1 slice. At L2 and L3, when `glm` exits 75 or 76 and the owner approved the fallback card (`worker --fallback-ok`), the fallback is `bajzi:fixer` with model `haiku` or `sonnet` at L2 (effort `high`) and `sonnet` at L3 (effort medium for a simple slice, `high` for a Tier 1 slice) (dispatch.md step 3).
 
 0. `FC decisions <findings-file>` lists the findings with `needs_decision:`. None -> go on. Attended: ONE `ask_owner` batch (one
    question per finding, the choice from the line); keep the answers. Unattended (no person at the keyboard): take the

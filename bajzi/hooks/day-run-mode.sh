@@ -67,7 +67,7 @@
 # this session's level file <status dir>/<session_id>.level (BAJZI_STATUS_DIR /
 # BAJZI_HOME pick the dir; the id is the payload's session_id, lib-saver-level.sh),
 # the rules files above, those three env vars, CC_REVIEWER, BAJZI_SESSION_LEVEL, BAJZI_SANDBOX + uname -s (the
-# Linux `split` hint and the split scratch line on an L2/L3 Claude session) and -- under the day-run table on an
+# Linux `split` hint and the split scratch line on an L2/L3 Claude session), ORCH_AMY_PROJECT (the DESIGN line) and -- under the day-run table on an
 # Anthropic session -- the reviewer allow-list, $HOME/.claude/bajzi/config.json.
 #
 # SHARED RESOLVER: the gate, the provider check, the mode-file read and the level
@@ -161,7 +161,8 @@ block=""
 # the Kimi path and queues it only when $SAVER_QUEUE_FILE is set (GLM-SESSION.md).
 # No review is launched on entry [0]: it is the MAIN-SESSION launch default (night-run MODEL, the
 # supervisor tick, the day-run Fable-depletion restart); reviews go to the external reviewer
-# (dispatch.md "External reviewer"), the Claude fallback is Sonnet.
+# (dispatch.md "External reviewer"), the Claude fallback is Sonnet, card-gated.
+# DESIGN: ORCH_AMY_PROJECT (the orchestrator app sets it at pane launch) picks the DESIGN line under the table.
 # Invalid or unreadable list, or no node -> a stated warning plus a /bajzi:setup warning.
 if [ -n "$block" ] && [ "$nonanth" = "no" ]; then
     if rv=$(BAJZI_HOME="${BAJZI_HOME:-$HOME}" node "$(dirname "$lib")/node/lib/reviewer-models.js" 2>/dev/null) && [ -n "$rv" ]; then
@@ -174,7 +175,16 @@ REVIEWER MODELS: the reviewer allow-list is invalid (${rv:-node unavailable}); e
     fi
     # both states: the review itself is routed the same way
     block="$block
-REVIEWER = the external Kimi reviewer (dispatch.md External reviewer); fallback bajzi:reviewer with model sonnet, effort high; never the provider that wrote the code."
+REVIEWER = the external Kimi reviewer (dispatch.md External reviewer); on a Kimi limit GLM-5.4 at effort xhigh; the Claude fallback bajzi:reviewer with model sonnet only after the owner approved the fallback card (worker --fallback-ok); never the provider that wrote the code."
+    # DESIGN (the design row of the table): ORCH_AMY_PROJECT, set by the orchestrator app at pane launch, says whether
+    # this is an Amy project. Only "1" is one; "0", unset or any other value keeps the Opus design sub-agent.
+    if [ "${ORCH_AMY_PROJECT:-}" = "1" ]; then
+        block="$block
+DESIGN: Amy project -- never design on your own initiative and never dispatch Opus for it; build the plan Amy hands over; a gap in it = park + report. Exception: the owner directs design in this session himself."
+    else
+        block="$block
+DESIGN: a critical design decision may go to an Opus sub-agent at effort high."
+    fi
 fi
 
 launcher="${BAJZI_SAVER_LAUNCHER:-}"

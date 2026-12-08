@@ -5,7 +5,8 @@ global settings. Thin launchers next to it (`worker`, `glm`, `kimi`, `ccr`, `spl
 and run this file. `worker ...` follows the saver switch: `claude|light` = plain Claude subscription; `glm|tight` (L2/L3) = a Claude
 main session (`claude --model opus --effort medium` at L2, `claude --model sonnet --effort high` at L3; the caller's own
 `--model`/`--effort` win) with `CC_WORKER_MODE=<mode>`, so GLM writes the code through `glm -p`; `worker -p ...` (print) still runs
-the whole child on GLM. `glm ...` is always GLM; `kimi ...` is always Kimi (never chosen by a level); `ccr code ...` keeps the
+the whole child on GLM. Amy project (`ORCH_AMY_PROJECT=1`): main session Sonnet high at every level (an interactive `worker` launches
+`claude --model sonnet --effort high` at L0-L3; the caller's own `--model`/`--effort` win; `0` or unset keeps the per-level launch). `glm ...` is always GLM; `kimi ...` is always Kimi (never chosen by a level); `ccr code ...` keeps the
 old claude-code-router launcher working (`--model deepseek-*` goes to DeepSeek, everything
 else to GLM); `split ...` starts an L2 split session on the Claude subscription (Claude
 orchestrates, GLM writes: `CC_WORKER_MODE=glm`, `BAJZI_SPLIT=1`), on Linux with bubblewrap +
@@ -38,8 +39,8 @@ cannot start the `claude` binary.
 ## Claude fallback (`worker --fallback-ok`)
 
 At L2/L3 a session on Claude does not write code itself: GLM writes. When GLM is unavailable (the Z.ai
-peak window, or the 5-hour limit) the session posts a fallback card; after the owner approves, run
-`worker --fallback-ok`. It writes `~/.claude/bajzi/fallback-ok.json`
+peak window, or the 5-hour limit) nothing falls back on its own: the task parks and the session posts
+ONE fallback card per episode; after the owner approves, run `worker --fallback-ok`. It writes `~/.claude/bajzi/fallback-ok.json`
 `{"until":"<ISO UTC>","reason":"peak|glm-limit","set":"<ISO UTC>"}` and prints the until time. `until` is
 the end of the episode: inside the peak window its end (10:00 UTC of that day), else the `reset_at`
 of `glm-limit.json` when it lies in the future. Outside both it exits 64 (`no GLM peak or limit
@@ -78,7 +79,7 @@ The Z.ai peak refusal never applies. `worker --set-kimi-model <id>` writes `kimi
 `worker --reviewer opus|kimi|glm [--global]` stores the review provider: inside a Claude session in
 `<status dir>/<session id>.reviewer`, else (or with `--global`) in `cc-router.json` `reviewer`; with no value it
 prints the resolved one (session file, else `cc-router.json`, else `opus`). `worker --status` shows it. Under `kimi`
-every /bajzi:review round, Tier 1 included, goes to Kimi at L0 and at L2; under `glm` or `opus` an explicit Tier 1 slice stays on the `reviewer` agent (sonnet, effort high). At saver level L1 every round stays on that agent whatever the switch says. At L3 every round goes to Kimi in the session (`--effort high`, `max` for Tier 1) whatever the switch says; a failed Kimi launch there falls back to `glm_model` at effort `max`, not to Sonnet.
+every /bajzi:review round, Tier 1 included, goes to Kimi at L0 and at L2; under `glm` or `opus` an explicit Tier 1 slice stays on the `reviewer` agent (sonnet, effort high). At saver level L1 every round stays on that agent whatever the switch says. At L3 the level text decides (`SAVER-L3.md`: a normal check on GLM-5.4 at `--effort high`, a critical one on Kimi at `--effort high`; a GLM session reviews on Kimi in the session, `--effort high`, `max` for Tier 1) whatever the switch says. When Kimi hits a limit the check moves to `glm_model` at effort `xhigh` at L2/L3 (`max` on a GLM session); to Sonnet only after the fallback card.
 
 ## Permission guard
 
@@ -118,6 +119,9 @@ resumes. Tests: `tests/set-zai-project-key.test.js`.
   session level file. An id outside `^[A-Za-z0-9_-]{1,128}$` counts as no session.
 - `GLM_ORCHESTRATOR_MODEL`, `GLM_MODEL`, `GLM_FAST_MODEL` — force the matching model for this
   shell over `cc-router.json`; `worker --status` marks a forced value.
+- `ORCH_AMY_PROJECT` — `1` in an Amy project (the orchestrator app sets it at pane launch): an
+  interactive `worker` starts the main session on Sonnet at effort high at every level. `0`, unset
+  or any other value keeps the per-level launch.
 - `CC_GLM_PEAK_OK=1` — bypass the GLM peak-window refusal. Without it, a GLM-bound launch
   inside the Z.ai peak window (06:00-10:00 UTC = 14:00-18:00 UTC+8, 3x quota) is refused
   with exit 75 and one line is appended to the peak log. At saver level L2/L3 that exit stops the work: the session posts the fallback card, and after the owner approves it runs `worker --fallback-ok` (see above). At L0/L1 the task runs on Claude.

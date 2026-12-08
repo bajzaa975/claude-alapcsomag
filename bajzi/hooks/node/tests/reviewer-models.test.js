@@ -92,7 +92,7 @@ test('dispatch-review.md names the dispatch.md reviewer, never allow-list [0]', 
   const f = path.join(__dirname, '..', '..', '..', 'skills', 'mode', 'templates', 'dispatch-review.md');
   const first = fs.readFileSync(f, 'utf8').split(/\r?\n/)[0];
   assert.match(first, /^model: REVIEWER \(/);
-  assert.match(first, /external Kimi reviewer per dispatch\.md `## External reviewer`/);
+  assert.match(first, /per dispatch\.md `## External reviewer`: the external Kimi reviewer, at L3 also GLM-5\.4 for a normal check/);
   assert.match(first, /bajzi:reviewer on sonnet, effort high/);
   assert.doesNotMatch(first, /allow-list/);
   assert.doesNotMatch(first, /\b(?:opus|fable|haiku)\b/i);

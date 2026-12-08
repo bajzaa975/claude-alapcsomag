@@ -14,8 +14,8 @@ ROUTING TABLE, task class -> model, effort:
   Tier 2/3 reviews run at medium (`FC effort` decides); Tier 1 or unknown keeps xhigh/high.
   ALWAYS. Never ORCH's or the implementer's model. EVIDENCE line required or FAIL. REVIEWER = the external Kimi reviewer (dispatch.md External reviewer);
   fallback bajzi:reviewer, model sonnet, effort high; never the writer or allow-list [0].
-- debugging -> high; sonnet when a failing test/repro exists (give it verbatim), climbing the LADDER; else opus, then ORCH, never down to sonnet
-- design/planning/brainstorming -> ORCH, main thread, always
+- debugging -> high; sonnet when a failing test/repro exists (verbatim), climbing the LADDER; else opus, then ORCH, never down to sonnet
+- design/planning/brainstorming -> ORCH, main thread; see the DESIGN line
 EFFORT: pass the row's effort as the Agent tool's `effort` parameter on every Claude dispatch (none for glm -p); never change the
 owner's session effort. PACING: briefs for locate/map, tests, long-file read, implement and fix end with: "Time matters here: do not
 spend time that can be avoided, and the earlier a correct result is obtained, the better." Never in review or debugging briefs.
@@ -33,7 +33,7 @@ CONTEXT: sub-agent reports <=40 lines, paths and counts only. Main thread never 
 slice, write the handoff, ask to clear.
 FABLE DEPLETION: on the session-limit message, start nothing new, write the handoff, say "Fable limit reached. Restart with <X>." X =
 the first REVIEWER MODELS id that is not a Fable model, else Opus. Next session: claude --model <X>; no rung spends Fable.
-Every dispatch's first line: model: <name> -- <reason>.
+Dispatch first line: model: <name> -- <reason>.
 Log ONE line per task to runtime/DAY-RUN.log, when it is FINISHED (never on dispatch):
 <ISO time> <task-class> model=<alias> rounds=<n> result=<pass|fail|park|direct>
 task-class: locate|tests|read|implement|implement-risk|fix|review|rereview|debug|design|build; alias: haiku|sonnet|opus|fable|glm|glm-flash (never a full id).

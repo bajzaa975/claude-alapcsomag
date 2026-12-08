@@ -14,6 +14,6 @@ REVIEWS: at L3 the review runs IN THIS SESSION on the Kimi external path, whatev
 NIGHT RUN: when $SAVER_QUEUE_FILE is set, a night runner owns the review: keep queueing. Append the evidence to that file (tier, the slice, changed files, the cited lines/functions, your own findings for Tier 2, gate result); the runner owns the status: write BUILT, never DONE, for work whose review is queued.
 The repo gate must still exit 0 before a slice is marked BUILT.
 ESCALATION LADDER: glm r1 -> glm r2 -> park. There is no Claude rung at L3.
-PEAK: if `glm` exits 75 (Z.ai peak window), STOP development on a GLM session and on a Claude session alike: there is no Claude fallback (no Claude to fall back to). Finish the current step only, write the handoff, mark the sprint BUILT (or PARKED), and tell the owner to switch level (e.g. `worker --level 0`) or wait for the window to close.
+FALLBACK CONDITIONS: `glm` exits 75 (Z.ai peak window) or 76 (GLM 5-hour limit), or the Kimi reviewer is at its limit while GLM is down too -> park the task and report it (a night run lists it in the morning report); go on when the episode ends. No Claude fallback from a GLM session: there is no Claude to fall back to.
 Dispatch first line: model: glm -- saver L3.   DAY-RUN.log: model=glm.
 After superpowers:writing-plans never ask the execution method; use superpowers:subagent-driven-development + the bajzi review loop (one review per sprint).
