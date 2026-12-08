@@ -23,8 +23,17 @@ directory and ignores it):
 git symbolic-ref --quiet --short HEAD
 ```
 
-- No mkdir, no pipe, no other Bash command. The structure, the brain-note step and the peer check below
-  still apply; skip any step that needs a refused tool. At most one Write and one Bash call, then stop.
+- If a decision you made is not in the Brain yet, the one Bash call goes to this command instead of
+  the slug one (the line already names the target; the guard allows it; single quotes, and no single
+  quote inside the note; no flag, pipe or command added around it):
+
+```bash
+brain note '<one line, no single quote>'
+```
+
+- No mkdir, no pipe, no other Bash command. The structure and the peer check below still apply; skip
+  any step that needs a refused tool. At most one Write and one Bash call (the slug command or the
+  brain note), then stop.
 
 ## Where the file goes
 
@@ -142,9 +151,10 @@ Before the file is overwritten, run `node <skill dir>/brain-note-check.js runtim
 (`<skill dir>` = the folder of this SKILL.md). If it printed `BRAIN-NOTE: none since last handoff`
 AND the handoff you are about to write has an entry under `## Pending decisions`, first run
 `brain note "<decision>"` for 1-3 of those decisions not yet in the Brain (English, one line, no
-secrets). If the script or `brain` is unavailable or the call is refused (e.g. the context guard's
-token-limit block), skip this step silently; it must never stop the handoff. Same in `--quiet` mode, with no
-extra chat output.
+secrets). At the context hard limit do not run the script (the guard refuses it): use the brain note
+command of the at-hard branch above. If the script or `brain` is unavailable or the call is refused
+(e.g. the context guard's token-limit block), skip this step silently; it must never stop the handoff.
+Same in `--quiet` mode, with no extra chat output.
 
 ## The SUGGESTED OPENING PROMPT section — mandatory rules
 
