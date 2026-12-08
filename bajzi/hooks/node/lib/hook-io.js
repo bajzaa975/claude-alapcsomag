@@ -185,5 +185,5 @@ function ctxLimits(env) {
 }
 
 module.exports = {
-  ctxLimits, limitFrom,parseInput, readInput, allow, deny, exitBlock, addContext, denyPayload, contextPayload, logError, runChecks, runHook, writeAll, LOG_CAP,
+  ctxLimits, limitFrom, parseInput, readInput, allow, deny, exitBlock, addContext, denyPayload, contextPayload, logError, runChecks, runHook, writeAll, LOG_CAP,
 };
