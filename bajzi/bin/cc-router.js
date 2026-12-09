@@ -576,7 +576,7 @@ if (provider === 'glm') {
     CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT: '1' });
   if (!asked) env.ANTHROPIC_MODEL = m;
 } else if (provider === 'gpt') {   // as kimi: no Z.ai peak refusal, no tapped output, no error log
-  const key = gptKey(); if (!key) die('GPT router key not found: GPT_ROUTER_KEY (environment variable, or a line in ' + ENV_FILE + ') or the APIKEY field of ' + gptConfigFile() + ').', 78);
+  const key = gptKey(); if (!key) die('GPT router key not found: GPT_ROUTER_KEY (environment variable, or a line in ' + ENV_FILE + ') or the APIKEY field of ' + gptConfigFile() + '.', 78);
   const m = gptModel();
   Object.assign(env, { ANTHROPIC_BASE_URL: gptBase(), ANTHROPIC_AUTH_TOKEN: key,
     ANTHROPIC_DEFAULT_OPUS_MODEL: m, ANTHROPIC_DEFAULT_SONNET_MODEL: m, ANTHROPIC_DEFAULT_HAIKU_MODEL: gptSimple(),
