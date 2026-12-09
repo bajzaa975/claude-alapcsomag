@@ -8,6 +8,7 @@
 //                  `worker -p ...` (print) still runs the whole child on GLM
 //   glm ...        always GLM
 //   kimi ...       always Kimi (KIMI_API_KEY, base URL and model from env / cc-router.json); never chosen by a level
+//   gpt ...        always GPT through the local ccr-gpt router (key, base URL and model below); never chosen by a level
 //   ccr code ...   compatibility with the old claude-code-router launcher: always non-Claude
 //                  (--model deepseek-* goes to DeepSeek, everything else to GLM)
 //   split ...      L2 split session: Claude orchestrates, GLM writes (CC_WORKER_MODE=glm); OS sandbox on Linux
@@ -57,6 +58,24 @@ function models() { const c = readConf(); if (!process.env.GLM_ORCHESTRATOR_EFFO
 // kimi: model and base URL = env, else cc-router.json, else the default. Unverified until the live test.
 function kimiModel() { return process.env.KIMI_MODEL || readConf(true).kimi_model || 'kimi-k3'; }
 function kimiBase() { return process.env.KIMI_BASE_URL || readConf(true).kimi_base_url || 'https://api.kimi.ai/coding/'; }
+// gpt: the local ccr-gpt router. Model, effort and base URL = env, else cc-router.json, else the default. `sol` and `astra` are
+// aliases of the two router ids; any other model value is used as given. The effort reaches the child as `--effort` (the router
+// turns it into the GPT reasoning effort) unless the caller passes its own.
+const GPT_MODELS = { sol: 'codex,gpt-6.2-sol', astra: 'codex,gpt-6.2-astra' };
+const GPT_EFFORTS = ['low', 'medium', 'high'];
+function gptModel() { const m = process.env.GPT_MODEL || readConf(true).gpt_model || 'sol'; return GPT_MODELS[m] || m; }
+function gptEffort() {
+  const e = process.env.GPT_EFFORT || readConf(true).gpt_effort || 'high';
+  if (!GPT_EFFORTS.includes(e)) die('GPT_EFFORT must be one of: ' + GPT_EFFORTS.join(', ') + ' (GPT_EFFORT or the gpt_effort value of ' + CONF_FILE + ')', 64);
+  return e;
+}
+function gptBase() { return process.env.GPT_BASE_URL || readConf(true).gpt_base_url || 'http://127.0.0.1:3456'; }
+const gptConfigFile = () => process.env.GPT_ROUTER_CONFIG || path.join(os.homedir(), '.config', 'ccr-gpt', 'config.json');
+// 1. GPT_ROUTER_KEY through secret()  2. the APIKEY field of the router's own config. '' when absent; never printed or logged.
+function gptKey() {
+  const k = secret('GPT_ROUTER_KEY'); if (k) return k;
+  try { const a = JSON.parse(fs.readFileSync(gptConfigFile(), 'utf8')).APIKEY; return typeof a === 'string' ? a.trim() : ''; } catch (_) { return ''; }
+}
 function glmMain(m) { return insideClaude ? m.big : m.orch; }   // the opus/sonnet aliases and the default main model
 // Per-session level (spec §6.1): <status dir>/<session_id>.level, written by --level/--set from inside a
 // Claude session (CLAUDE_CODE_SESSION_ID). KEEP IN SYNC with hooks/node/lib/session-status.js (SAFE_ID,
@@ -168,6 +187,7 @@ function effective(provider, req) {
   if (provider === 'claude') return req || '(session default)';
   if (provider === 'deepseek') return req || 'deepseek-v4-pro';
   if (provider === 'kimi') return req || kimiModel();
+  if (provider === 'gpt') return req || gptModel();
   const m = models(), r = (req || '').toLowerCase().replace(/\[.*$/, '');
   if (!r || r === 'sonnet' || r === 'opus') return glmMain(m); if (r === 'haiku') return m.fast; return req;
 }
@@ -501,6 +521,7 @@ if (entry === 'ccr') {
   } else die('this is the cc-router shim; only "ccr code [claude args]" is supported (got: ' + (sub || 'nothing') + ')', 64);
 } else if (entry === 'glm') { provider = 'glm'; }
 else if (entry === 'kimi') { provider = 'kimi'; }
+else if (entry === 'gpt') { provider = 'gpt'; }
 else if (entry === 'split') {   // the main session stays on the Claude subscription: no level read, no peak refusal
   if (args.some(a => a === '--settings' || a.startsWith('--settings='))) die('split passes its own --settings (the OS sandbox); drop yours, or start plain claude', 64);
   provider = 'claude';
@@ -562,6 +583,16 @@ if (provider === 'glm') {
     CLAUDE_CODE_SUBAGENT_MODEL: m, API_TIMEOUT_MS: '3000000', ENABLE_TOOL_SEARCH: 'false', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT: '1' });
   if (!asked) env.ANTHROPIC_MODEL = m;
+} else if (provider === 'gpt') {   // as kimi: no Z.ai peak refusal, no tapped output, no error log
+  const key = gptKey(); if (!key) die('GPT router key not found: GPT_ROUTER_KEY (environment variable, or a line in ' + ENV_FILE + ') or the APIKEY field of ' + gptConfigFile() + '.', 78);
+  const m = gptModel();
+  Object.assign(env, { ANTHROPIC_BASE_URL: gptBase(), ANTHROPIC_AUTH_TOKEN: key,
+    ANTHROPIC_DEFAULT_OPUS_MODEL: m, ANTHROPIC_DEFAULT_SONNET_MODEL: m, ANTHROPIC_DEFAULT_HAIKU_MODEL: m,
+    CLAUDE_CODE_SUBAGENT_MODEL: m, API_TIMEOUT_MS: '3000000', ENABLE_TOOL_SEARCH: 'false', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT: '1' });
+  if (!asked) env.ANTHROPIC_MODEL = m;
+  const effort = gptEffort();   // an invalid value exits 64 whatever the caller's args
+  if (!args.some(a => a === '--effort' || a.startsWith('--effort='))) args = args.concat(['--effort', effort]);
 } else if (provider === 'deepseek') {   // UNTESTED path: keeps old "ccr code --model deepseek-*" calls failing clearly or working
   const key = secret('DEEPSEEK_API_KEY'); if (!key) die('DEEPSEEK_API_KEY not found (environment variable, or a line in ' + ENV_FILE + ').', 78);
   const m = asked || 'deepseek-v4-pro';

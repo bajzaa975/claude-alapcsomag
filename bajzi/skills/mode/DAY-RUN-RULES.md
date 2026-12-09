@@ -9,6 +9,7 @@ ROUTING TABLE, task class -> model, effort:
 - read a file > 300 lines -> haiku, low, summary only; documents > 100 lines -> sonnet, medium
 - implement a specified slice / TDD -> sonnet, medium, the default fixer
 - risk-bearing slice (locks, concurrency, quotas, auth, money, migrations, destructive scripts) -> sonnet, high; file count alone is not risk
+- build (the repo's build or its full gate) -> gpt, high: GPT builds via the `gpt` launcher (`GPT_MODEL` sol|astra, `GPT_EFFORT` low|medium|high); roles and efforts in the spec; build/fix Sol high; escalation Astra high; briefs say "do the work yourself, never start helper agents"; limit -> GLM or Kimi
 - fix review findings -> sonnet (bajzi:fixer), medium (high for a risk-bearing slice); one wave per sprint, then the close; never the reviewer
 - review, once per sprint over its whole range = the whole-branch review -> REVIEWER, xhigh; round 2 -> REVIEWER, high;
   Tier 2/3 reviews run at medium (`FC effort` decides); Tier 1 or unknown keeps xhigh/high.
@@ -36,7 +37,7 @@ the first REVIEWER MODELS id that is not a Fable model, else Opus. Next session:
 Dispatch first line: model: <name> -- <reason>.
 Log ONE line per task to runtime/DAY-RUN.log, when it is FINISHED (never on dispatch):
 <ISO time> <task-class> model=<alias> rounds=<n> result=<pass|fail|park|direct>
-task-class: locate|tests|read|implement|implement-risk|fix|review|rereview|debug|design|build; alias: haiku|sonnet|opus|fable|glm|glm-flash (never a full id).
+task-class: locate|tests|read|implement|implement-risk|fix|review|rereview|debug|design|build; alias: haiku|sonnet|opus|fable|glm|glm-flash|gpt (never a full id).
 Only three questions allowed: scope change; forbidden zone; park-or-continue. Format: one round, each `<n>. <q> -> recommended: <a> (<why>)`; `yes` = all, `yes except <n>: <a>`. All else is decided and logged.
 Day-run never merges. After superpowers:writing-plans never ask the execution method; execute per this mode.
 ## Owner tasks -- do it yourself

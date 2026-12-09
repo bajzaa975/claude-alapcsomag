@@ -253,8 +253,8 @@ else
     fail "7 DAY-RUN-RULES.md line count" "$rules_lines"
 fi
 rules_bytes="$(wc -c < "$RULES_MD" | tr -d ' ')"
-if [ "$rules_lines" -le 48 ] && [ "$rules_bytes" -le 5000 ]; then
-    pass "7 DAY-RUN-RULES.md <= 48 lines and <= 5000 bytes ($rules_lines/$rules_bytes)"
+if [ "$rules_lines" -le 48 ] && [ "$rules_bytes" -le 5300 ]; then   # 5300: the gpt build row (48 lines, 5262 bytes)
+    pass "7 DAY-RUN-RULES.md <= 48 lines and <= 5300 bytes ($rules_lines/$rules_bytes)"
 else
     fail "7 DAY-RUN-RULES.md size budget" "$rules_lines lines $rules_bytes bytes"
 fi
@@ -703,6 +703,19 @@ printf '{"tool_response":{"model":"opus"},"tool_input":{"description":"x","model
     | cnt_raw CC_WORKER_MODE=light >/dev/null
 grep -q 'model=haiku' "$viol" 2>/dev/null && pass "12k' tool_input.model found whatever the key order" || fail "12k'" "no line"
 rm -f "$viol"
+# 12v: a GPT route (the `gpt` launcher: router ids `codex,<model>`, or any id with `gpt` in it) is a non-Claude provider
+# like GLM and Kimi: never a saver violation, at any level; still {} and exit 0.
+for lvl in light glm tight; do
+    for m in 'codex,gpt-6.2-sol' 'codex,gpt-6.2-astra' 'codex,o3' 'gpt-x' 'glm-5.4' 'kimi-k3'; do
+        rm -f "$viol"; out=$(cnt "$m" CC_WORKER_MODE=$lvl); rc=$?
+        [ "$out" = "{}" ] && [ "$rc" -eq 0 ] && [ ! -s "$viol" ] && pass "12v $lvl + $m -> not logged" || fail "12v $lvl $m" "rc=$rc $out $(cat "$viol" 2>&1)"
+    done
+done
+rm -f "$viol"
+# the routing row and its log alias exist
+grep -qF -- '- build (the repo'"'"'s build or its full gate) -> gpt, high: GPT builds via the `gpt` launcher (`GPT_MODEL` sol|astra, `GPT_EFFORT` low|medium|high); roles and efforts in the spec; build/fix Sol high; escalation Astra high' "$RULES_MD" && grep -qF 'never start helper agents' "$RULES_MD" \
+    && pass "12w DAY-RUN-RULES.md has the gpt build row and the builder-brief rule" || fail "12w" "row or rule missing"
+grep -qF 'glm|glm-flash|gpt (never a full id)' "$RULES_MD" && pass "12w' gpt is a log alias" || fail "12w'" "alias missing"
 # 12l: never fails, never blocks.
 for bad in '' 'not json' '{"tool_input":{"model":"haiku"' '{"tool_input":{"model":"hai\'; do
     out=$(printf '%s' "$bad" | cnt_raw CC_WORKER_MODE=light); rc=$?

@@ -9,6 +9,8 @@
 #   opus    at level light, glm or tight (L1-L3: Claude keeps the main agent
 #           only; a review goes to the external reviewer, its Claude fallback
 #           to Sonnet),
+# A GLM, Kimi or GPT model id (a router id `codex,<model>` or one containing `gpt`) is a non-Claude
+# provider: never a violation.
 # UNLESS a GLM peak refusal (cc-router, exit 75) was logged in the last 10
 # minutes: then GLM was not available and falling back to Claude is correct.
 # ONE exemption: subagent_type=bajzi:reviewer with model sonnet (an id of
@@ -141,6 +143,9 @@ case "$level:$model" in
     light:*haiku* | glm:*haiku* | tight:*haiku* | light:*sonnet* | glm:*sonnet* | tight:*sonnet*) v="yes" ;;
     light:*opus* | glm:*opus* | tight:*opus*) v="yes" ;;
 esac
+# A GPT route (the `gpt` launcher): a router id `codex,<model>` or any id with `gpt` in it (the log-safe pass drops the
+# comma, so `codex,gpt-6.2-sol` arrives as codexgpt-6.2-sol). A non-Claude provider like GLM and Kimi: never a violation.
+case "$model" in codex* | *gpt*) v="no" ;; esac
 # REVIEWER EXEMPTION (see header): bajzi:reviewer on sonnet is the review the level mandates.
 # `sonnet[1m]` arrives as sonnet1m: the log-safe pass above drops its brackets.
 if [ "$v" = "yes" ] && [ "$(printf '%s' "$sub" | tr '[:upper:]' '[:lower:]')" = "bajzi:reviewer" ]; then
