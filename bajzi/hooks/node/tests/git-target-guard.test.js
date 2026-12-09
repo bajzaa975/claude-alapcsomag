@@ -45,11 +45,14 @@ test('commit with a live peer in the same checkout -> deny, naming peer, pane, h
   for (const s of ['peer1234', 'pane-7', 'hostx', 'feat/x', a, 'own worktree', 'owner']) assert.ok(r.reason.includes(s), s);
 });
 
-test('earlier sessions of the caller\'s own pane (ended by /clear) are not peers; a different pane still denies', () => {
+test('earlier sessions of the caller\'s own pane (ended by /clear) are not peers; a different pane, or the same pane id on another host, still denies', () => {
+  const { hostName } = require('../lib/checkout-registry');
   const a = repo();
-  register(a, PEER);
-  register(a, 'oldsame1', { pane_id: 'pane-me' });
-  const me = run('git commit -m x', a, { ...ENV(), ORCH_PANE_ID: 'pane-me' });
+  const mine = { ...ENV(), ORCH_PANE_ID: 'pane-me' };
+  const here = hostName(mine);
+  register(a, PEER, { host: here });
+  register(a, 'oldsame1', { pane_id: 'pane-me', host: here });
+  const me = run('git commit -m x', a, mine);
   assert.strictEqual(me.kind, 'deny');
   assert.ok(me.reason.includes('peer1234'), 'peer1234');
   assert.ok(!me.reason.includes('oldsame1'), 'oldsame1');
@@ -58,7 +61,23 @@ test('earlier sessions of the caller\'s own pane (ended by /clear) are not peers
   assert.ok(!seven.reason.includes('peer1234'), 'peer1234');
   assert.ok(seven.reason.includes('oldsame1'), 'oldsame1');
   fs.unlinkSync(path.join(a, '.git', 'bajzi', 'sessions', `${PEER}.json`));
-  assert.strictEqual(run('git commit -m x', a, { ...ENV(), ORCH_PANE_ID: 'pane-me' }), null);
+  assert.strictEqual(run('git commit -m x', a, mine), null);
+  // pane_id is only the inherited ORCH_PANE_ID: the same string on another host's record is a peer. A record without a host
+  // (a status record newer than the session's registry record) counts as this host's and is filtered like oldsame1.
+  for (const [sid, host, peer] of [['faraway1', 'otherhost', true], ['nohost1', '', false]]) {
+    register(a, sid, { pane_id: 'pane-me', host });
+    const r = run('git commit -m x', a, mine);
+    assert.strictEqual(r && r.kind, peer ? 'deny' : null, sid);
+    assert.strictEqual(!!(r && r.reason.includes(sid)), peer, sid);
+    assert.ok(!(r && r.reason.includes('oldsame1')), 'oldsame1');
+    fs.unlinkSync(path.join(a, '.git', 'bajzi', 'sessions', `${sid}.json`));
+  }
+  // The host is checkout-registry's hostName(env): under WSL it is spelled wsl:<distro>, which the bare hostname is not.
+  const wsl = { ...mine, WSL_DISTRO_NAME: 'Ubuntu' };
+  register(a, 'wslsame1', { pane_id: 'pane-me', host: 'wsl:Ubuntu' });
+  assert.ok(run('git commit -m x', a, mine).reason.includes('wslsame1'), 'wslsame1');
+  assert.ok(!run('git commit -m x', a, wsl).reason.includes('wslsame1'), 'wslsame1');
+  fs.unlinkSync(path.join(a, '.git', 'bajzi', 'sessions', 'wslsame1.json'));
   assert.strictEqual(run('git commit -m x', a, { ...ENV(), ORCH_PANE_ID: '' }).kind, 'deny');   // empty: filters nothing
   assert.strictEqual(run('git commit -m x', a).kind, 'deny');
 });

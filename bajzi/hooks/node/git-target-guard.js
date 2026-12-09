@@ -13,9 +13,10 @@ let rules;
 let scan;
 let live;
 let gitIn;
+let hostIn;
 function loadLibs() {
   rules = require('./lib/secret-rules'); scan = require('./lib/shell-scan'); live = require('../../lib/live-sessions');
-  gitIn = require('./lib/checkout-registry').git;
+  const registry = require('./lib/checkout-registry'); gitIn = registry.git; hostIn = registry.hostName;
 }
 
 const RULE = 'git-target-guard';
@@ -125,8 +126,10 @@ function check(input, env = process.env) {
       const exclude = [input.session_id, ...(typeof env.BAJZI_LOCK_OWNER === 'string' && env.BAJZI_LOCK_OWNER ? [env.BAJZI_LOCK_OWNER] : [])];
       const excludeFiles = typeof env.BAJZI_TICK_SIDS === 'string' && env.BAJZI_TICK_SIDS ? [env.BAJZI_TICK_SIDS] : [];
       try { peers = live.liveSessions(top, { exclude, excludeFiles, env }); } catch { continue; }   // unreadable: fail open
-      // One pane = one live claude process: earlier sessions of the caller's own pane (ended by /clear) are not peers.
-      if (env.ORCH_PANE_ID) peers = peers.filter(p => p.pane_id !== env.ORCH_PANE_ID);
+      // One pane = one live claude process: earlier sessions of the caller's own pane (ended by /clear) are not peers, unless the
+      // record names another host (status records carry no host, so an empty host counts as this host): pane_id is just the
+      // inherited ORCH_PANE_ID, which another host's live record may share.
+      if (env.ORCH_PANE_ID) { const host = hostIn(env); peers = peers.filter(p => !(p.pane_id === env.ORCH_PANE_ID && (!p.host || p.host === host))); }
       if (peers.length) return { kind: 'deny', rule: RULE, reason: reasonFor(g.sub, top, peers) };
     }
   }
