@@ -663,12 +663,10 @@ GPT cells run on the `gpt` launcher (`GPT_MODEL` sol|astra, `GPT_EFFORT` low|med
 | Tests | Sonnet medium | Sol medium |
 | Critical code review | Opus high | Astra high |
 
-Critic catalogue (model per critic role, the same in both variants and projects; which critic runs for a plan follows the vendor rule below and the critic rows of the A/B tables):
+Critic catalogue (model per critic role, the same in both variants and projects; the task-plan critic is not listed here: its model is the other vendor from the plan author, set by the vendor rule below and the critic rows of the A/B tables):
 
 | Role | Model, effort |
 |---|---|
-| Task-plan critic | Opus medium |
-| Task-plan critic backup | Astra medium |
 | Critical architecture plan review | Opus high |
 | Independent critical review | Astra high |
 | Simpler task-plan check | Sol medium |
