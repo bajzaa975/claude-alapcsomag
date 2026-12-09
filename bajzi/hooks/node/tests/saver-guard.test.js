@@ -259,6 +259,15 @@ test('GLM-only coders T5: at L1 a main-thread code write still passes (Edit, Wri
   }
 });
 
+test('headless GPT builder (CC_GPT_BUILDER=1): an Agent call is denied on an idle non-Anthropic session, also as Task; without it the call passes; Read is not touched', () => {
+  const URL = 'http://127.0.0.1:3456', on = { CC_GPT_BUILDER: '1', ANTHROPIC_BASE_URL: URL };
+  const d = agent(ctx(on), 'general-purpose');
+  isDeny(d, 'builder'); assert.match(d.reason, /headless GPT builder runs alone/);
+  isDeny(agent(ctx(on), 'general-purpose', 'Task'), 'Task');   // the same deny through the Task name
+  for (const env of [{}, on, { CC_GPT_BUILDER: '1' }]) assert.strictEqual(call(ctx(env), 'Read', { file_path: 'src/x.js' }), null, 'Read ' + JSON.stringify(env));
+  assert.strictEqual(agent(ctx({ ANTHROPIC_BASE_URL: URL }), 'general-purpose'), null, 'no CC_GPT_BUILDER: idle, allow');
+});
+
 test('GLM-only coders: at L1 the Agent rule needs the open gate and an Anthropic provider', () => {
   const closed = ctx({});
   put(path.join(closed.home, '.claude', 'worker-mode'), 'light\n');

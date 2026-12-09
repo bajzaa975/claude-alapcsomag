@@ -93,7 +93,7 @@ Effort: env `GPT_EFFORT`, else `gpt_effort`, else `high`; `low`, `medium` or `hi
 the child as `--effort` and becomes the GPT reasoning effort; a `--effort` of the caller's own is left as it is. Which model and
 effort each role takes is in the GPT roles tables of the package spec. The Z.ai peak refusal never applies. The output is not
 tapped (no limit detection, no error log).
-GPT builder briefs say: do the work yourself, never start helper agents.
+GPT builder briefs say: do the work yourself, never start helper agents. `gpt -p` sets `CC_GPT_BUILDER=1` and the saver guard refuses its Agent/Task calls.
 
 ## Permission guard
 

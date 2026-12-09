@@ -594,6 +594,8 @@ if (provider === 'glm') {
   if (!asked) env.ANTHROPIC_MODEL = m;
   const effort = gptEffort();   // an invalid value exits 64 whatever the caller's args
   if (!args.some(a => a === '--effort' || a.startsWith('--effort='))) args = args.concat(['--effort', effort]);
+  // A headless GPT builder runs alone: saver-guard refuses its Agent/Task calls (an interactive gpt session may start sub-agents).
+  if (PRINT) env.CC_GPT_BUILDER = '1';
 } else if (provider === 'deepseek') {   // UNTESTED path: keeps old "ccr code --model deepseek-*" calls failing clearly or working
   const key = secret('DEEPSEEK_API_KEY'); if (!key) die('DEEPSEEK_API_KEY not found (environment variable, or a line in ' + ENV_FILE + ').', 78);
   const m = asked || 'deepseek-v4-pro';

@@ -682,7 +682,7 @@ Rules for every variant:
   change across many systems, or serious doubt after the first review. The two critics never see each other's critique first.
 - Astra high is about Opus high/xhigh; Astra max is about Fable medium. Fable is always medium.
 - For a complex Tier 2 slice the strong reviewer sees the full diff, not only the cheap reviewer's findings.
-- GPT builder briefs say: do the work yourself, never start helper agents. Quota never overrides the quality requirement: a
+- GPT builder briefs say: do the work yourself, never start helper agents. The guard enforces it: `cc-router.js` sets `CC_GPT_BUILDER=1` for `gpt -p` (headless) only, and `saver-guard.js` refuses an Agent/Task call when it is set, at every level and with the guard otherwise idle. An interactive `gpt` session is not marked and may start sub-agents. This is the one GPT-specific guard difference. Quota never overrides the quality requirement: a
   vendor at its weekly limit falls back to another route only among routes of the same quality level.
 
 **GLM permission guard** (`guardPermissions()`): when `provider !== 'claude'` (entries `glm`, `kimi`, `gpt`, `ccr code`, `worker -p` at

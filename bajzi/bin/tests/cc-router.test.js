@@ -1076,6 +1076,15 @@ test('gpt: env block = default router URL, sol in every alias (haiku too), the s
   assert.match(lastLog(r), / entry=gpt provider=gpt asked=- model=codex,gpt-6\.2-sol headless cwd=/);
   assert.strictEqual(fs.existsSync(stateFile(r, path.join('logs', 'kimi-errors.log'))), false);
 });
+test('gpt: a headless launch (-p) gets CC_GPT_BUILDER=1; an interactive gpt launch does not', () => {
+  const c = permCtx();
+  const headless = c.go(['-p', 'x'], 'gpt', Object.assign({}, FULLENV, GPTKEY));
+  assert.strictEqual(headless.code, 0, headless.stderr);
+  assert.strictEqual(headless.childEnv.CC_GPT_BUILDER, '1');
+  const interactive = c.go([], 'gpt', Object.assign({}, FULLENV, GPTKEY));
+  assert.strictEqual(interactive.code, 0, interactive.stderr);
+  assert.strictEqual(interactive.childEnv.CC_GPT_BUILDER, undefined);
+});
 test('gpt: model alias sol -> sol id, astra -> astra id; any other value is used as given', () => {
   const model = x => { const r = permCtx().go(['-p', 'x'], 'gpt', Object.assign({}, FULLENV, GPTKEY, { GPT_MODEL: x })); assert.strictEqual(r.code, 0, r.stderr); return r.childEnv.ANTHROPIC_MODEL; };
   assert.strictEqual(model('sol'), SOL); assert.strictEqual(model('astra'), ASTRA);
