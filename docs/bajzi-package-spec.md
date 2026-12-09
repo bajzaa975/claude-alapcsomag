@@ -1732,11 +1732,12 @@ pane, host, branch) and says: use your own worktree (`git worktree add`) or ask 
 
 **Failure modes**: fails open on a throw, an unresolvable target (no such dir, not a checkout), an unreadable
 registry, a missing `session_id` (the session cannot be told from a peer) and any other tool. The current session
-and its sub-agents (same `session_id`), the parent that `BAJZI_LOCK_OWNER` names (a glm/worker child runs for it) and the ids listed in the file `BAJZI_TICK_SIDS` names (the night's triage and supervisor ticks, set by `night-watch.sh` and `supervise.sh`) are never a peer; closed and stale records, and records whose Claude process (`claude_pid`) is gone on this machine (same `ident`; a record without `claude_pid` or from another host/OS/pid namespace stays live), are not live (live-sessions rules).
+and its sub-agents (same `session_id`), the parent that `BAJZI_LOCK_OWNER` names (a glm/worker child runs for it) and the ids listed in the file `BAJZI_TICK_SIDS` names (the night's triage and supervisor ticks, set by `night-watch.sh` and `supervise.sh`) are never a peer; neither is a record of the caller's own pane: `pane_id` equal to the caller's `ORCH_PANE_ID` and `host` equal to checkout-registry's `hostName(env)` (`wsl:<distro>` under WSL, else the hostname) or not recorded (status records carry no host, so an empty host counts as this host) (one pane = one live claude process, so the pane's earlier sessions ended by `/clear` do not block it, whichever of the session's records is the newest, the registry or a status record; the pane id alone proves nothing, it is only the inherited `ORCH_PANE_ID`, which another host's live record may share: the same pane id on a record that names another host still denies; a different pane on the same checkout still denies; an unset `ORCH_PANE_ID` filters nothing); closed and stale records, and records whose Claude process (`claude_pid`) is gone on this machine (same `ident`; a record without `claude_pid` or from another host/OS/pid namespace stays live), are not live (live-sessions rules).
 
 **Accepted limits**: a pattern guard, not a shell parser: variable/command indirection (`g=git; $g commit`,
 `cd "$X"`), a `cd` through `~` or a variable, `git` called through an alias or a script, and `GIT_*` set by an `env -S`
 string pass. A work tree that is not itself a checkout is a target only through its explicit path. `git branch -d`/`-m`/`-c` without a force flag, `git worktree prune` and `git worktree add` are not checked.
+The own-pane exemption is by pane id and host, not by process identity: a live record of another pane-less or foreign host with an identical pane id string and no host recorded, or a headless child of the same pane on the same host that has a session id of its own (one that `BAJZI_LOCK_OWNER` and `BAJZI_TICK_SIDS` do not list), is treated as the pane's own.
 
 **Tests**: `node --test bajzi/hooks/node/tests/git-target-guard.test.js` (temp git repos and registry records; no test
 reads `~/.claude` or the live registry); `tool-hooks.test.js` pins the wiring.
@@ -3197,8 +3198,8 @@ Current versions (the `release.test.js` row reads the first line below):
 
 | Release unit | Current version | Where the version lives |
 |---|---|---|
-| bajzi plugin release | 1.64.1 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
-| `bajzi-cowork` variant | 1.64.1 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
+| bajzi plugin release | 1.64.2 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
+| `bajzi-cowork` variant | 1.64.2 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
 | `cache-timer`, `nightrun-pane` mods | 0.1.0 | each mod's own `.claude-plugin/plugin.json` and its marketplace entry |
 Skill descriptions stay short: purpose + trigger phrases only; they load into every session's start-up context.
 
