@@ -91,7 +91,7 @@ else `gpt_model`, else `sol`; `sol` and `astra` are aliases of `codex,gpt-6.2-so
 is used as given; the caller's `--model sol|astra` is mapped the same way. The model fills every alias (haiku too), the sub-agent model and (without `--model`) `ANTHROPIC_MODEL`.
 Effort: env `GPT_EFFORT`, else `gpt_effort`, else `high`; `low`, `medium` or `high`, anything else exits 64. It is passed to
 the child as `--effort` and becomes the GPT reasoning effort; a `--effort` of the caller's own is left as it is. Which model and
-effort each role takes is in the GPT roles table of the package spec. The Z.ai peak refusal never applies. The output is not
+effort each role takes is in the GPT roles tables of the package spec. The Z.ai peak refusal never applies. The output is not
 tapped (no limit detection, no error log).
 GPT builder briefs say: do the work yourself, never start helper agents.
 
