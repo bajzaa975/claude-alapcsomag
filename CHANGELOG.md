@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.64.2
+- Fixed: the git-target guard no longer counts an earlier session of the caller's own pane (same pane id, this host or a record without host) as another live session; a different pane or another host still blocks.
+
 ## 1.64.1
 - Changed: the `gpt` launcher maps the caller's `--model sol|astra` (also `--model=astra`) to the full router id, as `GPT_MODEL` already did; any other value is passed as given.
 
