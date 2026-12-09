@@ -24,7 +24,7 @@ function run(entry, args, extraEnv = {}, opts = {}) {   // opts.cwd: the router'
   // The test process may run inside Claude Code: its session id must never reach the router unless a test sets it.
   for (const k of ['CC_WORKER_MODE', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'BAJZI_HOME', 'BAJZI_SESSION_LEVEL', 'BAJZI_LOCK_OWNER',
     'GLM_MODEL', 'GLM_FAST_MODEL', 'GLM_ORCHESTRATOR_MODEL', 'GLM_ORCHESTRATOR_EFFORT', 'GLM_EFFORT', 'KIMI_API_KEY', 'KIMI_MODEL', 'KIMI_BASE_URL', 'BAJZI_ZAI_KEY_NAME',
-    'GPT_ROUTER_KEY', 'GPT_MODEL', 'GPT_MODEL_SIMPLE', 'GPT_BASE_URL', 'GPT_ROUTER_CONFIG', 'ORCH_AMY_PROJECT']) delete env[k];
+    'GPT_ROUTER_KEY', 'GPT_MODEL', 'GPT_EFFORT', 'GPT_BASE_URL', 'GPT_ROUTER_CONFIG', 'ORCH_AMY_PROJECT']) delete env[k];
   for (const [k, v] of Object.entries(extraEnv)) {
     for (const o of Object.keys(env)) if (o !== k && o.toUpperCase() === k.toUpperCase()) delete env[o];   // win32 copies PATH as Path
     if (v === '' || v === undefined) delete env[k]; else env[k] = v;
@@ -1053,7 +1053,9 @@ test('--status shows reviewer, kimi model and KIMI_API_KEY found/MISSING, never 
 });
 
 // --- gpt: fourth provider (the local ccr-gpt router), never chosen by a level; no tapped output, no error log ---
-const SOL = 'codex,gpt-6.2-sol', LUNA = 'codex,gpt-6.2-luna';
+const SOL = 'codex,gpt-6.2-sol', ASTRA = 'codex,gpt-6.2-astra';
+const GPTKEY = { GPT_ROUTER_KEY: 'gk', CC_ROUTER_CONFIG: path.join(os.tmpdir(), 'no-cc-router-conf.json') };   // no conf file: a cc-router.json next to the shim never leaks in
+const gptArgv = (x, more) => { const r = permCtx().go(x, 'gpt', Object.assign({}, FULLENV, GPTKEY, more)); assert.strictEqual(r.code, 0, r.stderr); return r.rawArgv.filter((a, i, v) => a.startsWith('--effort') || v[i - 1] === '--effort'); };
 test('gpt: no key anywhere -> exit 78 naming GPT_ROUTER_KEY and the router config file, no child', () => {
   const c = permCtx(), r = c.go(['-p', 'x'], 'gpt');
   assert.strictEqual(r.code, 78);
@@ -1062,33 +1064,52 @@ test('gpt: no key anywhere -> exit 78 naming GPT_ROUTER_KEY and the router confi
   const n = c.go(['-p', 'x'], 'gpt', { GPT_ROUTER_CONFIG: path.join(c.home, 'none.json') });
   assert.strictEqual(n.code, 78); assert.match(n.stderr, /APIKEY field of .*none\.json/);
 });
-test('gpt: env block = default router URL, sol in every alias but haiku (luna), the same flags as kimi; no peak refusal at 07:00Z; no kimi error log', () => {
+test('gpt: env block = default router URL, sol in every alias (haiku too), the same flags as kimi; no peak refusal at 07:00Z; no kimi error log', () => {
   const c = permCtx(), r = c.go(['-p', 'x'], 'gpt', Object.assign({}, FULLENV, { GPT_ROUTER_KEY: 'gk', CC_GLM_PEAK_OK: '', CC_ROUTER_NOW: '2026-11-27T07:00:00Z' }));
   assert.strictEqual(r.code, 0, r.stderr);
   const e = r.childEnv;
   assert.strictEqual(e.ANTHROPIC_BASE_URL, 'http://127.0.0.1:3456'); assert.strictEqual(e.ANTHROPIC_AUTH_TOKEN, 'gk');
-  for (const k of ['ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL', 'ANTHROPIC_MODEL']) assert.strictEqual(e[k], SOL, k);
-  assert.strictEqual(e.ANTHROPIC_DEFAULT_HAIKU_MODEL, LUNA);
+  for (const k of ['ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL', 'ANTHROPIC_MODEL']) assert.strictEqual(e[k], SOL, k);
+  assert.deepStrictEqual(r.rawArgv.slice(-2), ['--effort', 'high']);   // the effort default
   assert.strictEqual(e.ENABLE_TOOL_SEARCH, 'false'); assert.strictEqual(e.API_TIMEOUT_MS, '3000000');
   assert.strictEqual(e.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, '1'); assert.strictEqual(e.CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT, '1');
   assert.match(lastLog(r), / entry=gpt provider=gpt asked=- model=codex,gpt-6\.2-sol headless cwd=/);
   assert.strictEqual(fs.existsSync(stateFile(r, path.join('logs', 'kimi-errors.log'))), false);
 });
-test('gpt: conf gpt_model / gpt_model_simple / gpt_base_url, then env GPT_MODEL / GPT_MODEL_SIMPLE / GPT_BASE_URL override; --model keeps ANTHROPIC_MODEL unset', () => {
+test('gpt: model alias sol -> sol id, astra -> astra id; any other value is used as given', () => {
+  const model = x => { const r = permCtx().go(['-p', 'x'], 'gpt', Object.assign({}, FULLENV, GPTKEY, { GPT_MODEL: x })); assert.strictEqual(r.code, 0, r.stderr); return r.childEnv.ANTHROPIC_MODEL; };
+  assert.strictEqual(model('sol'), SOL); assert.strictEqual(model('astra'), ASTRA);
+  assert.strictEqual(model('codex,o3'), 'codex,o3'); assert.strictEqual(model(ASTRA), ASTRA);
+});
+test('gpt: effort = --effort low|medium|high on the child; GPT_EFFORT wins, the caller\'s own --effort is never added to or overridden', () => {
+  assert.deepStrictEqual(gptArgv(['-p', 'x'], {}), ['--effort', 'high']);
+  assert.deepStrictEqual(gptArgv(['-p', 'x'], { GPT_EFFORT: 'low' }), ['--effort', 'low']);
+  assert.deepStrictEqual(gptArgv(['-p', 'x'], { GPT_EFFORT: 'medium' }), ['--effort', 'medium']);
+  assert.deepStrictEqual(gptArgv(['-p', 'x', '--effort', 'medium'], { GPT_EFFORT: 'low' }), ['--effort', 'medium']);
+  assert.deepStrictEqual(gptArgv(['-p', 'x', '--effort=low'], { GPT_EFFORT: 'high' }), ['--effort=low']);   // the = form too: the only --effort is the caller's
+});
+test('gpt: an invalid GPT_EFFORT exits 64 with a clear message, even when the caller passes --effort; no child', () => {
+  for (const x of [['-p', 'x'], ['-p', 'x', '--effort', 'low']]) {
+    const r = permCtx().go(x, 'gpt', Object.assign({}, FULLENV, GPTKEY, { GPT_EFFORT: 'max' }));
+    assert.strictEqual(r.code, 64); assert.match(r.stderr, /GPT_EFFORT must be one of: low, medium, high/); assert.doesNotMatch(r.stdout + r.stderr, /FAKE_CLAUDE|gk\b/);
+  }
+});
+test('gpt: conf gpt_model / gpt_effort / gpt_base_url, then env GPT_MODEL / GPT_EFFORT / GPT_BASE_URL override; --model keeps ANTHROPIC_MODEL unset', () => {
   const c = permCtx(), conf = path.join(c.home, 'conf.json');
   const go = (x, more) => c.go(x, 'gpt', Object.assign({ CC_ROUTER_CONFIG: conf, GPT_ROUTER_CONFIG: path.join(c.home, 'none.json') }, FULLENV, more));
   const d = go(['-p', 'x'], { GPT_ROUTER_KEY: 'gk' });   // no conf file yet: the defaults
-  assert.strictEqual(d.childEnv.ANTHROPIC_MODEL, SOL); assert.strictEqual(d.childEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL, LUNA);
-  fs.writeFileSync(conf, JSON.stringify({ gpt_model: 'codex,gpt-conf', gpt_model_simple: 'codex,gpt-lite', gpt_base_url: 'http://conf.example/' }));
+  assert.strictEqual(d.childEnv.ANTHROPIC_MODEL, SOL); assert.strictEqual(d.childEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL, SOL); assert.deepStrictEqual(d.rawArgv.slice(-2), ['--effort', 'high']);
+  fs.writeFileSync(conf, JSON.stringify({ gpt_model: 'astra', gpt_effort: 'low', gpt_base_url: 'http://conf.example/' }));
   const a = go(['-p', 'x'], { GPT_ROUTER_KEY: 'gk' });
   assert.strictEqual(a.code, 0, a.stderr); assert.strictEqual(a.childEnv.ANTHROPIC_BASE_URL, 'http://conf.example/');
-  for (const k of ['ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL', 'ANTHROPIC_MODEL']) assert.strictEqual(a.childEnv[k], 'codex,gpt-conf', k);
-  assert.strictEqual(a.childEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'codex,gpt-lite');
-  const b = go(['-p', 'x'], { GPT_ROUTER_KEY: 'gk', GPT_MODEL: 'codex,gpt-env', GPT_MODEL_SIMPLE: 'codex,gpt-env-lite', GPT_BASE_URL: 'http://env.example/' });
-  assert.strictEqual(b.childEnv.ANTHROPIC_BASE_URL, 'http://env.example/'); assert.strictEqual(b.childEnv.ANTHROPIC_MODEL, 'codex,gpt-env');
-  assert.strictEqual(b.childEnv.CLAUDE_CODE_SUBAGENT_MODEL, 'codex,gpt-env'); assert.strictEqual(b.childEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'codex,gpt-env-lite');
+  for (const k of ['ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL', 'ANTHROPIC_MODEL']) assert.strictEqual(a.childEnv[k], ASTRA, k);
+  assert.deepStrictEqual(a.rawArgv.slice(-2), ['--effort', 'low']);   // the conf alias and effort
+  const b = go(['-p', 'x'], { GPT_ROUTER_KEY: 'gk', GPT_MODEL: 'sol', GPT_EFFORT: 'medium', GPT_BASE_URL: 'http://env.example/' });
+  assert.strictEqual(b.childEnv.ANTHROPIC_BASE_URL, 'http://env.example/'); assert.strictEqual(b.childEnv.ANTHROPIC_MODEL, SOL);
+  assert.strictEqual(b.childEnv.CLAUDE_CODE_SUBAGENT_MODEL, SOL); assert.strictEqual(b.childEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL, SOL);
+  assert.deepStrictEqual(b.rawArgv.slice(-2), ['--effort', 'medium']);
   const m = go(['-p', 'x', '--model', 'foo-1'], { GPT_ROUTER_KEY: 'gk' });
-  assert.strictEqual(m.childEnv.ANTHROPIC_MODEL, undefined); assert.strictEqual(m.childEnv.CLAUDE_CODE_SUBAGENT_MODEL, 'codex,gpt-conf');
+  assert.strictEqual(m.childEnv.ANTHROPIC_MODEL, undefined); assert.strictEqual(m.childEnv.CLAUDE_CODE_SUBAGENT_MODEL, ASTRA);
 });
 test('gpt: the key comes from the APIKEY field of GPT_ROUTER_CONFIG, else ~/.config/ccr-gpt/config.json; GPT_ROUTER_KEY wins; a missing or unusable key exits 78', () => {
   const c = permCtx(), named = path.join(c.home, 'router.json'), def = path.join(c.home, '.config', 'ccr-gpt', 'config.json');
@@ -1128,7 +1149,7 @@ test('gpt perm: bypass without the deny file -> exit 78; auto is rewritten to th
     CC_CLAUDE_PREFIX_ARGS: JSON.stringify([FAKE]), CC_ROUTER_LOG: path.join(c.home, 'l.log') });
   const r = spawnSync(process.execPath, [path.join(lone, 'cc-router.js'), '-p', 'x', '--permission-mode', 'bypassPermissions'], { env, encoding: 'utf8', cwd: c.cwd });
   assert.strictEqual(r.status, 78); assert.match(r.stderr, /not starting gpt in bypass\/auto mode/); assert.doesNotMatch(r.stdout, /FAKE_CLAUDE/); assert.doesNotMatch(r.stderr, /gkey/);
-  assert.deepStrictEqual(c.go(['-p', 'x', '--permission-mode', 'auto'], 'gpt', { GPT_ROUTER_KEY: 'gkey' }).childArgv, BYPASS.concat('--settings', DENY, '-p', 'x'));
+  assert.deepStrictEqual(c.go(['-p', 'x', '--permission-mode', 'auto'], 'gpt', { GPT_ROUTER_KEY: 'gkey' }).childArgv, BYPASS.concat('--settings', DENY, '-p', 'x', '--effort', 'high'));
 });
 
 // --- per-project Z.ai keys (~/.claude/zai-keys/<name>.key) ---

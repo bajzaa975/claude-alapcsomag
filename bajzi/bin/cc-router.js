@@ -58,9 +58,17 @@ function models() { const c = readConf(); if (!process.env.GLM_ORCHESTRATOR_EFFO
 // kimi: model and base URL = env, else cc-router.json, else the default. Unverified until the live test.
 function kimiModel() { return process.env.KIMI_MODEL || readConf(true).kimi_model || 'kimi-k3'; }
 function kimiBase() { return process.env.KIMI_BASE_URL || readConf(true).kimi_base_url || 'https://api.kimi.ai/coding/'; }
-// gpt: the local ccr-gpt router. Model and base URL = env, else cc-router.json, else the default; the simple model fills the haiku slot.
-function gptModel() { return process.env.GPT_MODEL || readConf(true).gpt_model || 'codex,gpt-6.2-sol'; }
-function gptSimple() { return process.env.GPT_MODEL_SIMPLE || readConf(true).gpt_model_simple || 'codex,gpt-6.2-luna'; }
+// gpt: the local ccr-gpt router. Model, effort and base URL = env, else cc-router.json, else the default. `sol` and `astra` are
+// aliases of the two router ids; any other model value is used as given. The effort reaches the child as `--effort` (the router
+// turns it into the GPT reasoning effort) unless the caller passes its own.
+const GPT_MODELS = { sol: 'codex,gpt-6.2-sol', astra: 'codex,gpt-6.2-astra' };
+const GPT_EFFORTS = ['low', 'medium', 'high'];
+function gptModel() { const m = process.env.GPT_MODEL || readConf(true).gpt_model || 'sol'; return GPT_MODELS[m] || m; }
+function gptEffort() {
+  const e = process.env.GPT_EFFORT || readConf(true).gpt_effort || 'high';
+  if (!GPT_EFFORTS.includes(e)) die('GPT_EFFORT must be one of: ' + GPT_EFFORTS.join(', ') + ' (GPT_EFFORT or the gpt_effort value of ' + CONF_FILE + ')', 64);
+  return e;
+}
 function gptBase() { return process.env.GPT_BASE_URL || readConf(true).gpt_base_url || 'http://127.0.0.1:3456'; }
 const gptConfigFile = () => process.env.GPT_ROUTER_CONFIG || path.join(os.homedir(), '.config', 'ccr-gpt', 'config.json');
 // 1. GPT_ROUTER_KEY through secret()  2. the APIKEY field of the router's own config. '' when absent; never printed or logged.
@@ -579,10 +587,12 @@ if (provider === 'glm') {
   const key = gptKey(); if (!key) die('GPT router key not found: GPT_ROUTER_KEY (environment variable, or a line in ' + ENV_FILE + ') or the APIKEY field of ' + gptConfigFile() + '.', 78);
   const m = gptModel();
   Object.assign(env, { ANTHROPIC_BASE_URL: gptBase(), ANTHROPIC_AUTH_TOKEN: key,
-    ANTHROPIC_DEFAULT_OPUS_MODEL: m, ANTHROPIC_DEFAULT_SONNET_MODEL: m, ANTHROPIC_DEFAULT_HAIKU_MODEL: gptSimple(),
+    ANTHROPIC_DEFAULT_OPUS_MODEL: m, ANTHROPIC_DEFAULT_SONNET_MODEL: m, ANTHROPIC_DEFAULT_HAIKU_MODEL: m,
     CLAUDE_CODE_SUBAGENT_MODEL: m, API_TIMEOUT_MS: '3000000', ENABLE_TOOL_SEARCH: 'false', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT: '1' });
   if (!asked) env.ANTHROPIC_MODEL = m;
+  const effort = gptEffort();   // an invalid value exits 64 whatever the caller's args
+  if (!args.some(a => a === '--effort' || a.startsWith('--effort='))) args = args.concat(['--effort', effort]);
 } else if (provider === 'deepseek') {   // UNTESTED path: keeps old "ccr code --model deepseek-*" calls failing clearly or working
   const key = secret('DEEPSEEK_API_KEY'); if (!key) die('DEEPSEEK_API_KEY not found (environment variable, or a line in ' + ENV_FILE + ').', 78);
   const m = asked || 'deepseek-v4-pro';

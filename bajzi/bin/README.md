@@ -87,9 +87,12 @@ every /bajzi:review round, Tier 1 included, goes to Kimi at L0 and at L2; under 
 Key: `GPT_ROUTER_KEY` (environment variable or a line in `~/.claude/cc-router.env`), else the `APIKEY` field of the
 router's own config (`GPT_ROUTER_CONFIG`, else `~/.config/ccr-gpt/config.json`); missing exits 78. The key is never printed.
 Base URL: env `GPT_BASE_URL`, else `cc-router.json` `gpt_base_url`, else `http://127.0.0.1:3456`. Model: env `GPT_MODEL`,
-else `gpt_model`, else `codex,gpt-6.2-sol`; it fills the opus and sonnet aliases, the sub-agent model and (without
-`--model`) `ANTHROPIC_MODEL`. The haiku alias takes the simple model: env `GPT_MODEL_SIMPLE`, else `gpt_model_simple`,
-else `codex,gpt-6.2-luna`. The Z.ai peak refusal never applies. The output is not tapped (no limit detection, no error log).
+else `gpt_model`, else `sol`; `sol` and `astra` are aliases of `codex,gpt-6.2-sol` and `codex,gpt-6.2-astra`, any other value
+is used as given. The model fills every alias (haiku too), the sub-agent model and (without `--model`) `ANTHROPIC_MODEL`.
+Effort: env `GPT_EFFORT`, else `gpt_effort`, else `high`; `low`, `medium` or `high`, anything else exits 64. It is passed to
+the child as `--effort` and becomes the GPT reasoning effort; a `--effort` of the caller's own is left as it is. Which model and
+effort each role takes is in the GPT roles table of the package spec. The Z.ai peak refusal never applies. The output is not
+tapped (no limit detection, no error log).
 GPT builder briefs say: do the work yourself, never start helper agents.
 
 ## Permission guard
