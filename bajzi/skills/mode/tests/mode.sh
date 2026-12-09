@@ -253,7 +253,7 @@ else
     fail "7 DAY-RUN-RULES.md line count" "$rules_lines"
 fi
 rules_bytes="$(wc -c < "$RULES_MD" | tr -d ' ')"
-if [ "$rules_lines" -le 48 ] && [ "$rules_bytes" -le 5300 ]; then   # 5300: the gpt build row (48 lines, 5262 bytes)
+if [ "$rules_lines" -le 48 ] && [ "$rules_bytes" -le 5300 ]; then   # 5300: the gpt build row (48 lines, 5291 bytes)
     pass "7 DAY-RUN-RULES.md <= 48 lines and <= 5300 bytes ($rules_lines/$rules_bytes)"
 else
     fail "7 DAY-RUN-RULES.md size budget" "$rules_lines lines $rules_bytes bytes"
@@ -713,7 +713,7 @@ for lvl in light glm tight; do
 done
 rm -f "$viol"
 # the routing row and its log alias exist
-grep -qF -- '- build (the repo'"'"'s build or its full gate) -> gpt, high: GPT builds via the `gpt` launcher (`GPT_MODEL` sol|astra, `GPT_EFFORT` low|medium|high); roles and efforts in the spec; build/fix Sol high; escalation Astra high' "$RULES_MD" && grep -qF 'never start helper agents' "$RULES_MD" \
+grep -qF -- '- build (the repo'"'"'s build or its full gate) -> gpt, high: GPT builds via the `gpt` launcher (`GPT_MODEL` sol|astra, `GPT_EFFORT` low|medium|high); roles and efforts in the spec; critical build/fix Sol high' "$RULES_MD" && grep -qF 'never start helper agents' "$RULES_MD" \
     && pass "12w DAY-RUN-RULES.md has the gpt build row and the builder-brief rule" || fail "12w" "row or rule missing"
 grep -qF 'glm|glm-flash|gpt (never a full id)' "$RULES_MD" && pass "12w' gpt is a log alias" || fail "12w'" "alias missing"
 # 12l: never fails, never blocks.
