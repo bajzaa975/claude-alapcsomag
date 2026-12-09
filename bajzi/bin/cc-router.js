@@ -554,7 +554,7 @@ if (provider === 'glm' && process.env.CC_GLM_PEAK_OK !== '1') {
     try { fs.mkdirSync(path.dirname(log), { recursive: true }); fs.appendFileSync(log, now.toISOString() + ' entry=' + entry + '\n'); } catch (_) {}
     die('GLM refused: Z.ai peak window 14:00-18:00 UTC+8 (' + fmtLocal(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 6))) +
         '-' + fmtLocal(new Date(peakEnd(now))) + ' local) costs 3x quota. ' +
-        'At saver level L2/L3 stop here and post the fallback card; after the owner approves, run worker --fallback-ok (the Claude fallback writers pass until the window ends). At L0/L1 wait for the window to end, or ask Amy. Set CC_GLM_PEAK_OK=1 to override.', 75);
+        'Run the task on the gpt launcher instead (gpt -p, same brief on stdin): GPT_MODEL=astra for critical work and work that would have run on glm_model (GLM-5.4), GPT_MODEL=sol for the rest. If gpt is unreachable or at its limit: use kimi; at saver level L2/L3 then stop here and post the fallback card, and after the owner approves run worker --fallback-ok (the Claude fallback writers pass until the window ends); at L0/L1 wait for the window to end, or ask Amy. Never retry on GLM inside the window. Set CC_GLM_PEAK_OK=1 to override.', 75);
   }
 }
 

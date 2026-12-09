@@ -9,7 +9,7 @@ ROUTING TABLE, task class -> model, effort:
 - read a file > 300 lines -> haiku, low, summary only; documents > 100 lines -> sonnet, medium
 - implement a specified slice / TDD -> sonnet, medium, the default fixer
 - risk-bearing slice (locks, concurrency, quotas, auth, money, migrations, destructive scripts) -> sonnet, high; file count alone is not risk
-- build (the repo's build or its full gate) -> gpt, high: GPT builds via the `gpt` launcher (`GPT_MODEL` sol|astra, `GPT_EFFORT` low|medium|high); roles and efforts in the spec; critical build/fix Sol high; briefs say "do the work yourself, never start helper agents"; limit -> GLM or Kimi
+- build (the repo's build or its full gate) -> gpt, high: GPT builds via the `gpt` launcher (`GPT_MODEL` sol|astra, `GPT_EFFORT` low|medium|high); roles and efforts in the spec; critical build/fix Astra high; briefs say "do the work yourself, never start helper agents"; limit -> Kimi
 - fix review findings -> sonnet (bajzi:fixer), medium (high for a risk-bearing slice); one wave per sprint, then the close; never the reviewer
 - review, once per sprint over its whole range = the whole-branch review -> REVIEWER, xhigh; round 2 -> REVIEWER, high;
   Tier 2/3 reviews run at medium (`FC effort` decides), a complex Tier 2 slice gets the full diff; Tier 1 or unknown keeps xhigh/high.

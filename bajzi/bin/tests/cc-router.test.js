@@ -1374,11 +1374,16 @@ test('--status names what worker starts at this level; --router-help lists --fal
   assert.match(run('worker', ['--status'], { ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: 'light' }).stdout, /^worker launch\s+claude --model sonnet --effort high\s+\(interactive; Amy project: every level\)$/m);
   assert.match(run('worker', ['--router-help']).stdout, /--fallback-ok/);
 });
-test('the exit-75 message tells an L2/L3 session to post the fallback card and run worker --fallback-ok after approval', () => {
+test('the exit-75 message sends the task to gpt first, then kimi, then the fallback card', () => {
   const r = run('worker', ['-p', 'x'], Object.assign(peakEnv('2026-09-23T07:00:00Z'), { CC_WORKER_MODE: 'tight' }));
   assert.strictEqual(r.code, 75);
-  assert.match(r.stderr, /At saver level L2\/L3 stop here and post the fallback card; after the owner approves, run worker --fallback-ok/);
-  assert.match(r.stderr, /At L0\/L1 wait for the window to end, or ask Amy\./);
+  assert.match(r.stderr, /Run the task on the gpt launcher instead/);
+  assert.match(r.stderr, /GPT_MODEL=astra for critical work/);
+  assert.match(r.stderr, /GPT_MODEL=sol for the rest/);
+  assert.match(r.stderr, /If gpt is unreachable or at its limit: use kimi/);
+  assert.match(r.stderr, /post the fallback card, and after the owner approves run worker --fallback-ok/);
+  assert.match(r.stderr, /at L0\/L1 wait for the window to end, or ask Amy/);
+  assert.match(r.stderr, /Never retry on GLM inside the window/);
   assert.doesNotMatch(r.stderr, /task on Claude/);
   assert.doesNotMatch(r.stderr, /no Claude fallback|fallback column/);
 });

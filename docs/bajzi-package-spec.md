@@ -529,7 +529,7 @@ never DONE, until a session on the reviewer allow-list has reviewed it. (`/bajzi
 **08:00-12:00 CEST** (summer) / **07:00-11:00 CET** (winter) — the local boundary moves with the
 March and October clock changes. `cc-router.js` refuses any GLM-bound launch inside that window
 with **exit 75** (`peakOpen`; refusal block), overridable for one call with
-`CC_GLM_PEAK_OK=1`. The `/bajzi:night-run` PHASE D gate refuses an L2/L3 plan whose launch-to-deadline interval overlaps the window (Invariant 7). Peak rule per level: at L2 and L3 a `glm -p` writer refused with exit 75 (or ended by the GLM 5-hour limit, exit 76) **parks** the task - nothing falls back on its own: ONE non-blocking owner card per episode, and the saver guard refuses the Claude writer until the owner approves it and `worker --fallback-ok` is run (under autopilot no card: the fallback column runs and the switch is logged in the autopilot decision log; a night run parks and reports). `--fallback-ok` writes `~/.claude/bajzi/fallback-ok.json` with `until` = the window's end (10:00 UTC of that day), else the `reset_at` of `~/.claude/bajzi/glm-limit.json` when it lies in the future; outside both it exits 64. At L1 the task parks the same way: ONE card per episode (default: no fallback), and after the owner approves the main session does the task itself in its own thread - a main-thread code write stays allowed at L1 - never a writer agent, before or after the card: the saver guard refuses every writer agent at L1 (in the peak window as outside it) and the marker changes nothing there (under autopilot the main thread does the task and logs the switch; a night run parks and reports). Inside the window the saver guard keeps every block (its log line says `cause=peak`). `routing-counter.sh` excuses a Claude fallback dispatch for 10 minutes after a logged peak refusal, and logs a card-gated writer dispatch as `fallback=<model>`.
+`CC_GLM_PEAK_OK=1`. The `/bajzi:night-run` PHASE D gate refuses an L2/L3 plan whose launch-to-deadline interval overlaps the window (Invariant 7). Peak rule per level: at L2 and L3 a `glm -p` writer refused with exit 75 (or ended by the GLM 5-hour limit, exit 76) goes to the `gpt` launcher first, with no card: `GPT_MODEL=astra` for critical work and work that would have run on `glm_model` (GLM-5.4), `GPT_MODEL=sol` for the rest (the exit-75 message says so). Only when `gpt` is unreachable or at its limit does the task **park** (Kimi first, never back to GLM during the window): ONE non-blocking owner card per episode, and the saver guard refuses the Claude writer until the owner approves it and `worker --fallback-ok` is run (under autopilot no card: the fallback column runs and the switch is logged in the autopilot decision log; a night run parks and reports). `--fallback-ok` writes `~/.claude/bajzi/fallback-ok.json` with `until` = the window's end (10:00 UTC of that day), else the `reset_at` of `~/.claude/bajzi/glm-limit.json` when it lies in the future; outside both it exits 64. At L1 the task parks the same way: ONE card per episode (default: no fallback), and after the owner approves the main session does the task itself in its own thread - a main-thread code write stays allowed at L1 - never a writer agent, before or after the card: the saver guard refuses every writer agent at L1 (in the peak window as outside it) and the marker changes nothing there (under autopilot the main thread does the task and logs the switch; a night run parks and reports). Inside the window the saver guard keeps every block (its log line says `cause=peak`). `routing-counter.sh` excuses a Claude fallback dispatch for 10 minutes after a logged peak refusal, and logs a card-gated writer dispatch as `fallback=<model>`.
 
 **`worker --usage`** measures whether the saver mode target (**60-70% of weighted tokens on
 GLM**) is actually being hit — a plain switch with no measurement is not saver mode. It scans
@@ -650,7 +650,7 @@ GPT cells run on the `gpt` launcher (`GPT_MODEL` sol|astra, `GPT_EFFORT` low|med
 | Main session | Sol high | Sonnet high |
 | Task plan | Sol high | Sonnet high |
 | Task-plan critic | Opus medium | Astra medium |
-| Critical build + fix | Sol high | Sonnet high |
+| Critical build + fix | Astra high | Sonnet high |
 | Tests (from the spec, before the diff) | Sonnet medium | Sol medium |
 | Critical code review | Opus high | Astra high |
 
@@ -659,7 +659,7 @@ GPT cells run on the `gpt` launcher (`GPT_MODEL` sol|astra, `GPT_EFFORT` low|med
 | Main session | Astra high | Opus medium |
 | Task plan | Sol high | Sonnet high |
 | Task-plan critic | Opus medium | Astra medium |
-| Critical build + fix | Sol high | Sonnet high |
+| Critical build + fix | Astra high | Sonnet high |
 | Tests | Sonnet medium | Sol medium |
 | Critical code review | Opus high | Astra high |
 
