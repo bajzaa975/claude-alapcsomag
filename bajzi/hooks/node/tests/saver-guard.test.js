@@ -268,6 +268,49 @@ test('headless GPT builder (CC_GPT_BUILDER=1): an Agent call is denied on an idl
   assert.strictEqual(agent(ctx({ ANTHROPIC_BASE_URL: URL }), 'general-purpose'), null, 'no CC_GPT_BUILDER: idle, allow');
 });
 
+// GPT session parity: a session served by the loopback router (the `gpt` launcher, ANTHROPIC_BASE_URL
+// http://127.0.0.1:3456) is a non-Anthropic provider like z.ai, and the guard treats the two alike: besides the
+// CC_GPT_BUILDER rule above it has no GPT branch (GPT differs from GLM only in its session text, GPT-SESSION.md).
+const GPT_URL = 'http://127.0.0.1:3456';
+const codeWrites = c => [edit(c, 'src/x.js'), call(c, 'Write', { file_path: path.join(c.cwd, 'src', 'x.js'), content: 'x' }),
+  bash(c, 'echo x > src/x.js'), bash(c, 'sed -i s/a/b/ src/x.js')];
+
+test('GPT session parity: at light, glm and tight the guard is off for code writes on the loopback router, the z.ai verdicts (on Claude, glm and tight deny)', () => {
+  for (const lvl of ['light', 'glm', 'tight']) {
+    const gpt = ctx({ CC_WORKER_MODE: lvl, ANTHROPIC_BASE_URL: GPT_URL }), zai = ctx({ CC_WORKER_MODE: lvl, ANTHROPIC_BASE_URL: GLM_URL });
+    assert.deepStrictEqual(codeWrites(gpt), [null, null, null, null], `${lvl} on the GPT router`);
+    assert.deepStrictEqual(codeWrites(gpt), codeWrites(zai), `${lvl}: the z.ai verdicts`);
+    assert.strictEqual(logOf(gpt) + logOf(zai), '');
+    // the contrast that makes this a test: the same session on Claude is refused at L2/L3 (L1 keeps main-thread edits)
+    codeWrites(ctx({ CC_WORKER_MODE: lvl })).forEach((d, i) => { if (lvl === 'light') assert.strictEqual(d, null); else isDeny(d, `${lvl} on Claude, write ${i}`); });
+  }
+});
+
+test('GPT session parity: a writer agent is not refused on the loopback router (the writer-agent refusal needs an Anthropic provider): the z.ai verdict at every level, as Agent and Task', () => {
+  for (const [lvl] of SAVER_LEVELS) for (const tool of ['Agent', 'Task']) for (const t of [...WRITERS, 'general-purpose']) for (const model of ['sonnet', undefined]) {
+    const tag = `${lvl} ${tool} ${t} ${model}`;
+    const dispatch = url => withModel(ctx({ CC_WORKER_MODE: lvl, ANTHROPIC_BASE_URL: url }), t, model, tool);
+    assert.strictEqual(dispatch(GPT_URL), null, `${tag} on the GPT router`);
+    assert.deepStrictEqual(dispatch(GPT_URL), dispatch(GLM_URL), `${tag}: the z.ai verdict`);
+    isDeny(withModel(ctx({ CC_WORKER_MODE: lvl }), t, model, tool), `${tag} on Claude`);   // the contrast
+  }
+});
+
+test('GPT session parity: a write to a worker-mode file is refused on the loopback router exactly as on z.ai while the guard is idle (day-run on or off, CC_WORKER_MODE tight or unset)', () => {
+  const run = (env, dayRun) => {
+    const c = ctx(env);
+    if (dayRun) put(path.join(c.cwd, 'runtime', 'bajzi-mode'), 'day-run\n');
+    const v = [edit(c, 'runtime/worker-mode'), edit(c, '~/.claude/worker-mode'), bash(c, 'echo claude > runtime/worker-mode'), bash(c, 'echo claude > ~/.claude/worker-mode'),
+      bash(c, 'sed -i s/claude/tight/ ~/.claude/worker-mode'), edit(c, 'src/x.js'), edit(c, 'runtime/bajzi-mode'), bash(c, 'echo x > src/x.js')];
+    v.slice(0, 5).forEach((d, i) => { isDeny(d, `worker-mode write ${i} ${JSON.stringify([env, dayRun])}`); assert.match(d.reason, /this file controls the saver guard or the saver level/); });
+    assert.deepStrictEqual(v.slice(5), [null, null, null], `ordinary writes pass ${JSON.stringify([env, dayRun])}`);
+    return v;
+  };
+  for (const gate of [{}, { CC_WORKER_MODE: 'tight' }]) for (const dayRun of [false, true]) {
+    assert.deepStrictEqual(run(Object.assign({ ANTHROPIC_BASE_URL: GPT_URL }, gate), dayRun), run(Object.assign({ ANTHROPIC_BASE_URL: GLM_URL }, gate), dayRun), `${JSON.stringify(gate)} day-run ${dayRun}`);
+  }
+});
+
 test('GLM-only coders: at L1 the Agent rule needs the open gate and an Anthropic provider', () => {
   const closed = ctx({});
   put(path.join(closed.home, '.claude', 'worker-mode'), 'light\n');

@@ -736,6 +736,33 @@ test('R1g GLM-SESSION.md keeps the GLM session table and parks on every fallback
   assert.doesNotMatch(g, /worker --fallback-ok|use the FALLBACK column|STOP development|switch level/);
 });
 
+// R1h: GPT-SESSION.md (a session started with `gpt`, served by the loopback router) is the GPT counterpart of GLM-SESSION.md:
+// the builders run through `gpt -p` on sol or astra, every fallback condition parks (Kimi for the build, then the task parks:
+// there is no Claude rung), and no GLM-session text is left in it.
+test('R1h GPT-SESSION.md builds through `gpt -p` on sol and astra and parks on every fallback condition: no Claude fallback, no glm -p, no RUNS ON GLM', () => {
+  const p = MODE('GPT-SESSION.md');
+  assert.ok(p.split('\n').length <= 40, `the hook injects head -40 of the file: ${p.split('\n').length} lines`);
+  assert.match(p, /^SAVER LEVEL L3 \(tight\)\. THIS SESSION RUNS ON GPT /m);
+  assert.match(p, /Dispatch first line: model: gpt -- saver L3\./);
+  // exactly two builder command lines, each carrying its own GPT_MODEL and GPT_EFFORT
+  const launch = 'gpt -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}"';
+  const row = (re) => rowOf(p, re);
+  row(new RegExp(`^  WRITE or FIX a simple \\(Tier 2/3\\) slice -> GPT_MODEL=sol GPT_EFFORT=high ${esc(launch)} "<task>"$`));
+  row(new RegExp(`^  a Tier 1 or risk-bearing slice, critical build/fix, debugging -> GPT_MODEL=astra GPT_EFFORT=high ${esc(launch)} "<task>"$`));
+  assert.deepStrictEqual([...p.matchAll(/(GPT_MODEL=(?:sol|astra) GPT_EFFORT=\w+ gpt -p [^\n]*"<task>")/g)].map((m) => m[1]),
+    [`GPT_MODEL=sol GPT_EFFORT=high ${launch} "<task>"`, `GPT_MODEL=astra GPT_EFFORT=high ${launch} "<task>"`]);
+  assert.match(p, /Builders = `gpt -p` with GPT_MODEL=astra, GPT_EFFORT=high for a critical or Tier 1 build\/fix, GPT_MODEL=sol for the rest\./);
+  assert.match(p, /BUILDERS RUN ALONE: a `gpt -p` builder starts no helper agents \(the saver guard refuses its Agent\/Task calls\)/);
+  assert.match(p, /review -> Kimi on the external reviewer path \(dispatch\.md `## External reviewer`, rule 0\): effort high for a Tier 2\/3 review, max for Tier 1; never the writer\./);
+  assert.match(p, /the Kimi launch failed -> the GLM-5\.4 reviewer fallback of that path \(glm_model, effort max\), outside the GLM peak window\./);
+  assert.match(p, /review runs IN THIS SESSION on the Kimi external path/);
+  assert.match(p, /when \$SAVER_QUEUE_FILE is set, a night runner owns the review: keep queueing/);
+  assert.match(p, /ESCALATION LADDER: gpt r1 -> gpt r2 \(Astra for a critical fix\) -> park\. There is no Claude rung here\./);
+  const fall = p.slice(p.indexOf('FALLBACK CONDITIONS:')).split('\n')[0];
+  assert.match(fall, /`gpt` is unreachable or at its limit -> use `kimi` for the build; Kimi at its limit too -> park the task and report it \(a night run lists it in the morning report\); go on when the episode ends\. No Claude fallback from a GPT session: there is no Claude to fall back to\./);
+  assert.doesNotMatch(p, /glm -p|RUNS ON GLM|worker --fallback-ok|use the FALLBACK column|glm_orchestrator_model/);
+});
+
 // R2 (1.63.0): the Claude fallback is card-gated in the L2 and L3 texts: a `glm` exit 75 or 76 parks the task and posts ONE owner
 // card per episode; no text sends a task to Claude on its own. At L1 the same card parks the task, and after it the main
 // session does the task itself: no writer agent is ever opened at L1.
@@ -770,7 +797,7 @@ test('R2 fallback texts: L2 and L3 fall back to Claude only after the owner card
 // task to a Claude writer when GLM is down, nor tell L1 to run the fallback marker.
 test('R2b no rules text sends an L1 task to a Claude writer or names the fallback marker for L1', () => {
   const stale = /allows writes in the peak window|ORIGINAL Agent call|on the Claude model the day-run table names|At L0\/L1 the task runs on Claude/;
-  for (const f of ['skills/lib/dispatch.md', 'skills/mode/SKILL.md', 'skills/mode/DAY-RUN-RULES.md', 'skills/mode/SAVER-RULES.md', 'skills/mode/SAVER-L3.md', 'skills/mode/GLM-SESSION.md', 'bin/README.md']) {
+  for (const f of ['skills/lib/dispatch.md', 'skills/mode/SKILL.md', 'skills/mode/DAY-RUN-RULES.md', 'skills/mode/SAVER-RULES.md', 'skills/mode/SAVER-L3.md', 'skills/mode/GLM-SESSION.md', 'skills/mode/GPT-SESSION.md', 'bin/README.md']) {
     assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '..', '..', '..', f), 'utf8'), stale, f);
   }
   assert.doesNotMatch(MODE('SAVER-L1.md'), /worker --fallback-ok|bajzi:implementer \/ bajzi:fixer with model/);

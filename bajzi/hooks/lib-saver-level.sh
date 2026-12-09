@@ -15,6 +15,13 @@
 #                       parser (what Claude Code connects with) treats `\` as `/`
 #                       for http(s): https://evil.com\@api.anthropic.com goes to
 #                       evil.com, so it must NOT read as Anthropic.
+#   SAVER_GPT           yes|no -- SAVER_NON_ANTHROPIC=yes AND the host, read WITH its port
+#                       (so "[::1]:3456" counts; SAVER_HOST alone is "[" there), is 127.0.0.1,
+#                       localhost, [::1] or ::1: a session served by the loopback router the
+#                       `gpt` launcher starts (cc-router.js gptBase(), default
+#                       http://127.0.0.1:3456). day-run-mode.sh hands it GPT-SESSION.md; every
+#                       other non-Anthropic host gets GLM-SESSION.md. Nothing else changes: GPT
+#                       stays non-Anthropic for the gate, the forced level and the guards.
 #   SAVER_ENV_LEVEL     CC_WORKER_MODE, whitespace-stripped and lowercased
 #   SAVER_DAYRUN_FILE   first of <cwd>/runtime/bajzi-mode, $HOME/.claude/bajzi-mode
 #                       that exists (empty when neither does)
@@ -35,7 +42,7 @@
 #                       All the level files are read by saver_read_word (leading UTF-8 BOM dropped,
 #                       whitespace incl. CR stripped, lowercased); forced to "tight" on a
 #                       non-Anthropic provider (day-run-mode.sh hands such a session
-#                       GLM-SESSION.md, never SAVER-L3.md). NOT validated: the caller
+#                       GPT-SESSION.md or GLM-SESSION.md, never SAVER-L3.md). NOT validated: the caller
 #                       rejects unknowns.
 #
 # <status dir> = $BAJZI_STATUS_DIR, else ${BAJZI_HOME:-$HOME}/.claude/bajzi/sessions, and
@@ -82,18 +89,25 @@ saver_session_id() {
 }
 
 saver_resolve() { # $1 = cwd, $2 = session id (optional)
-    local _cwd="${1:-}" _sid="${2:-}" _url _mode _proj
+    local _cwd="${1:-}" _sid="${2:-}" _url _mode _proj _hostport
     SAVER_HOST=""
     SAVER_NON_ANTHROPIC="no"
+    SAVER_GPT="no"
     _url=$(printf '%s' "${ANTHROPIC_BASE_URL:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
     if [ -n "$_url" ]; then
         SAVER_HOST="${_url#*://}"                # scheme
         SAVER_HOST="${SAVER_HOST%%[/?#\\]*}"     # path, query, fragment; `\` = `/` to Node
         SAVER_HOST="${SAVER_HOST##*@}"           # userinfo
+        _hostport="$SAVER_HOST"
         SAVER_HOST="${SAVER_HOST%%:*}"           # port
         case "$SAVER_HOST" in
             anthropic.com | *.anthropic.com) ;;
             *) SAVER_NON_ANTHROPIC="yes" ;;
+        esac
+        # The loopback router = a GPT session. Judged on the host WITH its port: the line above
+        # turns "[::1]:3456" into "[" (as it does every bracketed IPv6 host).
+        [ "$SAVER_NON_ANTHROPIC" = "yes" ] && case "$_hostport" in
+            127.0.0.1 | 127.0.0.1:* | localhost | localhost:* | '[::1]' | '[::1]':* | ::1 | ::1:*) SAVER_GPT="yes" ;;
         esac
     fi
     SAVER_ENV_LEVEL=$(printf '%s' "${CC_WORKER_MODE:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
@@ -126,7 +140,7 @@ saver_resolve() { # $1 = cwd, $2 = session id (optional)
     [ -z "$SAVER_LEVEL" ] && [ -n "$_proj" ] && SAVER_LEVEL=$(saver_read_word "$_proj/runtime/worker-mode")
     [ -z "$SAVER_LEVEL" ] && SAVER_LEVEL=$(saver_read_word "${HOME:-}/.claude/worker-mode")
     [ -z "$SAVER_LEVEL" ] && SAVER_LEVEL="claude"
-    # Mechanical: a non-Anthropic session is always L3 (the level of the GLM-SESSION.md text).
+    # Mechanical: a non-Anthropic session is always L3 (the level of the GLM-SESSION.md / GPT-SESSION.md text).
     [ "$SAVER_NON_ANTHROPIC" = "yes" ] && SAVER_LEVEL="tight"
     return 0
 }
