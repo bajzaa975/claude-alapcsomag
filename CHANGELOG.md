@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.64.0
+- Added: `gpt` launcher (with `gpt.cmd`; `install.sh` links it) that starts Claude Code through the local `ccr-gpt` router on GPT models. `GPT_MODEL` = `sol` (default, `codex,gpt-6.2-sol`), `astra` (`codex,gpt-6.2-astra`) or a full id; `GPT_EFFORT` = low|medium|high (default high, passed as `--effort`, the caller's own wins, an invalid value exits 64); the router key comes from `GPT_ROUTER_KEY` or the router config `APIKEY` (exit 78 when missing). `ANTHROPIC_*` from the parent environment is scrubbed. The spec's §6.2 gets a GPT roles table (model and effort per role); `/bajzi:mode` day-run rules and the routing counter know the GPT row. A level never selects `gpt`.
+
 ## 1.63.4
 - Changed: the context guard and the status line read the soft and hard context limits from a live JSON file (`ORCH_CTX_LIMITS_FILE`, `{"soft": n, "hard": n}`, re-read on every hook call) before the spawn-time environment values, so a Settings change reaches a running session without a restart; a missing or bad file falls back to the environment and never blocks.
 
