@@ -562,6 +562,7 @@ const env = Object.assign({}, process.env);
 for (const k of Object.keys(env)) if (/^(ANTHROPIC_|CLAUDE_CODE_SUBAGENT_MODEL$|CLAUDECODE$|CC_ROUTER_ENTRY$|CC_ROUTER_WORKER$)/.test(k)) delete env[k];
 // file-lock (spec §6.21): a headless child shares its parent session's file locks.
 if (process.env.BAJZI_LOCK_OWNER || process.env.CLAUDE_CODE_SESSION_ID) env.BAJZI_LOCK_OWNER = process.env.BAJZI_LOCK_OWNER || process.env.CLAUDE_CODE_SESSION_ID;
+if (provider === 'gpt') args = args.map((a, i) => a.startsWith('--model=') ? '--model=' + (GPT_MODELS[a.slice(8)] || a.slice(8)) : args[i - 1] === '--model' ? (GPT_MODELS[a] || a) : a);   // --model sol|astra = the same alias as GPT_MODEL
 const asked = modelArg(args);
 let zaiTok = [];   // launch-log tokens naming the GLM key source (never the key or the requested name)
 
