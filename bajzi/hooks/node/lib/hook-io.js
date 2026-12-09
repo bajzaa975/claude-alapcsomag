@@ -155,6 +155,35 @@ function limitFrom(v) {
   return typeof v === 'string' && /^[0-9]+$/.test(v) && Number(v) > 0 ? Number(v) : null;
 }
 
+// The soft (warn) and hard (block) limits of one hook call: the env values, each overridden by the
+// field of the same name in the JSON file {"soft": n, "hard": n} at env ORCH_CTX_LIMITS_FILE (an
+// absolute path; the app writes it, so a Settings change reaches a running session without a restart).
+// A field counts only as a positive safe integer number. No file, a relative path, anything unreadable
+// or malformed = both fields stay at the env values (fail-open, no log line). Cached by mtime + size,
+// so two rewrites inside one mtime tick need a different file size to be seen.
+// ponytail: one cache entry per path, first 8 paths; a hook is a fresh process per call, the cache is for tests.
+const limitsCache = new Map();
+const LIMIT_FILES_MAX = 8;
+function ctxLimits(env) {
+  const fromEnv = { soft: limitFrom(env.ORCH_CTX_LIMIT_TOKENS), hard: limitFrom(env.ORCH_CTX_HARD_TOKENS) };
+  const file = env.ORCH_CTX_LIMITS_FILE;
+  if (typeof file !== 'string' || !file || !path.isAbsolute(file)) return fromEnv;
+  try {
+    const st = fs.statSync(file);
+    let c = limitsCache.get(file);
+    if (!c || c.mtimeMs !== st.mtimeMs || c.size !== st.size) {
+      const v = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const ok = n => (Number.isSafeInteger(n) && n > 0 ? n : null);
+      c = { mtimeMs: st.mtimeMs, size: st.size, soft: ok(v && v.soft), hard: ok(v && v.hard) };
+      if (limitsCache.size >= LIMIT_FILES_MAX) limitsCache.clear();
+      limitsCache.set(file, c);
+    }
+    return { soft: c.soft ?? fromEnv.soft, hard: c.hard ?? fromEnv.hard };
+  } catch {
+    return fromEnv;
+  }
+}
+
 module.exports = {
-  limitFrom, parseInput, readInput, allow, deny, exitBlock, addContext, denyPayload, contextPayload, logError, runChecks, runHook, writeAll, LOG_CAP,
+  ctxLimits, limitFrom, parseInput, readInput, allow, deny, exitBlock, addContext, denyPayload, contextPayload, logError, runChecks, runHook, writeAll, LOG_CAP,
 };

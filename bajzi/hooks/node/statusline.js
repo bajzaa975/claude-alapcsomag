@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { readInput, runHook, writeAll, limitFrom } = require('./lib/hook-io');
+const { readInput, runHook, writeAll, ctxLimits } = require('./lib/hook-io');
 // Libs other than hook-io load inside runHook (F4): a partial install still fails open.
 let resolveLevel, writeBridge, peakStatus, parts;
 function loadLibs() {
@@ -59,8 +59,7 @@ const wholeK = n => Math.round(n / 1000) + 'k';
 
 // "<used>k / <window>[ · Limit: <n>k]", green < soft, yellow >= soft, red >= hard (hard only when set).
 function ctxField(tokens, win, env, color) {
-  const lim = limitFrom(env.ORCH_CTX_LIMIT_TOKENS);
-  const hard = limitFrom(env.ORCH_CTX_HARD_TOKENS);
+  const { soft: lim, hard } = ctxLimits(env);
   const text = wholeK(tokens) + (win ? ' / ' + fmtWindow(win) : '') + (lim ? SEP + 'Limit: ' + wholeK(lim) : '');
   if (!color) return text;
   const c = hard && tokens >= hard ? C.red : tokens >= (lim || 200000) ? C.yellow : C.green;
