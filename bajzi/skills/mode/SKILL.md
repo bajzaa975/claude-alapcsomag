@@ -158,7 +158,7 @@ Day-run dispatches sub-agents using the four templates in
 task, when it is FINISHED (never on dispatch), to `runtime/DAY-RUN.log` in the format
 `<ISO time> <task-class> model=<alias> rounds=<n> result=<pass|fail|park|direct>`
 (task-class: locate|tests|read|implement|implement-risk|fix|review|rereview|debug|design|build;
-alias: haiku|sonnet|opus|fable|glm|glm-flash, never a full id). Before the first
+alias: haiku|sonnet|opus|fable|glm|glm-flash|gpt, never a full id). Before the first
 append in a session, run `mkdir -p runtime`.
 
 ## Standing constraints (this skill, always)

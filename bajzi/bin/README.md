@@ -1,12 +1,12 @@
 # bin/ — the cc-router shim
 
 `cc-router.js` is a per-process model router for Claude Code: no proxy, no daemon, no
-global settings. Thin launchers next to it (`worker`, `glm`, `kimi`, `ccr`, `split`) set `CC_ROUTER_ENTRY`
+global settings. Thin launchers next to it (`worker`, `glm`, `kimi`, `gpt`, `ccr`, `split`) set `CC_ROUTER_ENTRY`
 and run this file. `worker ...` follows the saver switch: `claude|light` = plain Claude subscription; `glm|tight` (L2/L3) = a Claude
 main session (`claude --model opus --effort medium` at L2, `claude --model sonnet --effort high` at L3; the caller's own
 `--model`/`--effort` win) with `CC_WORKER_MODE=<mode>`, so GLM writes the code through `glm -p`; `worker -p ...` (print) still runs
 the whole child on GLM. Amy project (`ORCH_AMY_PROJECT=1`): main session Sonnet high at every level (an interactive `worker` launches
-`claude --model sonnet --effort high` at L0-L3; the caller's own `--model`/`--effort` win; `0` or unset keeps the per-level launch). `glm ...` is always GLM; `kimi ...` is always Kimi (never chosen by a level); `ccr code ...` keeps the
+`claude --model sonnet --effort high` at L0-L3; the caller's own `--model`/`--effort` win; `0` or unset keeps the per-level launch). `glm ...` is always GLM; `kimi ...` is always Kimi (never chosen by a level); `gpt ...` is always GPT through the local ccr-gpt router (never chosen by a level); `ccr code ...` keeps the
 old claude-code-router launcher working (`--model deepseek-*` goes to DeepSeek, everything
 else to GLM); `split ...` starts an L2 split session on the Claude subscription (Claude
 orchestrates, GLM writes: `CC_WORKER_MODE=glm`, `BAJZI_SPLIT=1`), on Linux with bubblewrap +
@@ -81,9 +81,20 @@ The Z.ai peak refusal never applies. `worker --set-kimi-model <id>` writes `kimi
 prints the resolved one (session file, else `cc-router.json`, else `opus`). `worker --status` shows it. Under `kimi`
 every /bajzi:review round, Tier 1 included, goes to Kimi at L0 and at L2; under `glm` or `opus` an explicit Tier 1 slice stays on the `reviewer` agent (sonnet, effort high). At saver level L1 every round stays on that agent whatever the switch says. At L3 the level text decides (`SAVER-L3.md`: a normal check on GLM-5.4 at `--effort high`, a critical one on Kimi at `--effort high`; a GLM session reviews on Kimi in the session, `--effort high`, `max` for Tier 1) whatever the switch says. When Kimi hits a limit the check moves to `glm_model` at effort `xhigh` at L2/L3 (`max` on a GLM session); to Sonnet only after the fallback card.
 
+## gpt
+
+`gpt ...` always runs the child on GPT through the local ccr-gpt router (no router service is started by the shim).
+Key: `GPT_ROUTER_KEY` (environment variable or a line in `~/.claude/cc-router.env`), else the `APIKEY` field of the
+router's own config (`GPT_ROUTER_CONFIG`, else `~/.config/ccr-gpt/config.json`); missing exits 78. The key is never printed.
+Base URL: env `GPT_BASE_URL`, else `cc-router.json` `gpt_base_url`, else `http://127.0.0.1:3456`. Model: env `GPT_MODEL`,
+else `gpt_model`, else `codex,gpt-6.2-sol`; it fills the opus and sonnet aliases, the sub-agent model and (without
+`--model`) `ANTHROPIC_MODEL`. The haiku alias takes the simple model: env `GPT_MODEL_SIMPLE`, else `gpt_model_simple`,
+else `codex,gpt-6.2-luna`. The Z.ai peak refusal never applies. The output is not tapped (no limit detection, no error log).
+GPT builder briefs say: do the work yourself, never start helper agents.
+
 ## Permission guard
 
-A session the shim starts on GLM, Kimi or DeepSeek (`glm`, `kimi`, `ccr code`, `worker -p` at L2/L3; not `split`, not the Claude main session an interactive `worker` starts there) never runs in
+A session the shim starts on GLM, Kimi, GPT or DeepSeek (`glm`, `kimi`, `gpt`, `ccr code`, `worker -p` at L2/L3; not `split`, not the Claude main session an interactive `worker` starts there) never runs in
 `auto` mode (its classifier only exists on Anthropic's servers, so every tool call would prompt) and never in
 `bypassPermissions` without the deny list `lib/worker-deny.settings.json`. `auto` (flag or `permissions.defaultMode`
 in `--settings`, project or user settings) and bare bypass become `--permission-mode bypassPermissions --settings
@@ -94,8 +105,8 @@ through unchanged. The launch log shows `perm=...`.
 ## install.sh
 
 `bash bajzi/bin/install.sh` runs the shim's tests first (`node --test
-bajzi/bin/tests/cc-router.test.js`) and, only when they pass, copies `cc-router.js` and the ten
-launchers in `launchers/` (`worker`, `glm`, `kimi`, `ccr`, `split` + `.cmd` twins) into `~/.local/bin`. An
+bajzi/bin/tests/cc-router.test.js`) and, only when they pass, copies `cc-router.js` and the twelve
+launchers in `launchers/` (`worker`, `glm`, `kimi`, `gpt`, `ccr`, `split` + `.cmd` twins) into `~/.local/bin`. An
 identical destination is left untouched; a different one is kept as `<name>.bak` first. The
 launchers are tracked byte-for-byte (`.gitattributes`: `-text`), so edit them here, not in
 `~/.local/bin`. `tests/install.test.js` exercises the installer against a decoy `HOME`.
