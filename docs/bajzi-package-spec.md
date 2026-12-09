@@ -633,7 +633,7 @@ router that the shim does not start or manage. Key: `GPT_ROUTER_KEY` through `se
 router's own config file (`GPT_ROUTER_CONFIG`, else `~/.config/ccr-gpt/config.json`); missing: exit 78 naming the variable,
 `cc-router.env` and the file; the key is never printed or logged. Base URL: env `GPT_BASE_URL`, else `cc-router.json`
 `gpt_base_url`, else `http://127.0.0.1:3456`. Model: env `GPT_MODEL`, else `gpt_model`, else `sol`; `sol` and `astra` are
-aliases of `codex,gpt-6.2-sol` and `codex,gpt-6.2-astra`, any other value is used as given. `ANTHROPIC_DEFAULT_OPUS/SONNET/HAIKU_MODEL`,
+aliases of `codex,gpt-6.2-sol` and `codex,gpt-6.2-astra`, any other value is used as given; the caller's `--model sol|astra` is mapped the same way. `ANTHROPIC_DEFAULT_OPUS/SONNET/HAIKU_MODEL`,
 `CLAUDE_CODE_SUBAGENT_MODEL` and (without `--model`) `ANTHROPIC_MODEL` equal it. Effort: env `GPT_EFFORT`, else `gpt_effort`,
 else `high`; only `low`, `medium` and `high` are allowed, anything else exits 64 naming the variable. It is passed to the child
 as `--effort` (the router turns it into the GPT reasoning effort) unless the caller's args already carry one, which is left as it is.
@@ -3197,8 +3197,8 @@ Current versions (the `release.test.js` row reads the first line below):
 
 | Release unit | Current version | Where the version lives |
 |---|---|---|
-| bajzi plugin release | 1.64.0 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
-| `bajzi-cowork` variant | 1.64.0 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
+| bajzi plugin release | 1.64.1 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
+| `bajzi-cowork` variant | 1.64.1 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
 | `cache-timer`, `nightrun-pane` mods | 0.1.0 | each mod's own `.claude-plugin/plugin.json` and its marketplace entry |
 Skill descriptions stay short: purpose + trigger phrases only; they load into every session's start-up context.
 

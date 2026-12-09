@@ -1081,6 +1081,11 @@ test('gpt: model alias sol -> sol id, astra -> astra id; any other value is used
   assert.strictEqual(model('sol'), SOL); assert.strictEqual(model('astra'), ASTRA);
   assert.strictEqual(model('codex,o3'), 'codex,o3'); assert.strictEqual(model(ASTRA), ASTRA);
 });
+test('gpt: --model sol|astra from the caller is the alias too', () => {
+  const model = x => { const r = permCtx().go(x, 'gpt', Object.assign({}, FULLENV, GPTKEY)); assert.strictEqual(r.code, 0, r.stderr); const v = r.rawArgv; return v.find((a, i, w) => w[i - 1] === '--model') || (v.find(a => a.startsWith('--model=')) || '').slice(8); };
+  assert.strictEqual(model(['-p', 'x', '--model', 'astra']), ASTRA); assert.strictEqual(model(['-p', 'x', '--model=astra']), ASTRA);
+  assert.strictEqual(model(['-p', 'x', '--model', 'sol']), SOL); assert.strictEqual(model(['-p', 'x', '--model', 'codex,o3']), 'codex,o3');
+});
 test('gpt: effort = --effort low|medium|high on the child; GPT_EFFORT wins, the caller\'s own --effort is never added to or overridden', () => {
   assert.deepStrictEqual(gptArgv(['-p', 'x'], {}), ['--effort', 'high']);
   assert.deepStrictEqual(gptArgv(['-p', 'x'], { GPT_EFFORT: 'low' }), ['--effort', 'low']);
