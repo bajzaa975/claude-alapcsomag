@@ -45,6 +45,24 @@ test('commit with a live peer in the same checkout -> deny, naming peer, pane, h
   for (const s of ['peer1234', 'pane-7', 'hostx', 'feat/x', a, 'own worktree', 'owner']) assert.ok(r.reason.includes(s), s);
 });
 
+test('earlier sessions of the caller\'s own pane (ended by /clear) are not peers; a different pane still denies', () => {
+  const a = repo();
+  register(a, PEER);
+  register(a, 'oldsame1', { pane_id: 'pane-me' });
+  const me = run('git commit -m x', a, { ...ENV(), ORCH_PANE_ID: 'pane-me' });
+  assert.strictEqual(me.kind, 'deny');
+  assert.ok(me.reason.includes('peer1234'), 'peer1234');
+  assert.ok(!me.reason.includes('oldsame1'), 'oldsame1');
+  const seven = run('git commit -m x', a, { ...ENV(), ORCH_PANE_ID: 'pane-7' });
+  assert.strictEqual(seven.kind, 'deny');
+  assert.ok(!seven.reason.includes('peer1234'), 'peer1234');
+  assert.ok(seven.reason.includes('oldsame1'), 'oldsame1');
+  fs.unlinkSync(path.join(a, '.git', 'bajzi', 'sessions', `${PEER}.json`));
+  assert.strictEqual(run('git commit -m x', a, { ...ENV(), ORCH_PANE_ID: 'pane-me' }), null);
+  assert.strictEqual(run('git commit -m x', a, { ...ENV(), ORCH_PANE_ID: '' }).kind, 'deny');   // empty: filters nothing
+  assert.strictEqual(run('git commit -m x', a).kind, 'deny');
+});
+
 test('git -C <peerdir> merge --ff-only from another cwd -> deny; -C is cumulative', () => {
   const mine = repo();
   const peer = repo();

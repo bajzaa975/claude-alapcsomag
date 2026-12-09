@@ -125,6 +125,8 @@ function check(input, env = process.env) {
       const exclude = [input.session_id, ...(typeof env.BAJZI_LOCK_OWNER === 'string' && env.BAJZI_LOCK_OWNER ? [env.BAJZI_LOCK_OWNER] : [])];
       const excludeFiles = typeof env.BAJZI_TICK_SIDS === 'string' && env.BAJZI_TICK_SIDS ? [env.BAJZI_TICK_SIDS] : [];
       try { peers = live.liveSessions(top, { exclude, excludeFiles, env }); } catch { continue; }   // unreadable: fail open
+      // One pane = one live claude process: earlier sessions of the caller's own pane (ended by /clear) are not peers.
+      if (env.ORCH_PANE_ID) peers = peers.filter(p => p.pane_id !== env.ORCH_PANE_ID);
       if (peers.length) return { kind: 'deny', rule: RULE, reason: reasonFor(g.sub, top, peers) };
     }
   }
