@@ -440,7 +440,7 @@ function workerAdmin() {
     }
     if (!reason) die('no GLM peak or limit episode now; nothing to approve', 64);
     atomicWrite(FALLBACK_FILE, JSON.stringify({ until: new Date(until).toISOString(), reason, set: new Date(now.getTime()).toISOString() }) + '\n');
-    console.log('fallback approved: the Claude fallback writers pass at L2/L3 until ' + new Date(until).toISOString() + ' (' + reason + ').');
+    console.log('fallback approved: the Claude fallback writers pass at L2 until ' + new Date(until).toISOString() + ' (' + reason + ').');
     return true;
   }
   if (a0 === 'set') {
@@ -580,7 +580,7 @@ if (provider === 'glm' && process.env.CC_GLM_PEAK_OK !== '1') {
     try { fs.mkdirSync(path.dirname(log), { recursive: true }); fs.appendFileSync(log, now.toISOString() + ' entry=' + entry + '\n'); } catch (_) {}
     die('GLM refused: Z.ai peak window 14:00-18:00 UTC+8 (' + fmtLocal(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 6))) +
         '-' + fmtLocal(new Date(peakEnd(now))) + ' local) costs 3x quota. ' +
-        'Run the task on the gpt launcher instead (gpt -p, same brief on stdin): GPT_MODEL=astra for critical work and work that would have run on glm_model (GLM-5.4), GPT_MODEL=sol for the rest. If gpt is unreachable or at its limit: use kimi; at saver level L2/L3 then stop here and post the fallback card, and after the owner approves run worker --fallback-ok (the Claude fallback writers pass until the window ends); at L0/L1 wait for the window to end, or ask Amy. Never retry on GLM inside the window. Set CC_GLM_PEAK_OK=1 to override.', 75);
+        'Run the task on the gpt launcher instead (gpt -p, same brief on stdin): GPT_MODEL=astra for critical work and work that would have run on glm_model (GLM-5.4), GPT_MODEL=sol for the rest. If gpt is unreachable or at its limit: use kimi; at saver level L2 then stop here and post the fallback card, and after the owner approves run worker --fallback-ok (the Claude fallback writers pass until the window ends); at L1 and L3 the task parks, with ONE info card per episode on a Claude main (worker --fallback-ok opens nothing there); at L0 wait for the window to end, or ask Amy. Never retry on GLM inside the window. Set CC_GLM_PEAK_OK=1 to override.', 75);
   }
 }
 
@@ -821,7 +821,7 @@ const limitHit = inner => {
   const [y, mo, d, h, mi, s] = t ? t[1].split(/[- :]/).map(Number) : [];
   const until = t ? new Date(Date.UTC(y, mo - 1, d, h - 8, mi, s)) : null;   // ponytail: Z.ai reset time read as UTC+8; confirm with a second sample
   if (until) try { fs.mkdirSync(path.dirname(LIMIT_FILE), { recursive: true }); fs.writeFileSync(LIMIT_FILE, JSON.stringify({ reset_at: until.toISOString(), seen: new Date(routerNow().getTime()).toISOString() }) + '\n'); } catch (_) {}
-  process.stderr.write('[glm] GLM 5-hour limit' + (until ? ' until ' + until.toISOString() : '') + ' -- post the fallback card (worker --fallback-ok after approval)\n');
+  process.stderr.write('[glm] GLM 5-hour limit' + (until ? ' until ' + until.toISOString() : '') + ' -- at saver level L2 post the fallback card for a Claude writer or reviewer step (worker --fallback-ok after approval); at L1 and L3 the task parks, with ONE info card per episode on a Claude main\n');
 };
 // Kimi: the last 40 output lines (each capped) of a failed launch go to kimi-errors.log.
 let tail = '';

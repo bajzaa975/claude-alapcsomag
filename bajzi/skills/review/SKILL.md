@@ -47,7 +47,7 @@ the skill has no other round. At L1, or a Claude main at L3: the review runs on 
    `code: <n> min`, `bookkeeping: <n> min`, `review: <n> min`, `fix: <n> min`, `tests: <n> min`, `gate: <n> min`, then one line
    `tier-1 r1 majors: <slice-id> <n>` per Tier 1 slice of the sprint (round-1 blocker + major findings located in that slice's `files:`;
    `tier-1 r1 majors: none` when there is no Tier 1 slice). Rule: when two consecutive sprints show Tier 1 round-1 majors at about
-   twice the project's recorded baseline for GLM-written Tier 1 slices, raise it with the owner as a scope question (split the slice; a Claude writer is never the first choice at L1-L3: at L2 and L3 it is only the card-approved fallback column, elsewhere only the `worker --level 0` override).
+   twice the project's recorded baseline for GLM-written Tier 1 slices, raise it with the owner as a scope question (split the slice; a Claude writer is never the first choice at L1-L3: at L2 it is only the card-approved fallback column, elsewhere only the `worker --level 0` override).
    After the report, if the repo has a GitHub remote and `gh pr view --json state -q .state` prints `OPEN` for the current branch, end with
    `Next for you: type /steward to watch the pull request (CI, conflicts, review comments).` `/steward` is a built-in only the user can start:
    never run it, never use `/ship` (it reviews and fixes in one session, breaking the independent reviewer rule). No open PR: print nothing more.

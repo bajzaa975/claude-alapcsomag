@@ -828,8 +828,8 @@ file in the same dir, then rename),
 
 **`worker --fallback-ok`** (the card-gated Claude fallback, §6.1 "Peak window" and §6.16): writes
 `~/.claude/bajzi/fallback-ok.json` `{"until":"<ISO UTC>","reason":"peak|glm-limit","set":"<ISO UTC>"}`
-atomically and prints `fallback approved: the Claude fallback writers pass at L2/L3 until <ISO UTC>
-(<reason>).` `until` is the end of the episode: inside the Z.ai peak window its end (`peakEnd`:
+atomically and prints `fallback approved: the Claude fallback writers pass at L2 until <ISO UTC>
+(<reason>).` (at L2 only: at L1 and L3 the marker opens nothing, §6.16) `until` is the end of the episode: inside the Z.ai peak window its end (`peakEnd`:
 10:00 UTC of that day; `CC_ROUTER_NOW` is honoured), else the `reset_at` of
 `~/.claude/bajzi/glm-limit.json` when it lies in the future (`reason` `glm-limit`). Outside both it
 exits 64 with `no GLM peak or limit episode now; nothing to approve` and writes nothing. The command
@@ -850,8 +850,9 @@ cut a pending write). An interactive launch keeps `stdio: inherit` and is never 
   (on either stream, split across chunks allowed), the shim writes
   `~/.claude/bajzi/glm-limit.json` `{"reset_at":"<ISO UTC>","seen":"<ISO UTC>"}` (the reset time is
   read as UTC+8; one sample so far, a `ponytail:` note in the code), prints one stderr line
-  `[glm] GLM 5-hour limit until <ISO UTC> -- post the fallback card (worker --fallback-ok after
-  approval)` and exits 76, whatever the child's own code. A `[1308]` line without a readable reset
+  `[glm] GLM 5-hour limit until <ISO UTC> -- at saver level L2 post the fallback card for a Claude
+  writer or reviewer step (worker --fallback-ok after approval); at L1 and L3 the task parks, with
+  ONE info card per episode on a Claude main` and exits 76, whatever the child's own code. A `[1308]` line without a readable reset
   time still ends with 76 and writes no file; a launch without `[1308]` returns the child's code and
   writes nothing. Tests: `cc-router.test.js` ("GLM 5-hour limit").
 - **Kimi error log**: when a `kimi` launch ends with a non-zero exit, the shim appends a block to
@@ -1196,10 +1197,20 @@ suite).
 **Routing health line** (`bajzi/hooks/node/session-start-routing.js`, SessionStart on every source,
 timeout 5; measurement, design §3b/§3c): runs the routing report for the last 24 h of the current
 project and prints at most the first 3 `M<n> FAIL` lines; any other outcome prints nothing. It also
-runs the self-test once per plugin version: the marker `~/.claude/bajzi/selftest-<version>.ok` is
-written only on a PASS; a FAIL prints one line naming `worker --routing-selftest` and the first
-failing case. Total budget 1.5 s (two log reads plus the one-time self-test child, bounded by the
-hooks timeout); any error is silent - a health line never breaks a session start.
+runs the self-test once per plugin version, with two markers in `~/.claude/bajzi/`:
+`selftest-<version>.ok` is written on a PASS; `selftest-<version>.fail` is written BEFORE the run
+(content `running`) and kept when the run fails (`FAILED`) or times out (`TIMED OUT`) - from then on
+the self-test is not run again until the plugin version changes, on a slow or broken machine too,
+never at every session start. The self-test child gets
+what is left of the hook's own budget (`BUDGET_MS`, 4 s since the hook's start, under the hooks
+timeout) and is killed there (its temp dirs may then stay in the tmp dir); a FAIL or a timeout
+prints one line naming `worker --routing-selftest`, the first failing case and that it runs again at
+the next plugin version only. A start that never came back (the harness killed that hook) leaves
+`running`: the next start reports it once as `TIMED OUT` when that marker is older than the hooks
+timeout; a younger one is another session's start still running, and stays silent. A `~/.claude/bajzi`
+that cannot be written records nothing: there the bounded run repeats at every start, as before. Tests:
+`bajzi/bin/tests/routing-report.test.js` ("F5 hook"). Without the one-time self-test the budget is
+1.5 s (two log reads); any error is silent - a health line never breaks a session start.
 
 **Routing measurement** (`bajzi/bin/routing-report.js`, pure node, no LLM, no network; `worker
 --routing-report [args]` / `worker --routing-selftest` run it, stdio and exit code inherited). It

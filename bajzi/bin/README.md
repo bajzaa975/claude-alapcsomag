@@ -38,15 +38,18 @@ cannot start the `claude` binary.
 
 ## Claude fallback (`worker --fallback-ok`)
 
-At L2/L3 a session on Claude does not write code itself: GLM writes. When GLM is unavailable (the Z.ai
-peak window, or the 5-hour limit) nothing falls back on its own: the task parks and the session posts
+At L2 a session on Claude does not write code itself: GLM and GPT write. When GLM is unavailable (the Z.ai
+peak window, or the 5-hour limit) the GPT and reading-Haiku rungs run with no card; nothing falls back to Claude on its
+own: a Claude writer or reviewer step parks the task and the session posts
 ONE fallback card per episode; after the owner approves, run `worker --fallback-ok`. It writes `~/.claude/bajzi/fallback-ok.json`
 `{"until":"<ISO UTC>","reason":"peak|glm-limit","set":"<ISO UTC>"}` and prints the until time. `until` is
 the end of the episode: inside the peak window its end (10:00 UTC of that day), else the `reset_at`
 of `glm-limit.json` when it lies in the future. Outside both it exits 64 (`no GLM peak or limit
 episode now; nothing to approve`). While the marker is valid the saver guard lets the Claude fallback
-writers (`bajzi:implementer`, `bajzi:implementer-risk`, `bajzi:fixer`) pass at L2 and L3: model haiku
-or sonnet on the dispatch at L2, sonnet only at L3. The shim itself refuses nothing here: who may run
+writers (`bajzi:implementer`, `bajzi:implementer-risk`, `bajzi:fixer`) pass at L2 only: model haiku
+or sonnet on the dispatch. At L1, and at L3 on a Claude main, the marker opens nothing: those levels
+have no Claude fallback column; their rungs go to GPT, and the task parks behind ONE info card per
+episode when GLM and GPT are both down. The shim itself refuses nothing here: who may run
 it is the level texts' call. The saver guard does not block the command.
 
 ## GLM 5-hour limit (exit 76)
@@ -55,8 +58,9 @@ A print launch (`-p`/`--print`) on GLM (`glm`, `worker` at L2/L3) passes the chi
 stderr through unchanged while reading them. When they carry Z.ai's limit line
 (`[1308][Usage limit reached for 5 hour. Your limit will reset at <time>]`), the shim writes
 `~/.claude/bajzi/glm-limit.json` `{"reset_at":"<ISO UTC>","seen":"<ISO UTC>"}` (the time is read as
-UTC+8; one sample so far), prints one stderr line (`[glm] GLM 5-hour limit until <ISO UTC> -- post
-the fallback card (worker --fallback-ok after approval)`) and exits 76. An interactive launch keeps
+UTC+8; one sample so far), prints one stderr line (`[glm] GLM 5-hour limit until <ISO UTC> -- at saver level L2 post
+the fallback card for a Claude writer or reviewer step (worker --fallback-ok after approval); at L1 and L3 the task parks, with ONE info
+card per episode on a Claude main`) and exits 76. An interactive launch keeps
 stdio inherit and is not read.
 
 A failed `kimi` launch (non-zero exit) appends a block with its exit code and the last 40 output
@@ -138,7 +142,7 @@ resumes. Tests: `tests/set-zai-project-key.test.js`.
   or any other value keeps the per-level launch.
 - `CC_GLM_PEAK_OK=1` — bypass the GLM peak-window refusal. Without it, a GLM-bound launch
   inside the Z.ai peak window (06:00-10:00 UTC = 14:00-18:00 UTC+8, 3x quota) is refused
-  with exit 75 and one line is appended to the peak log. At saver level L2/L3 that exit stops the work: the session posts the fallback card, and after the owner approves it runs `worker --fallback-ok` (see above). At L1 the rungs go to their GPT fallbacks instead (no card), and with GLM and GPT both down the task parks with one info card per episode; the main session never writes code (SAVER-L1.md). At L0 the task runs on Claude.
+  with exit 75 and one line is appended to the peak log. At saver level L2 a Claude writer or reviewer step parks the task behind the fallback card, and after the owner approves it runs `worker --fallback-ok` (see above); the GPT and reading-Haiku rungs run with no card. At L1, and at L3 on a Claude main, the rungs go to their GPT fallbacks instead (no card), and with GLM and GPT both down the task parks with one info card per episode; the main session never writes code (SAVER-L1.md). At L0 the task runs on Claude.
 - `CC_ROUTER_WORKER=1` — set by the shim on every Claude process it spawns from inside a
   Claude session, so the bajzi hooks can tell a spawned `glm -p` worker session from the
   interactive one (the GLM-WORKER block instead of a saver level).

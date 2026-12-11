@@ -183,6 +183,100 @@ test('selftest: the canned payloads pass against the repo pre-tool.js', () => {
   assert.strictEqual((r.stdout.match(/^PASS /gm) || []).length, 8, r.stdout);
 });
 
+// routing-full r1 F5: the SessionStart hook runs the self-test once per plugin version and never again at every start.
+// Its fail marker goes down BEFORE the run and stays when the run fails or times out (also when the harness kills the
+// hook), so a slow or broken machine retries at the next plugin version only; the hook bounds the child itself and
+// exits quietly. A temp plugin root holds the real report module and a stub pre-tool.js.
+const HOOK = path.join(__dirname, '..', '..', 'hooks', 'node', 'session-start-routing.js');
+const HOOK_TIMEOUT_MS = 1000 * require(path.join(__dirname, '..', '..', 'hooks', 'hooks.json')).hooks.SessionStart
+  .flatMap((m) => m.hooks).find((h) => h.command.endsWith('/session-start-routing.js"')).timeout;
+// a stub pre-tool.js: it answers after `delay` ms; a failing one denies every call (the self-test's allow cases then fail)
+const stub = (deny, delay) => `process.stdin.resume(); process.stdin.on('end', () => { require('node:fs').appendFileSync(process.env.RR_STUB_COUNT, 'x\\n'); setTimeout(() => { ${deny ? `console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'stub' } })); ` : ''}process.exit(0); }, ${delay}); });`;
+function hookSandbox(pretool, version = '0.0.1') {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-hook-'));
+  const plugin = path.join(dir, 'plugin'), home = path.join(dir, 'home'), proj = path.join(dir, 'proj');
+  for (const d of ['bin', path.join('hooks', 'node'), '.claude-plugin']) fs.mkdirSync(path.join(plugin, d), { recursive: true });
+  fs.mkdirSync(proj);
+  fs.copyFileSync(REPORT, path.join(plugin, 'bin', 'routing-report.js'));
+  fs.writeFileSync(path.join(plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'bajzi', version }));
+  fs.writeFileSync(path.join(plugin, 'hooks', 'node', 'pre-tool.js'), pretool);
+  const count = path.join(dir, 'calls');
+  const markers = path.join(home, '.claude', 'bajzi');
+  const marker = (name) => { try { return fs.readFileSync(path.join(markers, `selftest-${version}.${name}`), 'utf8'); } catch { return null; } };
+  const calls = () => { try { return fs.readFileSync(count, 'utf8').split('\n').filter(Boolean).length; } catch { return 0; } };
+  const env = Object.assign({}, process.env, { HOME: home, USERPROFILE: home, BAJZI_HOME: home, CLAUDE_PLUGIN_ROOT: plugin, RR_STUB_COUNT: count });
+  return { plugin, markers, marker, calls, env, proj };
+}
+// the hook as the harness runs it (own HOME, the temp project as cwd); `ms` = how long it ran
+const hook = (s) => { const t = Date.now(); return Object.assign(spawnSync(process.execPath, [HOOK], { encoding: 'utf8', cwd: s.proj, env: s.env, timeout: 60000 }), { ms: Date.now() - t }); };
+
+test('F5 hook: a slow self-test leaves no pass marker, writes the fail marker and exits quietly inside the hooks timeout; the next start skips it', () => {
+  // the stub answers after 6 s: past the hook's own budget, so the hook kills the self-test itself
+  const s = hookSandbox(stub(false, 6000));
+  const r = hook(s);
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);            // it exits by itself: never killed by the harness
+  assert.strictEqual(r.stderr, '');
+  assert.match(r.stdout, /^routing selftest TIMED OUT for plugin v0\.0\.1: run worker --routing-selftest; it runs again at the next plugin version only\n$/);
+  assert.ok(r.ms < HOOK_TIMEOUT_MS, `the hook ran ${r.ms} ms, the hooks timeout is ${HOOK_TIMEOUT_MS} ms`);
+  assert.strictEqual(s.marker('ok'), null, 'no pass marker');
+  assert.strictEqual(s.marker('fail'), 'TIMED OUT');
+  // the next start runs nothing and prints nothing
+  const again = hook(s);
+  assert.strictEqual(again.status, 0, again.stderr);
+  assert.strictEqual(again.stdout + again.stderr, '');
+  assert.strictEqual(s.calls(), 1);
+});
+
+test('F5 hook: a failing self-test writes the fail marker with the first FAIL line, the next start is silent, a new plugin version runs it again', () => {
+  const s = hookSandbox(stub(true, 0));
+  const r = hook(s);
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  assert.strictEqual(r.stderr, '');
+  assert.match(r.stdout, /^routing selftest FAILED for plugin v0\.0\.1: run worker --routing-selftest \(FAIL L1 web-fetch on haiku allowed: was denied: .*\); it runs again at the next plugin version only\n$/);
+  assert.strictEqual(s.marker('ok'), null, 'no pass marker');
+  assert.strictEqual(s.marker('fail'), 'FAILED');
+  assert.ok(s.calls() >= 8, `the stub answered ${s.calls()} calls`);
+  assert.strictEqual(hook(s).stdout, '');
+  // the marker is per plugin version: a new version runs the self-test again
+  fs.writeFileSync(path.join(s.plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'bajzi', version: '0.0.2' }));
+  const r2 = hook(s);
+  assert.match(r2.stdout, /^routing selftest FAILED for plugin v0\.0\.2: /);
+  assert.ok(s.calls() >= 16, `the stub answered ${s.calls()} calls`);
+});
+
+test('F5 hook: a start that never came back leaves its running marker; the next start reports it once and runs nothing; a young one stays silent', () => {
+  const s = hookSandbox(stub(true, 0));
+  const fail = path.join(s.markers, 'selftest-0.0.1.fail');
+  fs.mkdirSync(s.markers, { recursive: true });
+  fs.writeFileSync(fail, 'running');
+  // younger than the hooks timeout: another session's start is still running the self-test
+  assert.strictEqual(hook(s).stdout, '');
+  assert.strictEqual(s.marker('fail'), 'running');
+  assert.strictEqual(s.calls(), 0);
+  // older: the harness killed that hook mid-run
+  const old = new Date(Date.now() - 60000);
+  fs.utimesSync(fail, old, old);
+  const r = hook(s);
+  assert.match(r.stdout, /^routing selftest TIMED OUT for plugin v0\.0\.1 at an earlier session start: run worker --routing-selftest; it runs again at the next plugin version only\n$/);
+  assert.strictEqual(s.marker('fail'), 'TIMED OUT');
+  assert.strictEqual(s.calls(), 0, 'the self-test is not re-run');
+  assert.strictEqual(hook(s).stdout, '');
+});
+
+test('F5 hook: a passing self-test writes the pass marker, leaves no fail marker and prints nothing; its budget stays under the hooks timeout', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-hook-ok-'));
+  const home = path.join(dir, 'home');
+  fs.mkdirSync(home);
+  const version = require(path.join(__dirname, '..', '..', '.claude-plugin', 'plugin.json')).version;
+  const s = { proj: dir, env: Object.assign({}, process.env, { HOME: home, USERPROFILE: home, BAJZI_HOME: home, CLAUDE_PLUGIN_ROOT: path.join(__dirname, '..', '..') }) };
+  const r = hook(s);
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  assert.strictEqual(r.stdout + r.stderr, '');
+  assert.deepStrictEqual(fs.readdirSync(path.join(home, '.claude', 'bajzi')).sort(), [`selftest-${version}.ok`]);
+  const budget = Number((fs.readFileSync(HOOK, 'utf8').match(/^const BUDGET_MS = (\d+);/m) || [])[1]);
+  assert.ok(budget > 0 && budget + 1000 <= HOOK_TIMEOUT_MS, `BUDGET_MS ${budget} + its stale window must stay under the hooks timeout ${HOOK_TIMEOUT_MS}`);
+});
+
 test('cc-router: worker --routing-report and --routing-selftest run the script and pass the exit code', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-ccr-'));
   const env = Object.assign({}, process.env, {

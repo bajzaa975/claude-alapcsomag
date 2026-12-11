@@ -1492,11 +1492,14 @@ test('the exit-75 message sends the task to gpt first, then kimi, then the fallb
   assert.match(r.stderr, /GPT_MODEL=astra for critical work/);
   assert.match(r.stderr, /GPT_MODEL=sol for the rest/);
   assert.match(r.stderr, /If gpt is unreachable or at its limit: use kimi/);
-  assert.match(r.stderr, /post the fallback card, and after the owner approves run worker --fallback-ok/);
-  assert.match(r.stderr, /at L0\/L1 wait for the window to end, or ask Amy/);
+  assert.match(r.stderr, /at saver level L2 then stop here and post the fallback card, and after the owner approves run worker --fallback-ok/);
+  assert.match(r.stderr, /at L1 and L3 the task parks, with ONE info card per episode on a Claude main \(worker --fallback-ok opens nothing there\); at L0 wait for the window to end, or ask Amy/);
   assert.match(r.stderr, /Never retry on GLM inside the window/);
   assert.doesNotMatch(r.stderr, /task on Claude/);
   assert.doesNotMatch(r.stderr, /no Claude fallback|fallback column/);
+  // routing-full r1: the card-gated fallback exists at L2 only (the saver guard opens it there alone), so the same message
+  // never sends L1 or L3 to the fallback card
+  assert.doesNotMatch(r.stderr, /L2\/L3/);
 });
 
 test('worker --fallback-ok: exit 64 outside any episode and no marker written; inside the peak window until = the window end; with a future glm-limit reset_at until = reset_at', () => {
@@ -1518,6 +1521,8 @@ test('worker --fallback-ok: exit 64 outside any episode and no marker written; i
   assert.strictEqual(fut.r.code, 0, fut.r.stderr);
   assert.deepStrictEqual(jsonOf(path.join(fut.h, '.claude', 'bajzi', 'fallback-ok.json')), { until: '2026-12-07T22:27:05.000Z', reason: 'glm-limit', set: '2026-12-07T20:30:00.000Z' });
   assert.match(fut.r.stdout, /until 2026-12-07T22:27:05\.000Z \(glm-limit\)/);
+  // routing-full r1: the approval opens the fallback writers at L2 only, and its line says so
+  assert.match(fut.r.stdout, /^fallback approved: the Claude fallback writers pass at L2 until 2026-12-07T22:27:05\.000Z \(glm-limit\)\.\n$/);
   const peak = run('worker', ['--fallback-ok'], { CC_ROUTER_NOW: '2026-09-23T07:30:00Z' });   // a limit file would not outrank the open window
   assert.strictEqual(peak.code, 0, peak.stderr);
   assert.deepStrictEqual(jsonOf(stateFile(peak, 'fallback-ok.json')), { until: '2026-09-23T10:00:00.000Z', reason: 'peak', set: '2026-09-23T07:30:00.000Z' });
@@ -1535,7 +1540,8 @@ test('worker --fallback-ok: exit 64 outside any episode and no marker written; i
 });
 
 const LIMIT_LINE = 'API Error: Request rejected (429) · [1308][Usage limit reached for 5 hour. Your limit will reset at 2026-12-08 06:27:05][req-7f3a]\n';
-const OUR_LINE = /\[glm\] GLM 5-hour limit until 2026-12-07T22:27:05\.000Z -- post the fallback card \(worker --fallback-ok after approval\)\n/;
+// routing-full r1: the line names the card at L2 only; at L1 and L3 (a Claude main) the task parks behind ONE info card
+const OUR_LINE = /\[glm\] GLM 5-hour limit until 2026-12-07T22:27:05\.000Z -- at saver level L2 post the fallback card for a Claude writer or reviewer step \(worker --fallback-ok after approval\); at L1 and L3 the task parks, with ONE info card per episode on a Claude main\n/;
 test('GLM 5-hour limit: a print launch whose output carries [1308] (stdout, stderr, after other output, glm or worker -p, split across chunks) passes its bytes through, writes glm-limit.json with the reset time in UTC and exits 76', () => {
   for (const [entry, mode] of [['glm', ''], ['worker', 'tight']]) {
     for (const [out, err] of [[LIMIT_LINE, ''], ['', LIMIT_LINE], ['partial answer\n', 'warn\n' + LIMIT_LINE + 'after\n']]) {
@@ -1566,7 +1572,7 @@ test('GLM launch without a readable [1308]: the child exit code passes and no gl
   assert.strictEqual(jsonOf(stateFile(inter, 'glm-limit.json')), null);
   const bare = run('glm', ['-p', 'x'], noisyFake('[1308][Usage limit reached for 5 hour.]\n', '', 1));   // no reset time in the line
   assert.strictEqual(bare.code, 76, bare.stderr);
-  assert.match(bare.stderr, /\[glm\] GLM 5-hour limit -- post the fallback card \(worker --fallback-ok after approval\)\n$/);
+  assert.match(bare.stderr, /\[glm\] GLM 5-hour limit -- at saver level L2 post the fallback card for a Claude writer or reviewer step \(worker --fallback-ok after approval\); at L1 and L3 the task parks, with ONE info card per episode on a Claude main\n$/);
   assert.strictEqual(jsonOf(stateFile(bare, 'glm-limit.json')), null);
 });
 test('the limit a print launch reported opens the fallback: worker --fallback-ok then runs until that reset time', () => {
