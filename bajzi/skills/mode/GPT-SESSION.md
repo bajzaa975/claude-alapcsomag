@@ -10,6 +10,7 @@ TABLE, task class -> model and effort (the class picks the model AND the effort;
 Everything else, including orchestration and design, runs here.
 BUILDERS RUN ALONE: a `gpt -p` builder starts no helper agents (the saver guard refuses its Agent/Task calls); the brief says "do the work yourself, never start helper agents". Give it the repo path, file paths, acceptance criteria and the <=40-line report contract: it cannot see this session.
 REVIEWS: the review runs IN THIS SESSION on the Kimi external path, whatever the reviewer switch and the tier say; never dispatch a `bajzi:reviewer` sub-agent here: no Claude model is reachable.
+ROUTED PROVIDERS: GPT, Kimi and GLM, used as this text routes them, are part of the toolchain, not an outside party: sending code to them for a build or a review needs no owner card (the four limits' "outside party" means people and outside services).
 NIGHT RUN: when $SAVER_QUEUE_FILE is set, a night runner owns the review: keep queueing. Append the evidence to that file (tier, the slice, changed files, the cited lines/functions, your own findings for Tier 2, gate result); the runner owns the status: write BUILT, never DONE, for work whose review is queued.
 The repo gate must still exit 0 before a slice is marked BUILT.
 ESCALATION LADDER: gpt r1 -> gpt r2 (Astra for a critical fix) -> park. There is no Claude rung here.
