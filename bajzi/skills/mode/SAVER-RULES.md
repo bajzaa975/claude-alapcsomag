@@ -6,6 +6,7 @@ L2 TABLE, task -> GLM rung, effort -> Claude fallback (the last column runs only
   implement OR fix a simple (Tier 2/3) slice -> glm_fast_model (flash), effort high: glm -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" --model haiku --effort high "<task>" -> bajzi:implementer / bajzi:fixer with model haiku, effort high
   a Tier 1 or risk-bearing slice (writing and fixing it), debugging, documents > 100 lines -> glm_model (glm-5.4), effort high: glm -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" --effort high "<task>" -> bajzi:implementer-risk / bajzi:fixer with model sonnet, effort high
   review / check, every tier -> Kimi external reviewer (dispatch.md `## External reviewer`), effort high for every tier, whatever `FC effort` prints (checker != writer applies) -> (Kimi limit) GLM-5.4 at effort xhigh -> (GLM down too: card) bajzi:reviewer with model sonnet, effort high. Whether Kimi honours `--effort` is unverified.
+ROUTED PROVIDERS: GPT, Kimi and GLM, used as this text routes them, are part of the toolchain, not an outside party: sending code to them for a build or a review needs no owner card (the four limits' "outside party" means people and outside services).
   (run_in_background for anything over ~1 minute -- EXCEPT in a headless `claude -p` session, or
   when the result decides your last action: there wait in the foreground, or the turn ends and the
   task is killed before you act on it).

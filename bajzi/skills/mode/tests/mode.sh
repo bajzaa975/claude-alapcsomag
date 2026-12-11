@@ -253,7 +253,7 @@ else
     fail "7 DAY-RUN-RULES.md line count" "$rules_lines"
 fi
 rules_bytes="$(wc -c < "$RULES_MD" | tr -d ' ')"
-if [ "$rules_lines" -le 48 ] && [ "$rules_bytes" -le 5300 ]; then   # 5300: the gpt build row (48 lines, 5262 bytes)
+if [ "$rules_lines" -le 48 ] && [ "$rules_bytes" -le 5300 ]; then   # 5300: the gpt build row (48 lines, 5291 bytes)
     pass "7 DAY-RUN-RULES.md <= 48 lines and <= 5300 bytes ($rules_lines/$rules_bytes)"
 else
     fail "7 DAY-RUN-RULES.md size budget" "$rules_lines lines $rules_bytes bytes"
@@ -399,7 +399,7 @@ run_hook_env() { # $1 = cwd, $2 = home, $3 = plugin root, then KEY=VALUE pairs
     printf '{"cwd":"%s"}' "$c" | env -u ANTHROPIC_BASE_URL -u CC_ROUTER_WORKER -u CC_WORKER_MODE -u BAJZI_SPLIT -u BAJZI_SANDBOX \
         HOME="$h" CLAUDE_PLUGIN_ROOT="$r" BAJZI_SAVER_LAUNCHER=bash "$@" bash "$HOOK_SH"
 }
-for f in SAVER-L1.md SAVER-L3.md GLM-SESSION.md GLM-WORKER.md; do ln -sf "$MODE_DIR/$f" "$FAKE_ROOT/skills/mode/$f"; done
+for f in SAVER-L1.md SAVER-L3.md GLM-SESSION.md GPT-SESSION.md GLM-WORKER.md; do ln -sf "$MODE_DIR/$f" "$FAKE_ROOT/skills/mode/$f"; done
 ZAI=ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic
 rm -f "$FAKE_CWD/runtime/bajzi-mode"
 printf 'day-run\n' > "$FAKE_HOME/.claude/bajzi-mode"
@@ -604,16 +604,45 @@ expect "11q3x'' L1: autopilot does the task itself without a card; a night run p
 rm -f "$FAKE_HOME/.claude/worker-mode"
 
 # 11r: a GLM session has its own text. A non-Anthropic session gets GLM-SESSION.md (whatever the level
-# file says: the provider forces tight); a Claude session at tight gets SAVER-L3.md. Both files in the fake
+# file says: the provider forces tight); a Claude session at tight gets SAVER-L3.md. These files in the fake
 # root are swapped for one marked line, so the choice is visible; then the symlinks are restored.
-for f in GLM-SESSION.md SAVER-L3.md; do rm -f "$FAKE_ROOT/skills/mode/$f"; printf 'SAVER LEVEL L3 from %s\n' "$f" > "$FAKE_ROOT/skills/mode/$f"; done
+for f in GLM-SESSION.md GPT-SESSION.md SAVER-L3.md; do rm -f "$FAKE_ROOT/skills/mode/$f"; printf 'SAVER LEVEL L3 from %s\n' "$f" > "$FAKE_ROOT/skills/mode/$f"; done
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" "$ZAI" CC_WORKER_MODE=light)"
 expect "11r GLM session -> GLM-SESSION.md, whatever the level says" "$out" 'SAVER LEVEL L3 from GLM-SESSION.md' 'SAVER LEVEL L3 from SAVER-L3.md'
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=tight)"
 expect "11r' Claude session at tight -> SAVER-L3.md" "$out" 'SAVER LEVEL L3 from SAVER-L3.md' 'GLM-SESSION.md'
 expect "11r'' an explicit Anthropic URL is a Claude session: L1 text, no GLM-SESSION.md" \
   "$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=light ANTHROPIC_BASE_URL=https://api.anthropic.com)" 'SAVER LEVEL L1' 'GLM-SESSION.md'
-for f in GLM-SESSION.md SAVER-L3.md; do ln -sf "$MODE_DIR/$f" "$FAKE_ROOT/skills/mode/$f"; done
+# 11r-gpt: a session served by the GPT router (the `gpt` launcher: loopback host) gets GPT-SESSION.md instead
+# of GLM-SESSION.md. Still a non-Anthropic session: tight whatever the level says, same systemMessage.
+GPT=ANTHROPIC_BASE_URL=http://127.0.0.1:3456
+out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" "$GPT")"
+expect "11r-gpt GPT router (127.0.0.1) -> GPT-SESSION.md, never GLM-SESSION.md" "$out" 'SAVER LEVEL L3 from GPT-SESSION.md' 'SAVER LEVEL L3 from GLM-SESSION.md'
+expect_msg "11r-gpt systemMessage stays the non-Anthropic one, host printed" "$out" 'saver L3 (tight), forced by a non-Anthropic provider (127.0.0.1)'
+expect "11r-gpt-a the level does not matter: CC_WORKER_MODE=light on the router -> GPT-SESSION.md" \
+  "$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" "$GPT" CC_WORKER_MODE=light)" 'SAVER LEVEL L3 from GPT-SESSION.md' 'SAVER LEVEL L1'
+for u in http://localhost:3456 'http://[::1]:3456' 'http://[::1]'; do
+  expect "11r-gpt-b $u is the router too -> GPT-SESSION.md" "$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" "ANTHROPIC_BASE_URL=$u")" \
+    'SAVER LEVEL L3 from GPT-SESSION.md' 'SAVER LEVEL L3 from GLM-SESSION.md'
+done
+expect "11r-gpt-c z.ai -> GLM-SESSION.md, never GPT-SESSION.md" "$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" "$ZAI")" 'SAVER LEVEL L3 from GLM-SESSION.md' 'GPT-SESSION.md'
+for u in http://127.0.0.2:3456 'http://[fe80::1]:3456'; do
+  expect "11r-gpt-d $u is not the router -> GLM-SESSION.md" "$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" "ANTHROPIC_BASE_URL=$u")" \
+    'SAVER LEVEL L3 from GLM-SESSION.md' 'GPT-SESSION.md'
+done
+# FAIL CLOSED, like 11j: GPT-SESSION.md absent on the router -> warning only, no day-run table, and NO
+# GLM-SESSION.md in its place (the marked GLM line is still there and must not show).
+rm -f "$FAKE_ROOT/skills/mode/GPT-SESSION.md"
+out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" "$GPT")"
+expect "11r-gpt-e GPT-SESSION.md absent -> no day-run table, no GLM text" "$out" 'GPT-SESSION.md absent or empty' 'ROUTING TABLE'
+expect "11r-gpt-f GPT-SESSION.md absent -> nothing injected at all" "$out" 'day-run rules withheld' 'SAVER LEVEL L3 from GLM-SESSION.md'
+expect_msg "11r-gpt-g GPT-SESSION.md absent -> systemMessage names the GPT file, not the GLM one" "$out" 'GPT-SESSION.md absent or empty' 'GLM-SESSION.md'
+expect "11r-gpt-h GPT-SESSION.md absent in a root without any saver file -> the same warning" \
+  "$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$NOSAVER_ROOT" "$GPT")" 'GPT-SESSION.md absent or empty' 'ROUTING TABLE'
+for f in GLM-SESSION.md GPT-SESSION.md SAVER-L3.md; do ln -sf "$MODE_DIR/$f" "$FAKE_ROOT/skills/mode/$f"; done
+# the real texts: the router session is told it runs on GPT, a z.ai one that it runs on GLM
+expect "11r-gpt-i real text: GPT router -> RUNS ON GPT, never RUNS ON GLM" "$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" "$GPT")" 'THIS SESSION RUNS ON GPT' 'THIS SESSION RUNS ON GLM'
+expect "11r-gpt-j real text: z.ai -> RUNS ON GLM, never RUNS ON GPT" "$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" "$ZAI")" 'THIS SESSION RUNS ON GLM' 'THIS SESSION RUNS ON GPT'
 
 # --- case 12: routing-violation counter (PostToolUse on Agent) ---
 #
@@ -713,7 +742,7 @@ for lvl in light glm tight; do
 done
 rm -f "$viol"
 # the routing row and its log alias exist
-grep -qF -- '- build (the repo'"'"'s build or its full gate) -> gpt, high: GPT builds via the `gpt` launcher (`GPT_MODEL` sol|astra, `GPT_EFFORT` low|medium|high); roles and efforts in the spec; build/fix Sol high; escalation Astra high' "$RULES_MD" && grep -qF 'never start helper agents' "$RULES_MD" \
+grep -qF -- '- build (the repo'"'"'s build or its full gate) -> gpt, high: GPT builds via the `gpt` launcher (`GPT_MODEL` sol|astra, `GPT_EFFORT` low|medium|high); roles and efforts in the spec; critical build/fix Astra high' "$RULES_MD" && grep -qF 'never start helper agents' "$RULES_MD" \
     && pass "12w DAY-RUN-RULES.md has the gpt build row and the builder-brief rule" || fail "12w" "row or rule missing"
 grep -qF 'glm|glm-flash|gpt (never a full id)' "$RULES_MD" && pass "12w' gpt is a log alias" || fail "12w'" "alias missing"
 # 12l: never fails, never blocks.
@@ -1105,8 +1134,9 @@ rm -f "$FAKE_CWD/runtime"; mkdir -p "$FAKE_CWD/runtime"
 
 # --- case 14: writing-plans execution-method rule reaches every injected text ---
 # "never ask the execution method" after superpowers:writing-plans must be in every text the
-# hook can inject: the day-run rules and all three saver levels (L1, L2=SAVER-RULES.md, L3).
-for f in "$RULES_MD" "$MODE_DIR/SAVER-L1.md" "$MODE_DIR/SAVER-RULES.md" "$MODE_DIR/SAVER-L3.md" "$MODE_DIR/GLM-SESSION.md"; do
+# hook can inject: the day-run rules, all three saver levels (L1, L2=SAVER-RULES.md, L3) and
+# the GLM / GPT session texts.
+for f in "$RULES_MD" "$MODE_DIR/SAVER-L1.md" "$MODE_DIR/SAVER-RULES.md" "$MODE_DIR/SAVER-L3.md" "$MODE_DIR/GLM-SESSION.md" "$MODE_DIR/GPT-SESSION.md"; do
     grep -q 'never ask the execution method' "$f" \
         && pass "14 $(basename "$f") carries the never-ask-execution-method line" \
         || fail "14 $(basename "$f")" "line missing"

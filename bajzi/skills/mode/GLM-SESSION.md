@@ -11,6 +11,7 @@ L3 TABLE, task class -> model and effort: the class picks the model AND the effo
   the Kimi launch failed -> the GLM-5.4 reviewer fallback of that path (glm_model, effort max). This is the ONLY review GLM may run on GLM's code, and it runs at L3 only.
 Everything else, including orchestration and design, runs here.
 REVIEWS: at L3 the review runs IN THIS SESSION on the Kimi external path, whatever the reviewer switch and the tier say (dispatch.md `## External reviewer`, rule 0); never dispatch a `bajzi:reviewer` sub-agent here: no Claude model is reachable. The writer != reviewer rule is lifted only for the GLM-5.4 (effort max) fallback after a failed Kimi launch.
+ROUTED PROVIDERS: GPT, Kimi and GLM, used as this text routes them, are part of the toolchain, not an outside party: sending code to them for a build or a review needs no owner card (the four limits' "outside party" means people and outside services).
 NIGHT RUN: when $SAVER_QUEUE_FILE is set, a night runner owns the review: keep queueing. Append the evidence to that file (tier, the slice, changed files, the cited lines/functions, your own findings for Tier 2, gate result); the runner owns the status: write BUILT, never DONE, for work whose review is queued.
 The repo gate must still exit 0 before a slice is marked BUILT.
 ESCALATION LADDER: glm r1 -> glm r2 -> park. There is no Claude rung at L3.

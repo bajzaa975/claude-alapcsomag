@@ -34,26 +34,30 @@
 #                                 -> GLM-WORKER.md ONLY, no day-run table: a
 #                                    dispatched worker must not orchestrate.
 #   2. provider is non-Anthropic otherwise -> GLM-SESSION.md, whatever the level
-#      says. This is the MECHANICAL check: a session served by GLM (or any other
-#      non-Anthropic model) can never be handed the L0-L3 table for a Claude
-#      session (SAVER-L3.md) or an L0-L2 text, which promise Claude reviews it
-#      cannot reach.
+#      says; GPT-SESSION.md instead when the provider is the loopback router the
+#      `gpt` launcher starts (host 127.0.0.1, localhost or [::1]: SAVER_GPT,
+#      lib-saver-level.sh), because that session is served by GPT, not GLM. Either
+#      way this is the MECHANICAL check: a session served by a non-Anthropic model
+#      can never be handed the L0-L3 table for a Claude session (SAVER-L3.md) or
+#      an L0-L2 text, which promise Claude reviews it cannot reach.
 #   NON-ANTHROPIC = ANTHROPIC_BASE_URL is set and, lowercased, its HOST (scheme,
 #   userinfo, path, query, fragment and port stripped; a backslash ends the host
 #   like a slash, as it does for Node's URL parser) is neither anthropic.com
-#   nor a subdomain of it. So z.ai, cc-router's deepseek route, and a URL that
-#   only mentions anthropic.com in its query or userinfo all count. Unset or
-#   empty = Anthropic.
-#   FAIL CLOSED: on a non-Anthropic session whose worker/GLM-session file is
-#   missing or empty, the hook emits a warning-only systemMessage and NEVER the
-#   day-run table, which would tell a GLM session its reviews are Claude reviews.
+#   nor a subdomain of it. So z.ai, cc-router's deepseek route, the loopback GPT
+#   router, and a URL that only mentions anthropic.com in its query or userinfo
+#   all count. Unset or empty = Anthropic.
+#   FAIL CLOSED: on a non-Anthropic session whose worker/GLM-session file
+#   (GLM-WORKER.md, GLM-SESSION.md, GPT-SESSION.md) is missing or empty, the
+#   hook emits a warning-only systemMessage and NEVER the day-run table, which
+#   would tell a non-Anthropic session its reviews are Claude reviews.
 #   3. level = CC_WORKER_MODE (night runner), else this session's level file,
 #      else BAJZI_SESSION_LEVEL (inherited from a parent session), else first
 #      line of $HOME/.claude/worker-mode (`worker` wrapper, a leading UTF-8 BOM
 #      is dropped), else claude; same normalization as the mode read: claude -> none,
 #      light -> SAVER-L1.md, glm -> SAVER-RULES.md (L2),
 #      tight -> SAVER-L3.md on a Claude session (it dispatches every code write
-#      and review), GLM-SESSION.md on a non-Anthropic one (rule 2).
+#      and review), GLM-SESSION.md on a non-Anthropic one, GPT-SESSION.md on a
+#      GPT one (rule 2).
 #   4. any other level -> no saver block, and the systemMessage says
 #      "worker-mode unreadable, treated as L0".
 # L1/L2 also require the dispatch launcher on PATH ("glm", or BAJZI_SAVER_LAUNCHER
@@ -113,6 +117,7 @@ if ! . "$lib" 2>/dev/null || ! saver_resolve "$cwd" "$(saver_session_id "$input"
 fi
 nonanth="$SAVER_NON_ANTHROPIC"
 host="$SAVER_HOST"
+gpt="$SAVER_GPT"
 f="$SAVER_DAYRUN_FILE"
 dayrun="$SAVER_DAYRUN"
 
@@ -201,7 +206,7 @@ name=""
 case "$level" in
     light) command -v "$launcher" >/dev/null 2>&1 && { saver_file="SAVER-L1.md"; name="L1 (light)"; } ;;
     glm) command -v "$launcher" >/dev/null 2>&1 && { saver_file="SAVER-RULES.md"; name="L2 (glm)"; } ;;
-    tight) saver_file="SAVER-L3.md"; [ "$nonanth" = "yes" ] && saver_file="GLM-SESSION.md"; name="L3 (tight)" ;;
+    tight) saver_file="SAVER-L3.md"; [ "$nonanth" = "yes" ] && saver_file="GLM-SESSION.md"; [ "$gpt" = "yes" ] && saver_file="GPT-SESSION.md"; name="L3 (tight)" ;;
 esac
 saver_block=""
 [ -n "$saver_file" ] && [ -f "$mdir/$saver_file" ] && saver_block=$(head -40 "$mdir/$saver_file" 2>/dev/null)
@@ -239,8 +244,8 @@ $saver_block"
     fi
 fi
 
-# FAIL CLOSED: a non-Anthropic session without its GLM-session text gets a warning
-# only -- never the day-run table on its own, which says every review is Opus.
+# FAIL CLOSED: a non-Anthropic session without its session text (GLM-SESSION.md, GPT-SESSION.md)
+# gets a warning only -- never the day-run table on its own, which says every review is Opus.
 if [ "$nonanth" = "yes" ] && [ -z "$saver_block" ]; then
     emit "saver L3 rules missing ($mdir/$saver_file absent or empty) on a non-Anthropic provider; day-run rules withheld. Reinstall the bajzi plugin." ""
     exit 0

@@ -58,6 +58,7 @@ const blockedReason = n => `saver-guard: this session is at L${n} but runs on Cl
 // The same deny at L1, where only the Agent rule is live (a main-thread code write passes, no fallback writer ever does): the L2/L3 text would
 // send the session through a card approval that still ends in this deny. GLM down: the task parks behind the owner's card, then the main session does it itself.
 const L1_AGENT_REASON = 'saver-guard: this session is at L1 (light), where a Claude writer sub-agent is refused, in the Z.ai peak window as outside it: code goes to glm -p with the brief on stdin (Bash run_in_background; a Tier 1 slice and debugging on glm_model, glm-5.4). When GLM is down (exit 75, the peak window, or 76, the 5-hour limit) the task parks and ONE owner card is posted per episode; after the owner approves, the main session does the task itself in its own thread, never a writer agent. Owner override: type ! worker --level 0 in the prompt.';
+const GPT_BUILDER_REASON = 'saver-guard: a headless GPT builder runs alone: do the work yourself in this session, never start a sub-agent (Agent/Task).';
 // The fallback marker (worker --fallback-ok writes {until, reason, set}): open only while it exists with `until` in the future.
 function fallbackOpen(home, nowMs) {
   try { const u = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'bajzi', 'fallback-ok.json'), 'utf8')).until; return typeof u === 'string' && Date.parse(u) > nowMs; } catch { return false; }
@@ -262,6 +263,12 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
     // and Haiku search only, so a Claude writer sub-agent is refused from level 1 up.
     const off = (host !== null && host !== 'anthropic.com' && !host.endsWith('.anthropic.com')) || !gate;
     const idle = off || level < 2;
+    const blocked = (reason, cause = 'blocked') => {   // a headless GPT builder is refused below, before the Edit/shell paths use it
+      logLine(proj, now, word, cause, tool);
+      return { kind: 'deny', rule: RULE, reason };
+    };
+    // A headless GPT builder (gpt -p, set by the router) runs alone: every level, gate open or closed, any provider.
+    if (isAgent && String(env.CC_GPT_BUILDER || '').replace(WS, '') === '1') return blocked(GPT_BUILDER_REASON, 'blocked');
     if ((off || level < 1) && isAgent) return null;
     // Card-gated fallback at L2/L3: the owner's marker is valid, so the three writer agents pass (haiku or sonnet at L2, sonnet only at L3).
     const open = level >= 2 && fallbackOpen(home, now.getTime());
@@ -374,10 +381,6 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
       try { realPath(abs(p)); realPath(path.resolve(abs(p))); return false; } catch { return true; }
     };
     const rawDevice = p => process.platform === 'win32' && /^[\\/]{2}[?.][\\/]/.test(p);
-    const blocked = (reason, cause = 'blocked') => {
-      logLine(proj, now, word, cause, tool);
-      return { kind: 'deny', rule: RULE, reason };
-    };
 
     let write = false;
     if (isEdit) {

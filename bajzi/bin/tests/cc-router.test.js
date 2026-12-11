@@ -1076,6 +1076,15 @@ test('gpt: env block = default router URL, sol in every alias (haiku too), the s
   assert.match(lastLog(r), / entry=gpt provider=gpt asked=- model=codex,gpt-6\.2-sol headless cwd=/);
   assert.strictEqual(fs.existsSync(stateFile(r, path.join('logs', 'kimi-errors.log'))), false);
 });
+test('gpt: a headless launch (-p) gets CC_GPT_BUILDER=1; an interactive gpt launch does not', () => {
+  const c = permCtx();
+  const headless = c.go(['-p', 'x'], 'gpt', Object.assign({}, FULLENV, GPTKEY));
+  assert.strictEqual(headless.code, 0, headless.stderr);
+  assert.strictEqual(headless.childEnv.CC_GPT_BUILDER, '1');
+  const interactive = c.go([], 'gpt', Object.assign({}, FULLENV, GPTKEY));
+  assert.strictEqual(interactive.code, 0, interactive.stderr);
+  assert.strictEqual(interactive.childEnv.CC_GPT_BUILDER, undefined);
+});
 test('gpt: model alias sol -> sol id, astra -> astra id; any other value is used as given', () => {
   const model = x => { const r = permCtx().go(['-p', 'x'], 'gpt', Object.assign({}, FULLENV, GPTKEY, { GPT_MODEL: x })); assert.strictEqual(r.code, 0, r.stderr); return r.childEnv.ANTHROPIC_MODEL; };
   assert.strictEqual(model('sol'), SOL); assert.strictEqual(model('astra'), ASTRA);
@@ -1374,11 +1383,16 @@ test('--status names what worker starts at this level; --router-help lists --fal
   assert.match(run('worker', ['--status'], { ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: 'light' }).stdout, /^worker launch\s+claude --model sonnet --effort high\s+\(interactive; Amy project: every level\)$/m);
   assert.match(run('worker', ['--router-help']).stdout, /--fallback-ok/);
 });
-test('the exit-75 message tells an L2/L3 session to post the fallback card and run worker --fallback-ok after approval', () => {
+test('the exit-75 message sends the task to gpt first, then kimi, then the fallback card', () => {
   const r = run('worker', ['-p', 'x'], Object.assign(peakEnv('2026-09-23T07:00:00Z'), { CC_WORKER_MODE: 'tight' }));
   assert.strictEqual(r.code, 75);
-  assert.match(r.stderr, /At saver level L2\/L3 stop here and post the fallback card; after the owner approves, run worker --fallback-ok/);
-  assert.match(r.stderr, /At L0\/L1 wait for the window to end, or ask Amy\./);
+  assert.match(r.stderr, /Run the task on the gpt launcher instead/);
+  assert.match(r.stderr, /GPT_MODEL=astra for critical work/);
+  assert.match(r.stderr, /GPT_MODEL=sol for the rest/);
+  assert.match(r.stderr, /If gpt is unreachable or at its limit: use kimi/);
+  assert.match(r.stderr, /post the fallback card, and after the owner approves run worker --fallback-ok/);
+  assert.match(r.stderr, /at L0\/L1 wait for the window to end, or ask Amy/);
+  assert.match(r.stderr, /Never retry on GLM inside the window/);
   assert.doesNotMatch(r.stderr, /task on Claude/);
   assert.doesNotMatch(r.stderr, /no Claude fallback|fallback column/);
 });

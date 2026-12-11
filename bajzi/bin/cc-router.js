@@ -554,7 +554,7 @@ if (provider === 'glm' && process.env.CC_GLM_PEAK_OK !== '1') {
     try { fs.mkdirSync(path.dirname(log), { recursive: true }); fs.appendFileSync(log, now.toISOString() + ' entry=' + entry + '\n'); } catch (_) {}
     die('GLM refused: Z.ai peak window 14:00-18:00 UTC+8 (' + fmtLocal(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 6))) +
         '-' + fmtLocal(new Date(peakEnd(now))) + ' local) costs 3x quota. ' +
-        'At saver level L2/L3 stop here and post the fallback card; after the owner approves, run worker --fallback-ok (the Claude fallback writers pass until the window ends). At L0/L1 wait for the window to end, or ask Amy. Set CC_GLM_PEAK_OK=1 to override.', 75);
+        'Run the task on the gpt launcher instead (gpt -p, same brief on stdin): GPT_MODEL=astra for critical work and work that would have run on glm_model (GLM-5.4), GPT_MODEL=sol for the rest. If gpt is unreachable or at its limit: use kimi; at saver level L2/L3 then stop here and post the fallback card, and after the owner approves run worker --fallback-ok (the Claude fallback writers pass until the window ends); at L0/L1 wait for the window to end, or ask Amy. Never retry on GLM inside the window. Set CC_GLM_PEAK_OK=1 to override.', 75);
   }
 }
 
@@ -594,6 +594,8 @@ if (provider === 'glm') {
   if (!asked) env.ANTHROPIC_MODEL = m;
   const effort = gptEffort();   // an invalid value exits 64 whatever the caller's args
   if (!args.some(a => a === '--effort' || a.startsWith('--effort='))) args = args.concat(['--effort', effort]);
+  // A headless GPT builder runs alone: saver-guard refuses its Agent/Task calls (an interactive gpt session may start sub-agents).
+  if (PRINT) env.CC_GPT_BUILDER = '1';
 } else if (provider === 'deepseek') {   // UNTESTED path: keeps old "ccr code --model deepseek-*" calls failing clearly or working
   const key = secret('DEEPSEEK_API_KEY'); if (!key) die('DEEPSEEK_API_KEY not found (environment variable, or a line in ' + ENV_FILE + ').', 78);
   const m = asked || 'deepseek-v4-pro';
