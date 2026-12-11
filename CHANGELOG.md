@@ -2,6 +2,12 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.65.0
+- Changed: 3+1 routing at every level. L1 (Claude saver): the main thread writes no code and Kimi reviews every tier. L2 keeps the only card-approved Claude fallback writers and reviewer. L3: the default main is a GPT session; `worker --claude` starts a Claude main on the L1 table.
+- Added: saver-guard refusals: Claude helper sub-agents are refused at L1/L3 (except the plan critic on Fable and web-fetch on Haiku), main-thread code writes are refused from L1 up, and bulk main-thread work is warned or refused per the switch file.
+- Added: routing measurement: `bajzi/bin/routing-report.js` (metrics, `--all-projects`, `--since`, `--selftest`), `worker --routing-report` and `worker --routing-selftest`, and a SessionStart routing health line with a once-per-version selftest.
+- Changed: `cc-router.log` lines carry `exit=` and `dur_ms=`; `worker --reviewer gpt`; the context guard exempts web-fetch from the background result-file rule.
+
 ## 1.64.4
 - Changed: the L2 (Optimized) table follows the 3+1 routing: GLM Flash takes search, test runs, long files and simple slices; GPT (Sol, Astra for Tier 1 or critical) writes risk-bearing slices, long documents and builds; GLM-5.4 fixes risk-bearing slices and debugs with a repro; Kimi reviews every tier.
 - Changed: at L2 a GLM peak or limit moves the GLM rows to GPT and read-only Haiku without an approval card; Claude writer, reviewer and Opus steps still need the card. A night run at L2 may use those GPT and Haiku rungs.
