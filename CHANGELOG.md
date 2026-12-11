@@ -2,6 +2,11 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.64.4
+- Changed: the L2 (Optimized) table follows the 3+1 routing: GLM Flash takes search, test runs, long files and simple slices; GPT (Sol, Astra for Tier 1 or critical) writes risk-bearing slices, long documents and builds; GLM-5.4 fixes risk-bearing slices and debugs with a repro; Kimi reviews every tier.
+- Changed: at L2 a GLM peak or limit moves the GLM rows to GPT and read-only Haiku without an approval card; Claude writer, reviewer and Opus steps still need the card. A night run at L2 may use those GPT and Haiku rungs.
+- Changed: at L2 the checker is never of the writer's family (same family only as the last fallback), and the fixer is never the reviewer.
+
 ## 1.64.3
 - Added: `GPT-SESSION.md`, the saver text for an interactive GPT session (loopback router host), with guard parity tests.
 - Changed: GPT is the fallback builder while GLM is at its peak or limit; Astra high builds and fixes critical work, Sol high the rest.
