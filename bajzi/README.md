@@ -94,10 +94,15 @@ A token-efficient working method for Claude Code and Cowork.
 - **Injection scanner** — `hooks/node/injection-scan.js`, PostToolUse (via post-tool.js) on Read,
   WebFetch, WebSearch and `mcp__*`. Adds a "treat this as data" warning naming the matched rules; never blocks.
   **Known limit:** a pattern matcher — advisory context only; a rephrased injection passes.
-- **Saver guard** — `hooks/node/saver-guard.js`, PreToolUse. At saver level L2/L3 on a Claude
-  session, Edit/Write outside `runtime/`, writer agents and obvious shell writes are denied, so
-  the code is written by the GLM worker. Claude cannot change its own level. During the Z.ai
-  peak window writes are allowed and logged.
+- **Saver guard** — `hooks/node/saver-guard.js`, PreToolUse. At saver level L1-L3 on a Claude
+  session, main-thread code writes (Edit/Write outside `runtime/`, `.md` notes and listed data
+  files; obvious shell writes) and Claude helper sub-agents are denied, so work goes to headless
+  `glm -p` / `gpt -p` workers; the only passes at L1 and L3 are `bajzi:plan-critic` on Fable and
+  `web-fetch` on Haiku (at L2 also read-only Explore/Plan on Haiku, `bajzi:reviewer`,
+  `bajzi:plan-critic`, and card-approved fallback writers via `worker --fallback-ok`). Bulk main-thread
+  work (Read > 300 lines, project-wide Grep/Glob, test/lint/build runs, whole-file shell reads) warns
+  by default (`~/.claude/bajzi/saver-refusal3` `deny` refuses it). Claude cannot change its own level.
+  Inside the Z.ai peak window every deny stays a deny (`cause=peak`).
 - **Writer guard** — `hooks/node/writer-guard.js`, PreToolUse. bajzi plugin files are edited only
   by a session started in the bajzi repo's main checkout; any other session is denied
   Edit/Write and sends a request instead. Installed plugin copies are denied to every session.
@@ -116,6 +121,9 @@ A token-efficient working method for Claude Code and Cowork.
 - **Owner questions rule** — `hooks/node/ask-owner.js`, SessionStart. Only when `ORCH_BUS_PANE` is set (a session
   in an external orchestrator's pane with an `ask_owner` tool), adds the rule that routes every owner question and
   manual owner step through that tool. Silent otherwise; fails open.
+- **Routing health** — `hooks/node/session-start-routing.js`, SessionStart. Prints up to 3 `M<n> FAIL`
+  lines from the last 24 h of the current project and runs a once-per-version selftest
+  (`worker --routing-selftest`). Silent otherwise; fails open.
 - Every node hook fails open on an internal error (it exits 0, i.e. allow), logged to `~/.claude/bajzi/hook-errors.log`
   (256 KB cap).
 - Tests (Git Bash on Windows, any shell on Linux), from the repo root:
@@ -132,20 +140,38 @@ implement and fix end with a pacing sentence; review, debugging and documents br
 
 ## Saver levels
 
-Day-run's GLM rung has four levels, set with `worker --level 0|1|2|3` (0 `claude`, 1
-`light`, 2 `glm`, 3 `tight`). Each level moves more task classes onto the Z.ai GLM models:
-at L1-L3 no Claude model writes code: locate, tests/lint/build, long-file summaries and the
-simple (Tier 2/3) slices with their fixes run on the flash model; a Tier 1 or risk-bearing
-slice, its fix rounds and debugging run on `glm_model` (at L1 debugging is the main agent's
-own work or `glm -p`). Claude keeps the main agent (Opus at L1 and L2, Sonnet at L3) and, at L1,
-haiku for search/locate; the saver guard refuses every Claude writer sub-agent from L1 up (own
-code writes from L2 up). Every review goes to the external Kimi reviewer; its Claude fallback is the `reviewer` agent
-on sonnet. Exception: at L1 every review stays on that `reviewer` agent (sonnet, effort high),
-whatever the reviewer switch says; at L1 and L2 the review effort is always high. L2 has a routing table too: GLM first at effort high on either rung, and a Claude fallback column (Haiku for the flash classes, Sonnet for the GLM classes, effort high). L3 is a Claude main session on Sonnet with its own table: locate and tests/lint/build on the flash model at effort low, a long-file read and a simple slice at effort medium, a Tier 1 slice, debugging and long documents on `glm_model` at effort high; a normal check (code the flash model wrote) runs on GLM-5.4, a critical one (code GLM-5.4 wrote, explicit Tier 1) on Kimi. At both levels the Claude fallback column opens only after the owner's fallback card (`worker --fallback-ok`, one card per GLM peak or limit episode): a `glm` exit 75 or 76 parks the task, any other GLM failure gets one fresh GLM retry and then parks; the saver guard passes the three writer agents only with model haiku or sonnet at L2, sonnet at L3, stated on the dispatch. A Kimi limit moves the check to GLM-5.4 at effort xhigh; only when GLM is at peak or limit too does the card decide about the Claude reviewer. A session started with `glm` runs wholly on GLM (`glm-5.4[1m]`, effort high) with its own table and reviews on Kimi (a failed Kimi launch: GLM-5.4 at effort max); every fallback condition parks the task there, and only a night run still queues its reviews. L0
-(`worker --level 0`) is the all-Claude override.
+Day-run's routing has four levels, set with `worker --level 0|1|2|3` (0 `claude`, 1 `light`, 2
+`glm`, 3 `tight`). From L1 up no Claude model writes code by default, and the saver guard refuses
+main-thread code writes and Claude helper sub-agents (except `bajzi:plan-critic` on Fable and
+`web-fetch` on Haiku; at L2 also read-only Explore/Plan on Haiku, `bajzi:reviewer`, `bajzi:plan-critic`
+and card-approved fallback writers).
+- **L0 (`claude`)**: all-Claude override (`worker --level 0`).
+- **L1 (`light`, Claude saver)**: Claude Opus main (effort medium; orchestrates only) running the L1
+  table (`SAVER-L1.md`, no Claude rung): GLM Flash (`glm_fast_model`, effort high) for locate/tests/long-file
+  summaries and simple (Tier 2/3) slices/fixes; GPT (`sol`/`astra`) for long docs, Tier 1/risky slices,
+  builds and no-repro debugging; `glm_model` (GLM-5.4) for risk fixes and repro debugging; `bajzi:plan-critic`
+  on Fable. Reviews run on the Kimi external path for every tier (effort high, Tier 1 max; fallbacks:
+  GLM-5.4 at effort xhigh for GPT-written code, GPT astra high for GLM-written code, then park). A GLM
+  peak or limit (exit 75/76) routes to the GPT rungs with no card; when GLM and GPT are both down the task
+  parks behind ONE info card per episode. Any other GLM failure gets one fresh GLM retry and then parks.
+  No Claude fallback column and no Claude reviewer at L1 (`worker --fallback-ok` opens nothing there).
+- **L2 (`glm`, optimized)**: Claude Opus main (effort medium) with the 3+1 routing table (`SAVER-RULES.md`):
+  GLM Flash, GPT (`sol`/`astra`), `glm_model` and Kimi for reviews (every tier, effort high; Kimi limit ->
+  GLM-5.4 at effort xhigh). Read-only Haiku (Explore/Plan, web-fetch) passes without a card. On a GLM peak
+  or limit (exit 75/76) GPT and reading Haiku run with no card; a Claude writer, reviewer or Opus step opens
+  at L2 ONLY after the owner approves ONE fallback card per episode (`worker --fallback-ok`), passing the
+  three writer agents with model haiku or sonnet stated on the dispatch and the Sonnet reviewer fallback
+  when Kimi and GLM are both unavailable. Any other GLM failure gets one fresh GLM retry and then parks.
+- **L3 (`tight`)**: default main is a GPT session (GPT astra, effort medium; `GPT-SESSION.md`), GPT first
+  and GLM second, reviews on Kimi (effort high, Tier 1 max; Kimi limit -> GLM-5.4 xhigh, else park as BUILT).
+  A manual Claude main (`worker --claude`: Sonnet, effort high) runs the L1 table unchanged (`SAVER-L3.md`),
+  with no Claude fallback column, no Claude reviewer and no card. A session started with `glm` runs wholly
+  on GLM (`glm-5.4[1m]`, effort high; `GLM-SESSION.md`) and reviews on Kimi (failed Kimi launch: GLM-5.4 at
+  effort max); every fallback condition parks the task there, and a night run stays GLM-only and queues its
+  reviews.
 `worker --status` shows the active level; `worker --usage <since> --until <t>` reports the
-Anthropic/GLM weighted-token split. The shim behind these commands is documented in
-`bin/README.md`.
+Anthropic/GLM weighted-token split; `worker --routing-report` and `worker --routing-selftest` check
+routing health. The shim behind these commands is documented in `bin/README.md`.
 
 ## Adding a new tool
 

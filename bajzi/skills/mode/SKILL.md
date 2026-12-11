@@ -65,7 +65,7 @@ printf '%s\n' <mode> > "$t" && mv -f "$t" "<dir>/bajzi-mode"
   If `ANTHROPIC_BASE_URL` is set and its host is not
   `*.anthropic.com`, the level is `tight` whatever the file says. Then read ONE file from
   `${CLAUDE_PLUGIN_ROOT}/skills/mode/`: `light` -> `SAVER-L1.md`, `glm` -> `SAVER-RULES.md` (the
-  L2 text), `tight` -> `SAVER-L3.md` (its table overrides the day-run review rows; a GLM session gets `GLM-SESSION.md`);
+  L2 text), `tight` -> `SAVER-L3.md` (its table overrides the day-run review rows; a GLM session gets `GLM-SESSION.md`, a GPT session gets `GPT-SESSION.md`);
   `claude` or a missing file -> no saver text. Fail closed like the hook: at `tight`, if
   `SAVER-L3.md` is missing, say so and apply NO day-run review rows as if they were met.
 - `normal`: write `normal` to the resolved target file. State plainly that the day-run rules no
@@ -103,7 +103,7 @@ summaries, 4 first-round fixes, 5 implementing.
 Claude keeps the main agent at L1 and L2 (Opus), and at L3 only a manual Claude main (`worker --claude`, Sonnet): the default L3 main is the GPT session. No Claude model writes code at L1-L3 by default: the saver guard
 refuses every Claude helper sub-agent from L1 up except the plan critic on Fable and web-fetch on Haiku (at L2 also Explore/Plan on Haiku,
 bajzi:reviewer and bajzi:plan-critic), and refuses the main thread's own code writes from L1 up too (the main session never runs
-search/map, tests/lint/build or a long-file read itself at L2/L3 either: always the GLM Flash dispatch).
+search/map, tests/lint/build or a long-file read itself at L1-L3 either: always the GLM Flash dispatch).
 One exception, at L2 only: after the owner approves a fallback card (one per GLM peak or limit episode, `glm` exit 75 or 76), `worker --fallback-ok`
 opens the L2 table's Claude fallback column until the episode ends (`bajzi:implementer`,
 `bajzi:implementer-risk` or `bajzi:fixer` with model haiku or sonnet stated on the dispatch; Haiku for the flash classes, Sonnet for the GLM classes).
@@ -125,7 +125,7 @@ no card opens anything and the main session never writes code: the rungs go to t
 
 - `worker --level N` sets the level (0=claude, 1=light, 2=glm, 3=tight). Typed by the owner
   as `! worker --level N` in the prompt it sets THIS session's level only - other running sessions keep
-  theirs (Claude's own Bash/PowerShell call of it is denied by the saver guard at L2/L3); `worker --level N --global`, or the same command from a plain shell, sets the machine
+  theirs (Claude's own Bash/PowerShell call of it is denied by the saver guard at L1-L3); `worker --level N --global`, or the same command from a plain shell, sets the machine
   default (`~/.claude/worker-mode`), which every session without its own level follows.
   `worker --status` prints the level and where it came from (env / session / repo default /
   machine default / none), the GLM models and the state files; `worker --usage <since> --until <t>`
@@ -133,8 +133,8 @@ no card opens anything and the main session never writes code: the rungs go to t
   owner's `worker` wrapper (`bin/cc-router.js`), not from this plugin - this skill only
   READS the level files and never writes them. Day-run on/off stays machine-wide.
 - Only the owner changes the level, by typing `! worker --level <n>` in the prompt (the saver guard
-  denies Claude's own `worker --level/--set` calls at L2/L3). The level does not switch the provider of
-  a running session: a GLM session starts with `worker` (or `glm`).
+  denies Claude's own `worker --level/--set` calls at L1-L3). The level does not switch the provider of
+  a running session: a GLM session starts with `glm` (or `worker -p` at L2/L3), and a GPT session with `gpt` (or interactive `worker` at L3).
 - An L2 split session (Claude orchestrates, GLM writes the code) starts with `split`. On Linux
   (bubblewrap + socat installed) it is OS-enforced: Bash runs in Claude Code's sandbox with the
   project read-only; only the excluded commands (`glm`, `git add`, `git commit`, the findings CLI)

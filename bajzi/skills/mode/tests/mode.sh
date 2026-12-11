@@ -676,9 +676,9 @@ rm -f "$viol"; cnt opus CC_WORKER_MODE=tight >/dev/null
 grep -q 'level=tight model=opus' "$viol" 2>/dev/null && pass "12e' L3 + opus sub-agent is logged" || fail "12e'" "missing"
 rm -f "$viol"; printf '{"tool_name":"Agent","tool_input":{"model":"sonnet","subagent_type":"bajzi:implementer-risk"},"cwd":"%s"}' "$FAKE_CWD" | cnt_raw CC_WORKER_MODE=glm >/dev/null
 grep -q 'level=glm model=sonnet' "$viol" 2>/dev/null && pass "12r L2 + bajzi:implementer-risk (sonnet) is logged: the exemption is gone" || fail "12r" "missing"
-# 12s: the card-gated fallback. A writer agent that fits the level (haiku or sonnet at L2, sonnet at L3) is
+# 12s: the card-gated fallback (L2 only). A writer agent that fits L2 (haiku or sonnet at L2) is
 # logged as a fallback while the owner's marker ~/.claude/bajzi/fallback-ok.json (worker --fallback-ok)
-# has `until` in the future. No marker, an expired one, another agent, haiku at L3, or L1: a violation.
+# has `until` in the future. No marker, an expired one, another agent, or L1/L3: a violation.
 mk="$FAKE_HOME/.claude/bajzi"; mkdir -p "$mk"; rm -f "$mk/fallback-ok.json"
 w() { printf '{"tool_name":"Agent","tool_input":{"model":"%s","subagent_type":"%s"},"cwd":"%s"}' "$1" "$2" "$FAKE_CWD"; }
 logged() { # $1 what was logged, $2 name, $3 must-not
@@ -689,7 +689,7 @@ logged 'level=glm fallback=sonnet' "12s L2 + fallback writer (sonnet) with a val
 rm -f "$viol"; w haiku bajzi:fixer | cnt_raw CC_WORKER_MODE=glm >/dev/null
 logged 'level=glm fallback=haiku' "12s' L2 + fallback writer (haiku) with a valid marker -> logged as fallback" 'model='
 rm -f "$viol"; w sonnet implementer-risk | cnt_raw CC_WORKER_MODE=tight >/dev/null
-logged 'level=tight fallback=sonnet' "12s'' L3 + fallback writer (sonnet) with a valid marker -> logged as fallback" 'model='
+logged 'level=tight model=sonnet' "12s'' L3 + sonnet with a valid marker (no Claude fallback at L3): a violation" 'fallback='
 rm -f "$viol"; w haiku bajzi:implementer | cnt_raw CC_WORKER_MODE=tight >/dev/null
 logged 'level=tight model=haiku' "12s''' L3 + haiku (the guard refuses it): a violation" 'fallback='
 rm -f "$viol"; w sonnet general-purpose | cnt_raw CC_WORKER_MODE=glm >/dev/null
@@ -807,8 +807,8 @@ rm -f "$viol"
 printf '{"tool_input":{"subagent_type":"proj-rev","model":"opus"},"cwd":"%s"}' "$FAKE_CWD" | cnt_raw CC_WORKER_MODE=tight >/dev/null
 grep -q 'level=tight model=opus' "$viol" 2>/dev/null && pass "12r explicit tool_input.model (opus) overrides the sonnet frontmatter" || fail "12r" "$(cat "$viol")"
 rm -rf "$FAKE_CWD/.claude" "$FAKE_HOME/.claude/agents" "$FAKE_HOME/.claude/plugins" "$viol"
-# 12u: bajzi:reviewer on sonnet is the review the level itself mandates (the L1 review and the Sonnet
-# fallback review at L2/L3: dispatch.md `## External reviewer`), so it is never a violation, at any
+# 12u: bajzi:reviewer on sonnet is the card-approved Sonnet fallback review at L2 (dispatch.md
+# `## External reviewer`; no Claude reviewer at L1/L3), so it is never a violation, at any
 # level. Only that pair: another agent on sonnet, or the reviewer on haiku or opus, is still logged.
 subag() { printf '{"tool_name":"Agent","tool_input":{"description":"d","subagent_type":"%s","model":"%s","prompt":"p"},"cwd":"%s"}' "$1" "$2" "$FAKE_CWD"; }
 for lvl in light glm tight; do

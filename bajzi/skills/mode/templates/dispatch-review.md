@@ -1,4 +1,4 @@
-model: REVIEWER (per dispatch.md `## External reviewer`: the external Kimi reviewer, at L3 also GLM-5.4 for a normal check; else the Agent reviewer bajzi:reviewer on sonnet, effort high) - independent review, always fresh, never implementer or fixer.
+model: REVIEWER (per dispatch.md `## External reviewer`: the external Kimi reviewer, every tier at L1-L3; else at L0/L2 the Agent reviewer bajzi:reviewer on sonnet, effort high) - independent review, always fresh, never implementer or fixer.
 
 At L1, or a Claude main at L3: the review runs on the external path (dispatch.md `## External reviewer`, rules 0 and 1); no Claude reviewer there.
 
