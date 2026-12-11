@@ -16,7 +16,7 @@ L2 TABLE, task -> first rung, effort -> fallbacks in order (a Claude writer, rev
   GLM PEAK (Mon-Fri 07-11) or GLM limit: the flash rows -> Claude Haiku (reading) or GPT sol low (writing); the glm_model rows -> GPT sol high. A flash task after 2 failed test rounds steps up: glm_model (in the peak: GPT sol high).
 ROUTED PROVIDERS: GPT, Kimi and GLM, used as this text routes them, are part of the toolchain, not an outside party: sending code to them for a build or a review needs no owner card (the four limits' "outside party" means people and outside services).
   (run_in_background for anything over ~1 minute -- EXCEPT in a headless `claude -p` session, or when the result decides your last action: there wait in the foreground, or the turn ends and the task is killed before you act on it).
-The main session never runs search/map, tests/lint/build or reads a file > 300 lines itself: always the GLM Flash dispatch.
+The main session never runs search/map, tests/lint/build or reads a file > 300 lines itself: always a dispatch, the GLM Flash one (at a GLM peak or limit the GLM PEAK row).
 FALLBACK (never on your own): `glm` exits 75 (Z.ai peak window) or 76 (GLM 5-hour limit) -> the GLM PEAK row: GPT and reading Haiku run with no card until the
   episode ends. A Claude writer or reviewer step (Haiku or Sonnet writer, Sonnet reviewer, Opus) parks the task and posts ONE owner card per
 episode (non-blocking; default = no fallback, the task parks): "run the fallback column of the table until <episode end>?". The owner approves

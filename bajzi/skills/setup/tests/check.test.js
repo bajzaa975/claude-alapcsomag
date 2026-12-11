@@ -774,19 +774,20 @@ test('R2 fallback texts: L2 and L3 fall back to Claude only after the owner card
   assert.match(l2, /CHECKER != WRITER, by family \(GLM, GPT, Claude, Kimi\): the reviewer is never the writer and not of the writer's family; the same family only as the\nlast fallback\./);
   assert.match(l2, /The fixer is never the reviewer\./);
   assert.match(l2, /L2 TABLE, task -> first rung, effort -> fallbacks in order \(a Claude writer, reviewer or Opus step runs only after the owner's card approval, FALLBACK below\):/);
+  assert.match(l2, /The main session never runs search\/map, tests\/lint\/build or reads a file > 300 lines itself: always a dispatch, the GLM Flash one \(at a GLM peak or limit the GLM PEAK row\)\./);
   // L3 keeps the GLM-only table: every fallback condition parks behind the card
   const l3 = MODE('SAVER-L3.md');
   assert.match(l3.slice(l3.indexOf('FALLBACK (never on your own):')).split('\n')[0], /`glm` exits 75 \(Z\.ai peak window\) or 76 \(GLM 5-hour limit\) -> park the task and post ONE owner card per/);
   assert.match(l3, /AUTOPILOT \/ NIGHT: a night run stays GLM-only: every fallback condition \(peak, limit\) parks the task and the morning report lists it\.\n  Autopilot needs no card: on 75\/76 it runs the Claude fallback column of the table on its own until the episode ends \(log the switch in the\n  autopilot decision log\)\./);
   assert.match(l3, /CHECKER != WRITER: code Flash wrote \(Tier 2\/3, unknown tier\) -> GLM-5\.4 checks it; anything GLM-5\.4 wrote \(Tier 1, debugging, documents > 100\nlines\) -> Kimi checks it\. Unknown tier counts as normal\. Kimi limit on Tier 1: a GLM-5\.4 xhigh self-check is enough for DONE; the\nclosing\/release report says so in one line\./);
   assert.match(l3, /L3 TABLE, task -> GLM rung, effort -> Claude fallback \(the last column runs only after the owner's card approval, FALLBACK below\):/);
+  assert.match(l3, /The main session never runs search\/map, tests\/lint\/build or reads a file > 300 lines itself: always the GLM Flash dispatch\./);
   for (const f of ['SAVER-RULES.md', 'SAVER-L3.md']) {
     const t = MODE(f);
     assert.match(t, /"run the fallback column of the table until <episode end>\?"\. The owner approves\n-> run `worker --fallback-ok` -> the table's Claude fallbacks run until the episode ends\. No new card per task\./, f);
     assert.match(t, /Any other GLM failure: fresh GLM r2, then park\. No Claude fallback\./, f);
     assert.match(t, /Kimi reviewer: a recognised limit \(5-hour or monthly\) -> GLM-5\.4 at effort xhigh on the external path; GLM at peak or limit too -> the card\n  -> the Claude reviewer fallback of the table\. An unrecognised Kimi failure: one Kimi retry -> GLM-5\.4 xhigh -> park \(its error text is logged\n  to ~\/\.claude\/bajzi\/logs\/kimi-errors\.log\)\./, f);
     assert.match(t, /Autopilot needs no card: on 75\/76 it runs the Claude fallback column of the table on its own until the episode ends \(log the switch in the\n  autopilot decision log\)\./, f);
-    assert.match(t, /The main session never runs search\/map, tests\/lint\/build or reads a file > 300 lines itself: always the GLM Flash dispatch\./, f);
     // the old automatic ladders and the GLM-session text are gone
     assert.doesNotMatch(t, /fails twice|use the FALLBACK column|glm r2 -> Claude|STOP development|ORCH r3|No sonnet rung|no Claude fallback at L2|glm_orchestrator_model|effort max|do that task on the Claude model the day-run table names/, f);
     assert.match(t, /never ask the execution method/, f);
