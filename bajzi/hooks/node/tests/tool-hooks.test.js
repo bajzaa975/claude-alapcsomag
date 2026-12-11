@@ -191,7 +191,9 @@ test('a writer guard that throws leaves the other checks\' result unchanged', ()
 
 test('pre-tool routes an Edit through the saver guard (L2 on Anthropic, gate open by CC_WORKER_MODE)', () => {
   const cwd = tmpDir('bajzi-thsg-');
-  const env = { TMPDIR: tmpDir('bajzi-th-'), CC_WORKER_MODE: 'glm' };
+  fs.mkdirSync(path.join(cwd, 'runtime'));   // the guard logs only into a runtime/ that exists
+  const status = tmpDir('bajzi-thsg-s-');   // the heartbeat marker goes to the status dir: keep it out of the real one
+  const env = { TMPDIR: tmpDir('bajzi-th-'), CC_WORKER_MODE: 'glm', BAJZI_STATUS_DIR: status };
   const inPeak = peakStatus(Date.now()).inPeak;   // the subprocess reads the real clock; inside the peak window the block stays, only the log word differs
   const r = runScript(PRE, JSON.stringify(Object.assign(pre('Edit', { file_path: 'src/x.js', old_string: 'a', new_string: 'b' }), { cwd })), env);
   assert.strictEqual(r.code, 0);
@@ -199,10 +201,29 @@ test('pre-tool routes an Edit through the saver guard (L2 on Anthropic, gate ope
   const vlog = fs.readFileSync(path.join(cwd, 'runtime', 'routing-violations.log'), 'utf8');
   assert.strictEqual(out(r).permissionDecision, 'deny');
   assert.ok(out(r).permissionDecisionReason.startsWith('[bajzi:saver-guard] saver-guard: this session is at L2 '), out(r).permissionDecisionReason);
-  assert.match(vlog, new RegExp(`\\tlevel=glm\\tcause=${inPeak ? 'peak' : 'blocked'}\\ttool=Edit\\n$`));
+  // the session's heartbeat first (once per session, the marker in the status dir), then the deny line with its rule and session id
+  const version = JSON.parse(fs.readFileSync(path.join(NODE_DIR, '..', '..', '.claude-plugin', 'plugin.json'), 'utf8')).version;
+  assert.match(vlog, new RegExp(`^[^\\n]*\\tlevel=glm\\tcause=heartbeat\\tsrc=env\\tgate=open\\thost=anthropic\\tversion=${version.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}\\tsid=s1\\n[^\\n]*\\tlevel=glm\\tcause=${inPeak ? 'peak' : 'blocked'}\\ttool=Edit\\trule=r2-edit\\tsid=s1\\n$`));
+  assert.ok(fs.existsSync(path.join(status, 's1.hb')));
   // worker --level never relaxes, so this deny holds at any hour.
   const w = runScript(PRE, JSON.stringify(Object.assign(pre('Bash', { command: 'worker --level 0' }), { cwd })), env);
   assert.match(out(w).permissionDecisionReason, /^\[bajzi:saver-guard\] saver-guard: only the owner may change the saver level/);
+});
+
+test('pre-tool routes Read, Grep and Glob through the saver guard (refusal 3: a whole-project Grep passes and is logged as a warning)', () => {
+  // The module throws on load: a covered tool logs it, an uncovered one never loads it.
+  const pt = path.join(brokenCopy('saver-guard', true, ''), 'pre-tool.js');
+  for (const t of ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Read', 'Grep', 'Glob', 'Agent', 'Task', 'Bash', 'PowerShell']) {
+    assert.match(log(run(pt, pre(t, { file_path: 'a.js', pattern: 'x', prompt: 'x', command: 'x' }))), / saver-guard broken saver-guard\n$/, t);
+  }
+  for (const [t, ti] of [['WebFetch', { url: 'https://x.test' }], ['Skill', { skill: 'x' }]]) assert.strictEqual(log(run(pt, pre(t, ti))), '', t);
+  // Through the combined entry, L2 on Anthropic with the gate open: no path = the whole project, allowed and counted.
+  const cwd = tmpDir('bajzi-thsg-');
+  fs.mkdirSync(path.join(cwd, 'runtime'));   // the guard logs only into a runtime/ that exists
+  const env = { TMPDIR: tmpDir('bajzi-th-'), CC_WORKER_MODE: 'glm', BAJZI_STATUS_DIR: tmpDir('bajzi-thsg-s-') };
+  const r = runScript(PRE, JSON.stringify(Object.assign(pre('Grep', { pattern: 'x' }), { cwd })), env);
+  assert.strictEqual([r.code, r.stderr, r.stdout].join(' '), '0  ');
+  assert.match(fs.readFileSync(path.join(cwd, 'runtime', 'routing-violations.log'), 'utf8'), /\tcause=warn\ttool=Grep\trule=r3-bulk\tsid=s1\tline=b\n$/);
 });
 
 test('RF2: both entries survive bad stdin', () => {

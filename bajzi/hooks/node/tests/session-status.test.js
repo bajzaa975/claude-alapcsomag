@@ -64,14 +64,15 @@ test('appendLine appends one JSON line per call; unsafe names and failures retur
 
 test('prune touches only status-record names (never a foreign file) and never throws', () => {
   const d = tmp(); const now = Date.now(); const t = (now - 30 * 86400e3) / 1000
-  const names = ['s1.event.json', 's1.line.json', 's1.artifacts.jsonl', 's1.event.json.123.abcdef012345.tmp', 'notes.txt', 'keep.json', 'sub']
+  const names = ['s1.event.json', 's1.line.json', 's1.artifacts.jsonl', 's1.event.json.123.abcdef012345.tmp', 's1.tired', 's1.hb', 'notes.txt', 'keep.json', 'sub']
   for (const n of names) {
     const f = path.join(d, n)
     if (n === 'sub') fs.mkdirSync(f); else fs.writeFileSync(f, '{}')
     fs.utimesSync(f, t, t)
   }
-  assert.equal(ss.prune(d, 7 * 86400e3, now), 4)
-  assert.deepEqual(fs.readdirSync(d).sort(), ['keep.json', 'notes.txt', 'sub'])
+  fs.writeFileSync(path.join(d, 's2.hb'), ''); const t2 = (now - 86400e3) / 1000; fs.utimesSync(path.join(d, 's2.hb'), t2, t2)   // a fresh heartbeat marker
+  assert.equal(ss.prune(d, 7 * 86400e3, now), 6)
+  assert.deepEqual(fs.readdirSync(d).sort(), ['keep.json', 'notes.txt', 's2.hb', 'sub'])
   assert.equal(ss.prune(path.join(d, 'missing'), 1, now), 0)
 })
 

@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 // cc-router.js - per-process model routing for Claude Code. No proxy, no daemon, no global settings.
 // Entry points (thin shims next to this file set CC_ROUTER_ENTRY):
-//   worker ...     follows the saver switch: claude|light = plain Claude subscription. glm|tight (L2/L3) = a Claude
-//                  main session (L2: claude --model opus --effort medium; L3: claude --model sonnet --effort high; the
-//                  caller's own --model / --effort win) with CC_WORKER_MODE=<mode>: GLM writes through `glm -p`.
-//                  Amy project (ORCH_AMY_PROJECT=1): main session Sonnet high at every level (interactive launches only).
-//                  `worker -p ...` (print) still runs the whole child on GLM
+//   worker ...     follows the saver switch. Interactive (a main session): claude (L0) = plain Claude subscription;
+//                  light (L1) = plain Claude with CC_WORKER_MODE=light (the saver gate; the caller picks the model);
+//                  glm (L2) = Claude main (claude --model opus --effort medium) with CC_WORKER_MODE=glm: GLM writes through `glm -p`;
+//                  tight (L3) = the gpt session (GPT astra, medium; GPT_MODEL / GPT_EFFORT win). `worker --claude` at
+//                  tight picks the Claude main instead (claude --model sonnet --effort high, CC_WORKER_MODE=tight); at other
+//                  levels the flag is accepted and changes nothing. The caller's own --model / --effort always win.
+//                  Amy project (ORCH_AMY_PROJECT=1, interactive): Sonnet high at L0-L2; at tight the gpt session.
+//                  `worker -p ...` (print) is unchanged: at L2/L3 the whole child runs on GLM
 //   glm ...        always GLM
 //   kimi ...       always Kimi (KIMI_API_KEY, base URL and model from env / cc-router.json); never chosen by a level
-//   gpt ...        always GPT through the local ccr-gpt router (key, base URL and model below); never chosen by a level
+//   gpt ...        always GPT through the local ccr-gpt router (key, base URL and model below); also the interactive worker launch at tight
 //   ccr code ...   compatibility with the old claude-code-router launcher: always non-Claude
 //                  (--model deepseek-* goes to DeepSeek, everything else to GLM)
 //   split ...      L2 split session: Claude orchestrates, GLM writes (CC_WORKER_MODE=glm); OS sandbox on Linux
@@ -21,6 +24,7 @@
 //   bajzi/glm-limit.json  the Z.ai 5-hour limit a print launch hit ({reset_at, seen})
 //   bajzi/fallback-ok.json  the owner's approval of ONE GLM peak or limit episode ({until, reason, set}), written by --fallback-ok
 //   bajzi/logs/kimi-errors.log  every failed Kimi launch (exit code, last 40 output lines)
+// cc-router.log: one line per launch, and one per child exit = the same fields plus exit=<code> dur_ms=<n>
 //   zai-keys/<name>.key  per-project Z.ai key (BAJZI_ZAI_KEY_NAME, else the project name), else the shared ZAI_API_KEY
 // Exit codes (else the child's own): 64 usage error   73 a level or settings write failed   75 Z.ai peak-window refusal
 //   76 the GLM 5-hour limit (a print launch whose output carried [1308])   78 missing API key or deny list   127 cannot start claude
@@ -40,7 +44,7 @@ const FALLBACK_FILE = path.join(DIR, 'bajzi', 'fallback-ok.json');    // until: 
 const KIMI_ERRORS = path.join(DIR, 'bajzi', 'logs', 'kimi-errors.log');
 const MODES = ['claude', 'light', 'glm', 'tight'];            // L0..L3; 'glm' stays the L2 spelling
 const LEVEL_OF = { claude: 0, light: 1, glm: 2, tight: 3 };
-const GLM_MODES = ['glm', 'tight'];                            // L2/L3: `worker -p` runs the whole session on GLM; an interactive `worker` starts a Claude main session
+const GLM_MODES = ['glm', 'tight'];                            // L2/L3: `worker -p` runs the whole session on GLM; an interactive `worker` starts a main session (see the entry table above)
 const DEFAULTS = { glm_orchestrator_model: 'glm-5.4[1m]', glm_orchestrator_effort: 'medium', glm_effort: 'medium', glm_model: 'glm-5.4[1m]', glm_fast_model: 'glm-5.3-flash' };
 const entry = (process.env.CC_ROUTER_ENTRY || 'worker').toLowerCase();
 let args = process.argv.slice(2);
@@ -60,12 +64,15 @@ function kimiModel() { return process.env.KIMI_MODEL || readConf(true).kimi_mode
 function kimiBase() { return process.env.KIMI_BASE_URL || readConf(true).kimi_base_url || 'https://api.kimi.ai/coding/'; }
 // gpt: the local ccr-gpt router. Model, effort and base URL = env, else cc-router.json, else the default. `sol` and `astra` are
 // aliases of the two router ids; any other model value is used as given. The effort reaches the child as `--effort` (the router
-// turns it into the GPT reasoning effort) unless the caller passes its own.
+// turns it into the GPT reasoning effort) unless the caller passes its own. An interactive worker launch at tight (gptMain) is the
+// L3 main session: its defaults are astra at medium instead of sol at high. They are never exported: a `gpt -p` worker started
+// from inside that session keeps the sol default.
 const GPT_MODELS = { sol: 'codex,gpt-6.2-sol', astra: 'codex,gpt-6.2-astra' };
 const GPT_EFFORTS = ['low', 'medium', 'high'];
-function gptModel() { const m = process.env.GPT_MODEL || readConf(true).gpt_model || 'sol'; return GPT_MODELS[m] || m; }
+let gptMain = false;
+function gptModel() { const m = process.env.GPT_MODEL || readConf(true).gpt_model || (gptMain ? 'astra' : 'sol'); return GPT_MODELS[m] || m; }
 function gptEffort() {
-  const e = process.env.GPT_EFFORT || readConf(true).gpt_effort || 'high';
+  const e = process.env.GPT_EFFORT || readConf(true).gpt_effort || (gptMain ? 'medium' : 'high');
   if (!GPT_EFFORTS.includes(e)) die('GPT_EFFORT must be one of: ' + GPT_EFFORTS.join(', ') + ' (GPT_EFFORT or the gpt_effort value of ' + CONF_FILE + ')', 64);
   return e;
 }
@@ -126,8 +133,8 @@ function writeLevel(name) {
   if (target === SESSION_FILE) console.log('worker mode = ' + name + '   level L' + n + ' for this session (' + SID + '); other sessions unchanged. Use --level N --global for the machine default.' + NOSWITCH);
   else console.log('worker mode = ' + name + '   level L' + n + ' (' + name + '), machine default (' + MODE_FILE + '); running sessions that set their own level keep it.' + NOSWITCH);
 }
-// Review provider (opus|kimi|glm): the session file <STATUS_DIR>/<sid>.reviewer, else conf `reviewer`, else opus.
-const REVIEWERS = ['opus', 'kimi', 'glm'];
+// Review provider (opus|kimi|glm|gpt): the session file <STATUS_DIR>/<sid>.reviewer, else conf `reviewer`, else opus.
+const REVIEWERS = ['opus', 'kimi', 'glm', 'gpt'];
 function resolveReviewer() {
   const s = SID ? readWord(path.join(STATUS_DIR, SID + '.reviewer')) : '';
   if (REVIEWERS.includes(s)) return { value: s, src: 'session ' + SID };
@@ -191,13 +198,18 @@ function effective(provider, req) {
   const m = models(), r = (req || '').toLowerCase().replace(/\[.*$/, '');
   if (!r || r === 'sonnet' || r === 'opus') return glmMain(m); if (r === 'haiku') return m.fast; return req;
 }
-function logLaunch(provider, req, extra) {
+// The launch line's fields (no timestamp): logged at the launch, and again at the child's exit with exit= and dur_ms= added.
+// Never a command, a prompt or a key; a log failure never changes what the launch does.
+function launchFields(provider, req, extra) {
+  const headless = args.includes('-p') || args.includes('--print');
+  return ['entry=' + entry, 'provider=' + provider, 'asked=' + (req || '-'), 'model=' + effective(provider, req),
+    headless ? 'headless' : 'interactive'].concat(extra || [], 'cwd=' + process.cwd());
+}
+function appendLog(fields) {
   try {
     fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
     try { if (fs.statSync(LOG_FILE).size > 2 * 1024 * 1024) fs.renameSync(LOG_FILE, LOG_FILE + '.1'); } catch (_) {}
-    const headless = args.includes('-p') || args.includes('--print');
-    fs.appendFileSync(LOG_FILE, [new Date().toISOString(), 'entry=' + entry, 'provider=' + provider, 'asked=' + (req || '-'),
-      'model=' + effective(provider, req), headless ? 'headless' : 'interactive'].concat(extra || [], 'cwd=' + process.cwd()).join(' ') + '\n');
+    fs.appendFileSync(LOG_FILE, [new Date().toISOString()].concat(fields).join(' ') + '\n');
   } catch (_) {}
 }
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -428,7 +440,7 @@ function workerAdmin() {
     }
     if (!reason) die('no GLM peak or limit episode now; nothing to approve', 64);
     atomicWrite(FALLBACK_FILE, JSON.stringify({ until: new Date(until).toISOString(), reason, set: new Date(now.getTime()).toISOString() }) + '\n');
-    console.log('fallback approved: the Claude fallback writers pass at L2/L3 until ' + new Date(until).toISOString() + ' (' + reason + ').');
+    console.log('fallback approved: the Claude fallback writers pass at L2 until ' + new Date(until).toISOString() + ' (' + reason + ').');
     return true;
   }
   if (a0 === 'set') {
@@ -467,6 +479,12 @@ function workerAdmin() {
     console.log('glm_orchestrator_model = ' + c.glm_orchestrator_model + '   glm_model = ' + c.glm_model + '   glm_fast_model = ' + c.glm_fast_model); return true;
   }
   if (a0 === 'usage') return cmdUsage(args.slice(1));
+  if (a0 === 'routing-report' || a0 === 'routing-selftest') {
+    // Measurement (design §3b): the report, or the canned-payload self-test, as a child; stdio and exit code pass through.
+    const r = spawnSync(process.execPath, [path.join(__dirname, 'routing-report.js')]
+      .concat(a0 === 'routing-selftest' ? ['--selftest'] : args.slice(1)), { stdio: 'inherit' });
+    process.exit(r.status === null ? 1 : r.status);
+  }
   if (a0 === 'step0') return cmdStep0(args.slice(1));
   if (a0 === 'log') {
     const n = parseInt(args[1], 10) || 10;
@@ -478,12 +496,14 @@ function workerAdmin() {
     const { mode: md, src } = resolveMode();
     console.log('level           L' + LEVEL_OF[md] + ' (' + md + ')   (' + src + ')');
     console.log('mode            ' + md);
-    // What `worker` starts: at L2/L3 a Claude main session (GLM writes through `glm -p`); `worker -p` runs on GLM there.
-    const main = { glm: 'claude --model opus --effort medium', tight: 'claude --model sonnet --effort high' }[md];
-    const launch = process.env.ORCH_AMY_PROJECT === '1' ? 'claude --model sonnet --effort high   (interactive; Amy project: every level)'
-      : main ? main + '   (interactive; worker -p runs on GLM)' : 'claude   (the given arguments pass through)';
+    // What an interactive `worker` starts: L3 the gpt session (`--claude` picks the Claude main); L2 a Claude main session (GLM
+    // writes through `glm -p`); L1 plain Claude with the saver gate open; `worker -p` runs on GLM at L2/L3.
+    const glmLevel = md === 'glm' || md === 'tight';
+    const main = { glm: 'claude --model opus --effort medium', tight: 'gpt session (GPT astra, medium; GPT_MODEL / GPT_EFFORT win; worker --claude = claude --model sonnet --effort high)', light: 'claude   (the given arguments pass through; CC_WORKER_MODE=light)' }[md];
+    const launch = process.env.ORCH_AMY_PROJECT === '1' && md !== 'tight' ? 'claude --model sonnet --effort high   (interactive; Amy project: L0-L2)'
+      : main ? main + (glmLevel ? '   (interactive; worker -p runs on GLM)' : '') : 'claude   (the given arguments pass through)';
     console.log('worker launch   ' + launch);
-    console.log('orchestrator    ' + m.orch + (process.env.GLM_ORCHESTRATOR_MODEL ? '   (forced by GLM_ORCHESTRATOR_MODEL)' : main ? '   (a GLM session: glm, or worker -p)' : ''));
+    console.log('orchestrator    ' + m.orch + (process.env.GLM_ORCHESTRATOR_MODEL ? '   (forced by GLM_ORCHESTRATOR_MODEL)' : glmLevel ? '   (a GLM session: glm, or worker -p)' : ''));
     console.log('orch. effort    ' + m.effort + (process.env.GLM_ORCHESTRATOR_EFFORT ? '   (forced by GLM_ORCHESTRATOR_EFFORT)' : readConf(true).glm_orchestrator_effort ? '' : LEVEL_OF[md] === 3 ? '   (tight-mode default)' : ''));
     console.log('glm effort      ' + m.geffort + (process.env.GLM_EFFORT ? '   (forced by GLM_EFFORT)' : ''));
     console.log('glm model       ' + m.big + (process.env.GLM_MODEL ? '   (forced by GLM_MODEL)' : ''));
@@ -500,7 +520,7 @@ function workerAdmin() {
     return true;
   }
   if (a0 === 'router-help') {
-    console.log('worker --status | --mode | --level 0|1|2|3 [--global] | --set claude|light|glm|tight [--global] | --fallback-ok | --set-orchestrator-model <id> | --set-orchestrator-effort low|medium|high|xhigh|max | --set-effort low|medium|high|xhigh|max | --set-model <id> | --set-fast-model <id> | --set-kimi-model <id> | --reviewer [opus|kimi|glm] [--global] | --log [n] | --usage [since] [--json] | --step0 [since] [--json]\nanything else is passed to Claude Code unchanged, e.g.  worker -p "..." --model sonnet   (--fallback-ok: approve the Claude fallback until the GLM peak window or the 5-hour limit ends; exit 64 outside both)'); return true;
+    console.log('worker --status | --mode | --level 0|1|2|3 [--global] | --set claude|light|glm|tight [--global] | --fallback-ok | --set-orchestrator-model <id> | --set-orchestrator-effort low|medium|high|xhigh|max | --set-effort low|medium|high|xhigh|max | --set-model <id> | --set-fast-model <id> | --set-kimi-model <id> | --reviewer [opus|kimi|glm|gpt] [--global] | --log [n] | --usage [since] [--json] | --step0 [since] [--json] | --routing-report [--since|--all-projects|--out <file>] | --routing-selftest\nworker --claude <claude args>: at tight (L3) a Claude main session instead of the gpt one; elsewhere the flag does nothing\nanything else is passed to Claude Code unchanged, e.g.  worker -p "..." --model sonnet   (--fallback-ok: approve the Claude fallback until the GLM peak window or the 5-hour limit ends; exit 64 outside both)'); return true;
   }
   return false;
 }
@@ -527,19 +547,25 @@ else if (entry === 'split') {   // the main session stays on the Claude subscrip
   provider = 'claude';
 } else {
   if (workerAdmin()) { process.exit(0); }
+  // `worker --claude`: at tight a Claude main session instead of the gpt one; at other levels accepted, no effect. Never reaches the child.
+  const claudeFlag = args.includes('--claude');
+  if (claudeFlag) args = args.filter(a => a !== '--claude');
   const rm = resolveMode();
-  // L2/L3: a print launch runs on GLM as before; an interactive one starts a Claude main session, and GLM writes through `glm -p`.
-  // An Amy project (ORCH_AMY_PROJECT=1, set by the orchestrator app): an interactive main session is Sonnet at high at every level.
-  const amy = process.env.ORCH_AMY_PROJECT === '1' && !PRINT;
-  const main = GLM_MODES.includes(rm.mode) && !PRINT;
-  provider = GLM_MODES.includes(rm.mode) && !main ? 'glm' : 'claude';
+  // L2/L3: a print launch runs on GLM as before; an interactive one is a main session. L3: the gpt session (astra, medium) unless
+  // `--claude` asks for the Claude main (Sonnet high; GLM writes through `glm -p`). L2: that Claude main (Opus medium).
+  // An Amy project (ORCH_AMY_PROJECT=1, set by the orchestrator app): an interactive main session is Sonnet at high at L0-L2.
+  const main = GLM_MODES.includes(rm.mode) && !PRINT && (rm.mode === 'glm' || claudeFlag);
+  const amy = process.env.ORCH_AMY_PROJECT === '1' && !PRINT && rm.mode !== 'tight';
+  gptMain = !PRINT && rm.mode === 'tight' && !claudeFlag;
+  provider = gptMain ? 'gpt' : GLM_MODES.includes(rm.mode) && !main ? 'glm' : 'claude';
   if (rm.src.startsWith('session')) sessionMode = rm.mode;
+  // L2/L3 Claude main and L1: CC_WORKER_MODE opens the saver gate and pins the level for the session.
+  if (!PRINT && (main || rm.mode === 'light')) workerMode = rm.mode;
   if (main || amy) {
     // L2: Opus at medium effort; L3 and an Amy project: Sonnet at high. The caller's own --model / --effort win.
     const [model, effort] = amy || rm.mode === 'tight' ? ['sonnet', 'high'] : ['opus', 'medium'];
     if (!modelArg(args)) args = ['--model', model].concat(args);
     if (!args.some(a => a === '--effort' || a.startsWith('--effort='))) args = args.concat(['--effort', effort]);
-    if (main) workerMode = rm.mode;
   }
 }
 
@@ -554,7 +580,7 @@ if (provider === 'glm' && process.env.CC_GLM_PEAK_OK !== '1') {
     try { fs.mkdirSync(path.dirname(log), { recursive: true }); fs.appendFileSync(log, now.toISOString() + ' entry=' + entry + '\n'); } catch (_) {}
     die('GLM refused: Z.ai peak window 14:00-18:00 UTC+8 (' + fmtLocal(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 6))) +
         '-' + fmtLocal(new Date(peakEnd(now))) + ' local) costs 3x quota. ' +
-        'Run the task on the gpt launcher instead (gpt -p, same brief on stdin): GPT_MODEL=astra for critical work and work that would have run on glm_model (GLM-5.4), GPT_MODEL=sol for the rest. If gpt is unreachable or at its limit: use kimi; at saver level L2/L3 then stop here and post the fallback card, and after the owner approves run worker --fallback-ok (the Claude fallback writers pass until the window ends); at L0/L1 wait for the window to end, or ask Amy. Never retry on GLM inside the window. Set CC_GLM_PEAK_OK=1 to override.', 75);
+        'Run the task on the gpt launcher instead (gpt -p, same brief on stdin): GPT_MODEL=astra for critical work and work that would have run on glm_model (GLM-5.4), GPT_MODEL=sol for the rest. If gpt is unreachable or at its limit: use kimi; at saver level L2 then stop here and post the fallback card, and after the owner approves run worker --fallback-ok (the Claude fallback writers pass until the window ends); at L1 and L3 the task parks, with ONE info card per episode on a Claude main (worker --fallback-ok opens nothing there); at L0 wait for the window to end, or ask Amy. Never retry on GLM inside the window. Set CC_GLM_PEAK_OK=1 to override.', 75);
   }
 }
 
@@ -605,7 +631,7 @@ if (provider === 'glm') {
   if (!asked) env.ANTHROPIC_MODEL = m;
 }   // provider === 'claude': plain Claude Code on the subscription; env already scrubbed of ANTHROPIC_*
 if (sessionMode) env.BAJZI_SESSION_LEVEL = sessionMode;   // sets the level, never opens the saver gate
-if (workerMode) env.CC_WORKER_MODE = workerMode;   // an interactive worker launch at L2/L3: opens the saver gate and pins the level for the session
+if (workerMode) env.CC_WORKER_MODE = workerMode;   // an interactive worker launch at L1/L2/L3: opens the saver gate and pins the level for the session
 if (insideClaude) env.CC_ROUTER_WORKER = '1';   // B2: tells a Claude-spawned `glm -p` worker from a main session
 
 const PLATFORM = process.env.CC_ROUTER_PLATFORM || process.platform;   // test seam: the platform the split entry sees
@@ -773,8 +799,12 @@ function guardPermissions() {
 }
 if (provider !== 'claude') marker = guardPermissions();
 
-logLaunch(provider, asked, [marker].concat(zaiTok).filter(Boolean));
-const exe = claudeExe();
+const logged = launchFields(provider, asked, [marker].concat(zaiTok).filter(Boolean));
+appendLog(logged);
+const exe = claudeExe(), startedAt = Date.now();
+// One line at the child's exit: the launch's fields plus exit=<code> dur_ms=<n>. Once; a log failure never changes the exit code.
+let exitLogged = false;
+const logExit = code => { if (!exitLogged) { exitLogged = true; appendLog(logged.concat(['exit=' + code, 'dur_ms=' + (Date.now() - startedAt)])); } };
 
 // --- tapped output (print launches only; an interactive session keeps stdio inherit) ---
 // The child's bytes reach our stdout/stderr unchanged and on the fly, while they are read as text.
@@ -791,7 +821,7 @@ const limitHit = inner => {
   const [y, mo, d, h, mi, s] = t ? t[1].split(/[- :]/).map(Number) : [];
   const until = t ? new Date(Date.UTC(y, mo - 1, d, h - 8, mi, s)) : null;   // ponytail: Z.ai reset time read as UTC+8; confirm with a second sample
   if (until) try { fs.mkdirSync(path.dirname(LIMIT_FILE), { recursive: true }); fs.writeFileSync(LIMIT_FILE, JSON.stringify({ reset_at: until.toISOString(), seen: new Date(routerNow().getTime()).toISOString() }) + '\n'); } catch (_) {}
-  process.stderr.write('[glm] GLM 5-hour limit' + (until ? ' until ' + until.toISOString() : '') + ' -- post the fallback card (worker --fallback-ok after approval)\n');
+  process.stderr.write('[glm] GLM 5-hour limit' + (until ? ' until ' + until.toISOString() : '') + ' -- at saver level L2 post the fallback card for a Claude writer or reviewer step (worker --fallback-ok after approval); at L1 and L3 the task parks, with ONE info card per episode on a Claude main\n');
 };
 // Kimi: the last 40 output lines (each capped) of a failed launch go to kimi-errors.log.
 let tail = '';
@@ -812,7 +842,7 @@ const read = text => {
 
 const child = spawn(exe, PREFIX.concat(args), { stdio: tapped ? ['inherit', 'pipe', 'pipe'] : 'inherit', env });
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { try { child.kill(s); } catch (_) {} });
-child.on('error', e => die('cannot start ' + exe + ': ' + e.message, 127));
+child.on('error', e => { logExit(127); die('cannot start ' + exe + ': ' + e.message, 127); });
 // The router ends with the child's own status (76 when the GLM limit was seen). A tapped launch is judged at `close`, after the last
 // byte was read (`exit` can come before it), and ends once every byte left our streams: process.exit() would cut a pending write.
 let own = null, status = null, pending = 0, closed = false;   // own: the child's own status once it ended
@@ -827,6 +857,7 @@ const finish = () => {
     } catch (_) {}
   }
   status = limitSeen ? 76 : own;
+  logExit(status);
   flush();
 };
 if (tapped) for (const [src, dst] of [[child.stdout, process.stdout], [child.stderr, process.stderr]]) {

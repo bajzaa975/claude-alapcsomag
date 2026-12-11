@@ -1,20 +1,28 @@
 'use strict';
-// PreToolUse saver guard: a session at L2/L3 that runs on Claude may not write code itself; writing is GLM's job
-// (`glm -p`). Active only with the saver gate open (CC_WORKER_MODE set, or day-run on: the same
-// rule as lib-saver-level.sh:saver_resolve) and an Anthropic provider: the write rules need
-// level >= 2, the Agent rule (no Claude writer sub-agent) level >= 1. "Runs on Claude" is the provider (the host of
-// ANTHROPIC_BASE_URL), never a model name: the main session is blocked whatever model it has (Opus at L2, Sonnet at L3),
-// and the main thread is the hook input without agent_id/agent_type. One exception at L2 and L3, the card-gated
-// fallback: while ~/.claude/bajzi/fallback-ok.json has `until` in the future (the owner approved a GLM peak or limit
-// episode: worker --fallback-ok), the Claude fallback writers (FALLBACK_WRITERS) pass with model haiku or sonnet stated
-// on the dispatch (sonnet only at L3), and such a sub-agent's own Edit/Write passes. Edit/Write
-// outside runtime/, ~/.claude/ and tmpdir, a writing sub-agent, and an obvious Bash/PowerShell file
-// write are denied; a shell target and the destination of a cp/mv may lie under <project>/runtime/ (review briefs,
-// test output). The shell scan is skipped with BAJZI_SANDBOX=1: a Linux `split` session, where the OS sandbox
-// judges shell writes. `worker --level/--set` is denied always (the user types `! worker --level N`); `worker
-// --fallback-ok` is no level change and passes. L0 is the all-Claude override. Idle (non-Anthropic provider, closed
-// gate, level < 2 for the write rules, < 1 for the Agent rule) the guard still refuses a write to a worker-mode file.
-// Inside the Z.ai peak window a block stays a block; its log line says cause=peak. Every deny appends a line to
+// PreToolUse saver guard: a session that runs on Claude follows its saver level's table because the guard refuses what
+// the table forbids. Active only with the saver gate open (CC_WORKER_MODE set, or day-run on: the same rule as
+// lib-saver-level.sh:saver_resolve) and an Anthropic provider. "Runs on Claude" is the provider (the host of
+// ANTHROPIC_BASE_URL), never a model name: the main session is blocked whatever model it has, and the main thread is
+// the hook input without agent_id/agent_type. Refusal 1 (Agent/Task) and refusal 2 (Edit/Write outside runtime/,
+// ~/.claude/ and tmpdir, an obvious Bash/PowerShell file write) from level 1 up:
+// Refusal 3 (bulk work on the main thread only, L1-L3): a Read of a file over 300 lines without limit 300 or less, a Grep/Glob
+// over the whole project, a test/lint/build runner, a whole-file read in the shell. Warn mode (the default) allows and logs
+// cause=warn; <home>/.claude/bajzi/saver-refusal3 with `deny` on its first line turns it into a deny. Lines starting with glm,
+// gpt, kimi, worker, claude -p or git are never flagged.
+// - L1, and a Claude main at L3 (both run the L1 table): no Claude helper at all, main thread or sub-agent, the only
+//   exceptions the plan critic on Fable (the harm-plan verdict needs it) and a web-fetch on Haiku (it only reads pages);
+//   worker --fallback-ok opens nothing there.
+// - L2: the read-only helpers of the table (Explore/Plan and web-fetch on Haiku, bajzi:reviewer, bajzi:plan-critic) and
+//   the card-gated fallback: while ~/.claude/bajzi/fallback-ok.json has `until` in the future (the owner approved a GLM
+//   peak or limit episode: worker --fallback-ok), the Claude fallback writers (FALLBACK_WRITERS) pass with model haiku or
+//   sonnet stated on the dispatch, and such a sub-agent's own Edit/Write passes.
+// Notes in .md files and the data files the owner lists pass at every level (dataOk); a shell target and the destination
+// of a cp/mv may lie under <project>/runtime/ (review briefs, test output). The shell scan is skipped with
+// BAJZI_SANDBOX=1: a Linux `split` session, where the OS sandbox judges shell writes. `worker --level/--set` is denied
+// always (the user types `! worker --level N`); `worker --fallback-ok` is no level change and passes. L0 is the
+// all-Claude override. Idle (non-Anthropic provider, closed gate, level 0) the guard still refuses a write to a
+// worker-mode file. Inside the Z.ai peak window a block stays a block; its log line says cause=peak. Every deny, every
+// Agent/Task dispatch that passes at L1-L3 and one heartbeat per session append a line to
 // <project>/runtime/routing-violations.log (project = CLAUDE_PROJECT_DIR, else cwd). Stdlib only; fails open.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -25,16 +33,19 @@ const { peakStatus } = require('./lib/peak');
 
 const RULE = 'saver-guard';
 const EDIT_TOOLS = /^(?:Edit|Write|MultiEdit|NotebookEdit)$/;
-const BUILTIN_AGENTS = new Set(['Explore', 'Plan', 'claude-code-guide']);   // case-sensitive
-const BAJZI_AGENTS = new Set(['bajzi:reviewer', 'bajzi:plan-critic']);   // case-insensitive; read-only at every saver level
+const BAJZI_AGENTS = new Set(['bajzi:reviewer', 'bajzi:plan-critic']);   // case-insensitive; L2 only (the plan critic at L1/L3 on Fable alone)
 // The Claude fallback writers, card-gated: during a GLM peak or limit episode the owner approves them (worker --fallback-ok
-// writes ~/.claude/bajzi/fallback-ok.json) and they pass at L2 and L3 until the episode ends (fallbackOpen). Model haiku or
-// sonnet stated on the dispatch at L2 (an id of theirs too), sonnet only at L3: no model or opus is refused. Without a valid
-// marker they are refused like every other writer, at every level. The same names, read from `agent_type`, let that
-// sub-agent's own Edit/Write through (inside the project only): a writer that may be dispatched may write.
+// writes ~/.claude/bajzi/fallback-ok.json) and they pass at L2 until the episode ends (fallbackOpen). Model haiku or
+// sonnet stated on the dispatch (an id of theirs too): no model or opus is refused. Without a valid marker they are
+// refused like every other writer, and at L1 and L3 always (the L1 table has no Claude helper). The same names, read
+// from `agent_type`, let that sub-agent's own Edit/Write through at L2 (inside the project only): a writer that may be
+// dispatched may write.
 const FALLBACK_WRITERS = /(?:^|:)(?:implementer|implementer-risk|fixer)$/i;
-const FALLBACK_MODEL = /^(?:claude-)?(?:haiku|sonnet)(?:-\d.*)?(?:\[1m\])?$/i;   // haiku, sonnet, an id of theirs, the [1m] suffix; nothing else
-const L3_FALLBACK_MODEL = /^(?:claude-)?sonnet(?:-\d.*)?(?:\[1m\])?$/i;
+// A model family word, an id of theirs, the [1m] suffix; nothing else (haikux, haiku,opus: refused).
+const family = f => new RegExp(`^(?:claude-)?(?:${f})(?:-\\d.*)?(?:\\[1m\\])?$`, 'i');
+const FALLBACK_MODEL = family('haiku|sonnet');
+const HAIKU_MODEL = family('haiku');   // Explore/Plan and web-fetch: read-only, on Haiku only
+const FABLE_MODEL = family('fable');   // the plan critic at L1 and at L3 on a Claude main
 const WS = /[ \t\n\v\f\r]/g;
 const WORKER_LEVEL = /(?:^|[\s;&|(`'"/\\])(?:worker(?:\.cmd)?|cc-router(?:\.js)?)(?=[\s;&|)`'"]|$)[^;&|\n]*?(?<![\w-])(?:--?)?(?:level|set)(?![-\w])/i;
 const SEP = String.raw`(?:^|[\s;&|(])`;   // a command word starts the text or follows a space/separator
@@ -53,12 +64,46 @@ const PS_PATH_OPT = /^-(?:Path|LiteralPath|FilePath)$/i;
 const HEREDOC = /(?<!<)<<-?(?!<)[ \t]*(['"]?)([A-Za-z_]\w*)\1[^\n]*[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g;   // terminated only: an unterminated <<WORD strips nothing
 const CODE_DIRS = new Set(['skills', 'agents', 'commands', 'hooks']);   // a .md here is plugin code (prompts, hooks), never a note
 const SINKS =/^(?:\/dev\/null|&[\d-]|\$null)$/i;
+// Refusal 3: a test/lint/build runner as the command word (after leading env assignments and `cd <dir> &&`), and the command words never flagged.
+const RUNNER = /^(npm|pnpm|yarn) (run )?(test|lint|build)|^(node --test|pytest|ruff|eslint|tsc|make|cargo (test|build)|go test|shellcheck|bash \S*tests?\/)/;
+const NEVER_BULK = /^(?:glm|gpt|kimi|worker|git)$/;
+const NOT_TEXT = /\.(?:pdf|png|jpe?g|gif|webp|ico|bmp|zip|gz)$/i;   // read as an image or an archive: its bytes are no line count
+const BULK = { a: 'a Read of a whole file over 300 lines', b: 'a Grep/Glob over the whole project', c: 'a test, lint or build run', d: 'a whole file over 300 lines read in the shell' };
 
-const blockedReason = n => `saver-guard: this session is at L${n} but runs on Claude. Writing code is GLM's job here: run it as glm -p with the brief on stdin (Bash run_in_background). Risk slices (Tier 1) and debugging: glm -p on glm_model (glm-5.4). GLM peak or limit: the owner approves on a card, then run worker --fallback-ok, and the Claude fallback writers pass until the episode ends: bajzi:implementer, bajzi:implementer-risk or bajzi:fixer with model haiku or sonnet stated on the dispatch (at L3 sonnet only; never without a model, never opus). Shell writes reach <project>/runtime/ (review briefs, test output). A design doc or spec you author yourself: write it under runtime/ (allowed), then have glm -p copy it byte-for-byte to its place (cp, then cmp). Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md) and files the owner lists in ~/.claude/bajzi/saver-data-paths are allowed. Owner override: type ! worker --level 0 in the prompt.`;
-// The same deny at L1, where only the Agent rule is live (a main-thread code write passes, no fallback writer ever does): the L2/L3 text would
-// send the session through a card approval that still ends in this deny. GLM down: the task parks behind the owner's card, then the main session does it itself.
-const L1_AGENT_REASON = 'saver-guard: this session is at L1 (light), where a Claude writer sub-agent is refused, in the Z.ai peak window as outside it: code goes to glm -p with the brief on stdin (Bash run_in_background; a Tier 1 slice and debugging on glm_model, glm-5.4). When GLM is down (exit 75, the peak window, or 76, the 5-hour limit) the task parks and ONE owner card is posted per episode; after the owner approves, the main session does the task itself in its own thread, never a writer agent. Owner override: type ! worker --level 0 in the prompt.';
+const blockedReason = n => `saver-guard: this session is at L${n} but runs on Claude. Writing code is GLM's job here: run it as glm -p with the brief on stdin (Bash run_in_background). Risk slices (Tier 1) and debugging: glm -p on glm_model (glm-5.4). GLM peak or limit: the owner approves on a card, then run worker --fallback-ok, and the Claude fallback writers pass until the episode ends: bajzi:implementer, bajzi:implementer-risk or bajzi:fixer with model haiku or sonnet stated on the dispatch (never without a model, never opus). Shell writes reach <project>/runtime/ (review briefs, test output). A design doc or spec you author yourself: write it under runtime/ (allowed), then have glm -p copy it byte-for-byte to its place (cp, then cmp). Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md) and files the owner lists in ~/.claude/bajzi/saver-data-paths are allowed. Owner override: type ! worker --level 0 in the prompt.`;
+// L1, and a Claude main at L3 (the L1 table, unchanged): the L2 text would send the session through a card approval that
+// still ends in this deny. The texts name the ready worker forms of their table row; {{WORKER_SETTINGS}} is the package
+// deny list when the guard can find it, the placeholder as is when it cannot.
+const denyList = env => [env.CLAUDE_PLUGIN_ROOT, path.join(__dirname, '..', '..')].filter(Boolean).map(r => path.join(r, 'lib', 'worker-deny.settings.json')).find(f => fs.existsSync(f)) || '{{WORKER_SETTINGS}}';
+const WORKER_FORMS = env => `FLASH: glm -p --permission-mode bypassPermissions --settings "${denyList(env)}" --model haiku --effort high "<task>". GPT: GPT_MODEL=sol GPT_EFFORT=low gpt -p --permission-mode bypassPermissions --settings "${denyList(env)}" "<task>".`;
+const G54_FORM = env => `G54: glm -p --permission-mode bypassPermissions --settings "${denyList(env)}" --effort high "<task>".`;
+const PARK = 'GLM down (exit 75, the peak window, or 76, the 5-hour limit): GPT. GLM and GPT both down: the task parks and ONE info card is posted per episode; never a Claude helper, and worker --fallback-ok opens nothing here. Owner override: type ! worker --level 0 in the prompt.';
+const tableReason = (n, word, env) => `saver-guard: this session is at L${n} (${word}) but runs on Claude, so it writes no code itself: code goes to a headless worker. ${WORKER_FORMS(env)} Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md), files the owner lists in ~/.claude/bajzi/saver-data-paths, <project>/runtime/, ~/.claude and the tmpdir are allowed. ${PARK}`;
+// The deny of an Agent/Task call at L1 and at L3 on a Claude main, by the class of helper asked for.
+const HELPER_CLASS = {
+  'bajzi:plan-critic': 'a plan critic: only bajzi:plan-critic with model fable passes here (Fable, at L1 and L3; the harm-plan verdict needs Fable)',
+  'bajzi:reviewer': 'a Claude reviewer',
+  'claude-code-guide': 'a Claude guide helper',
+  'explore': 'a Claude search helper', 'plan': 'a Claude planning helper',
+  'web-fetch': 'a web-fetch on anything but Haiku (the same call with model haiku passes here)',
+};
+// A writer's work is a code write, and refusal 2 denies that on the main thread here: a writer's text sends the work to a headless worker
+// alone. Each other class names its table row: the reviewer the Kimi external path, the plan critic its G54 fallback, the readers the
+// own-thread way out (a read of <= 300 lines, a note) or the flash rung.
+const r1Reason = (n, word, env, type) => {
+  const t = typeof type === 'string' ? type : ''; const low = t.toLowerCase(); const writer = FALLBACK_WRITERS.test(t);
+  const route = low === 'bajzi:reviewer' ? 'Reviews here run on the Kimi external reviewer (dispatch.md `## External reviewer`), effort high, Tier 1 max.'
+    : low === 'bajzi:plan-critic' ? `Its fallback G54 high -> park: ${G54_FORM(env)}`
+    : writer ? `Hand it to a headless worker: ${WORKER_FORMS(env)}`
+    : `Do it in this thread (files <= 300 lines), or ${WORKER_FORMS(env)}`;
+  return `saver-guard: this session is at L${n} (${word}) but runs on Claude: this is ${writer ? 'a Claude writer sub-agent' : HELPER_CLASS[low] || 'a Claude sub-agent'}, refused here whatever its model, in the Z.ai peak window as outside it. ${route} ${PARK}`;
+};
 const GPT_BUILDER_REASON = 'saver-guard: a headless GPT builder runs alone: do the work yourself in this session, never start a sub-agent (Agent/Task).';
+const bulkReason = (n, word, env, line) => `saver-guard: this session is at L${n} (${word}) but runs on Claude, so its main thread does no bulk work itself: ${BULK[line]} goes to a headless worker. ${WORKER_FORMS(env)} Read a long file with limit 300 or less, search with a path inside the project. Owner override: type ! worker --level 0 in the prompt.`;
+// Refusal 3 mode from <home>/.claude/bajzi/saver-refusal3 (a protected file, the owner writes it): `deny` on the first line denies, anything else or a missing file warns.
+function refusal3Deny(claude) {
+  try { return fs.readFileSync(path.join(claude, 'bajzi', 'saver-refusal3'), 'latin1').split('\n')[0].replace(WS, '').toLowerCase() === 'deny'; } catch { return false; }
+}
 // The fallback marker (worker --fallback-ok writes {until, reason, set}): open only while it exists with `until` in the future.
 function fallbackOpen(home, nowMs) {
   try { const u = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'bajzi', 'fallback-ok.json'), 'utf8')).until; return typeof u === 'string' && Date.parse(u) > nowMs; } catch { return false; }
@@ -141,6 +186,79 @@ const stripHeredoc = cmd => cmd.replace(HEREDOC, m => m.split('\n')[0]);
 // Quoted text goes inert: its metacharacters go, its whitespace becomes `_` (so `-m "a -> b"`
 // holds no redirect, while a quoted redirect target still resolves to a path).
 const inert = cmd => cmd.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, q => q.slice(1, -1).replace(/[<>|;&]/g, '').replace(/\s/g, '_'));
+
+// Lines of a text file, or -1 when there is nothing to count: missing, not a regular file, under 8 KB, a read error. At most 2 MB is read.
+function lineCount(f) {
+  try {
+    const st = fs.statSync(f);
+    if (!st.isFile() || st.size < 8192 || NOT_TEXT.test(f)) return -1;
+    const buf = Buffer.alloc(Math.min(st.size, 2 << 20));
+    const fd = fs.openSync(f, 'r');
+    let n;
+    try { n = fs.readSync(fd, buf, 0, buf.length, 0); } finally { fs.closeSync(fd); }
+    let lines = 0;
+    for (let i = 0; i < n; i++) if (buf[i] === 10) lines++;
+    return n > 0 && n === st.size && buf[n - 1] !== 10 ? lines + 1 : lines;   // a last line without its newline is a line too
+  } catch {
+    return -1;
+  }
+}
+const big = f => lineCount(f) > 300;
+// A shell text without its leading env assignments and `cd <dir> &&`, its command word without a directory.
+const LEAD = /^(?:[A-Za-z_]\w*=\S*\s+|cd\s+\S+\s*&&\s*)/;
+function lead(text) {
+  let s = text.replace(/^[({\x60]+/, '').trim();
+  for (let m; (m = LEAD.exec(s));) s = s.slice(m[0].length);
+  return s.replace(/^\S+/, w => w.replace(/^.*[\\/]/, ''));
+}
+
+// ponytail: a token heuristic over the command text, not a shell parser: a read behind another command word (`echo $(cat
+// big.js)`, `sudo cat`, `xargs`) is not seen. A real parser if the warning week's log shows it matters. Returns {line, word?}
+// (a: Read of a file over 300 lines, b: a Grep/Glob with no path or the project root, c: a runner command word, d: a whole-file
+// read in the shell) or null. A file whose line count cannot be told is never a hit.
+function bulk(tool, ti, roots, abs) {
+  if (tool === 'Read') {
+    if (typeof ti.file_path !== 'string' || (ti.limit != null && Number(ti.limit) <= 300)) return null;
+    return big(abs(ti.file_path)) ? { line: 'a' } : null;
+  }
+  if (tool === 'Grep' || tool === 'Glob') {
+    return typeof ti.path !== 'string' || !ti.path || forms(abs(ti.path)).some(k => roots.includes(k)) ? { line: 'b' } : null;
+  }
+  if (typeof ti.command !== 'string') return null;
+  const text = inert(stripHeredoc(ti.command));
+  const head = lead(text);
+  const word = head.split(/\s+/)[0];
+  // never flagged: a worker line, `claude -p`, a git line
+  if (NEVER_BULK.test(word) || (word === 'claude' && /^claude\s+-p(?:\s|$)/.test(head))) return null;
+  const run = RUNNER.exec(head);
+  if (run) return { line: 'c', word: run[0].split(/\s+/)[0] };
+  for (const seg of text.split(/[;&|\r\n]+/)) {
+    const toks = lead(seg).split(/\s+/).filter(Boolean);
+    const opnds = toks.slice(1).filter(t => !t.startsWith('-'));
+    const w = toks[0];
+    if (w === 'cat' || w === 'less' || w === 'more') { if (opnds.some(f => big(abs(f)))) return { line: 'd' }; } else if (w === 'head' || w === 'tail') {
+      let n = 0;
+      for (let i = 1; i < toks.length; i++) {
+        const m = /^-(?:n)?(\d+)$/.exec(toks[i]) || (toks[i] === '-n' && /^(\d+)$/.exec(toks[i + 1] || ''));
+        if (m) n = Math.max(n, Number(m[1]));
+      }
+      if (n > 300 && opnds.some(f => big(abs(f)))) return { line: 'd' };   // no -n: the default 10 lines, never a hit
+    } else if (w === 'sed' && toks.some(t => /^-[a-zA-Z]*n[a-zA-Z]*$/.test(t) || /^--(quiet|silent)$/.test(t))) {
+      const files = [];
+      let own = true;   // without -e/-f the first operand is the script, not a file
+      for (let i = 1; i < toks.length; i++) {
+        if (/^(?:-[a-zA-Z]*[ef]|--expression|--file)$/.test(toks[i])) { own = false; i++; continue; }
+        if (!toks[i].startsWith('-')) files.push(toks[i]);
+      }
+      if (own) files.shift();
+      const last = Math.max(0, ...files.map(f => lineCount(abs(f))));   // `$` is the last line of the file
+      for (const m of toks.join(' ').matchAll(/(\d+|\$),(\d+|\$)/g)) {
+        if ((m[2] === '$' ? last : Number(m[2])) - Number(m[1]) + 1 > 300) return { line: 'd' };
+      }
+    }
+  }
+  return null;
+}
 
 // The name a link is created at, never its source: `ln SRC NAME` -> NAME; `ln SRC` -> basename(SRC); `ln SRC... DIR` -> DIR and
 // DIR/basename(each SRC); `-t DIR` -> DIR/basename(each SRC). An unclear form counts every operand (fail closed).
@@ -228,19 +346,43 @@ function shellWrites(cmd, allowed, protectedPath, unresolved = () => false, same
   return hit;
 }
 
-function logLine(proj, now, word, cause, tool) {
+// One line of <project>/runtime/routing-violations.log: the fields that were always there first (level, cause), then the
+// keys of kv that have a value. A value never carries whitespace (a tool_input string cannot forge a line or a key).
+function logLine(proj, now, word, cause, kv) {
   try {
     const dir = path.join(proj, 'runtime');
-    fs.mkdirSync(dir, { recursive: true });
+    if (!fs.existsSync(dir)) return;   // never creates <project>/runtime/: a project without it may not ignore it in git
     const ts = now.toISOString().replace(/\.\d{3}Z$/, 'Z');
-    fs.appendFileSync(path.join(dir, 'routing-violations.log'), `${ts}\tlevel=${word}\tcause=${cause}\ttool=${tool}\n`);
+    const tail = Object.keys(kv).filter(k => kv[k] !== undefined && kv[k] !== '').map(k => `${k}=${String(kv[k]).replace(/\s+/g, '_')}`);
+    fs.appendFileSync(path.join(dir, 'routing-violations.log'), `${ts}\tlevel=${word}\tcause=${cause}\t${tail.join('\t')}\n`);
   } catch {
     // fail open: the log is a counter, never a reason to change the decision
   }
 }
 
+// The measurement heartbeat: once per session, on the guard's first call, a line even at L0 or with the gate closed, so a
+// session that never tripped a rule is still counted. The marker is <status dir>/<SAFE_ID session id>.hb, the dir as
+// session-status.js resolves it (`home` standing in for os.homedir(), as for the level file). One existsSync per call;
+// any failure is silent.
+function heartbeat(env, home, proj, now, word, sid, src, gate, anthropic) {
+  try {
+    const ss = require('./lib/session-status');
+    if (typeof sid !== 'string' || !ss.SAFE_ID.test(sid)) return;
+    const f = path.join(ss.statusDir(Object.assign({}, env, { BAJZI_HOME: env.BAJZI_HOME || home })), `${sid}.hb`);
+    if (fs.existsSync(f)) return;
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    let version = 'unknown';
+    try { version = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '.claude-plugin', 'plugin.json'), 'utf8')).version; } catch { /* unknown */ }
+    fs.writeFileSync(f, '', { flag: 'wx' });   // the marker first: a lost heartbeat at worst, never one per call
+    logLine(proj, now, word, 'heartbeat', { src, gate: gate ? 'open' : 'closed', host: anthropic ? 'anthropic' : 'other', version, sid });
+  } catch {
+    // silent: the measurement never changes a decision
+  }
+}
+
 // null (allow) or {kind:'deny', rule, reason}. Any internal error is null (fail open).
 function check(input, { env = process.env, home = os.homedir(), now = new Date(), tmpdir = os.tmpdir(), posixTmp = process.platform === 'win32' ? '' : '/tmp' } = {}) {
+  let seen = null;   // what the catch needs to log cause=error
   try {
     if (!input || typeof input !== 'object') return null;
     const tool = input.tool_name;
@@ -250,31 +392,37 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
     const isEdit = EDIT_TOOLS.test(tool);
     const isAgent = tool === 'Agent' || tool === 'Task';
     const isShell = tool === 'Bash' || tool === 'PowerShell';
-    if (!isEdit && !isAgent && !isShell) return null;
+    const isRead = tool === 'Read' || tool === 'Grep' || tool === 'Glob';
+    if (!isEdit && !isAgent && !isShell && !isRead) return null;
 
     const host = hostOf(env.ANTHROPIC_BASE_URL);
     const proj = String(env.CLAUDE_PROJECT_DIR || '') || cwd;
     const gate = String(env.CC_WORKER_MODE || '').replace(WS, '') !== '' || dayRunOn(proj, home);
-    const { level, word } = resolveLevel({ env, home, sessionId: input.session_id, cwd: proj });
-    // Idle (non-Anthropic provider, gate closed, level < 2): refuses a write to a worker-mode file (a `claude` planted there while the guard sleeps
+    const { level, word, src } = resolveLevel({ env, home, sessionId: input.session_id, cwd: proj });
+    const sid = typeof input.session_id === 'string' ? input.session_id : '';
+    seen = { proj, word, tool, sid };
+    // Idle (non-Anthropic provider, gate closed, level 0): refuses a write to a worker-mode file (a `claude` planted there while the guard sleeps
     // would outrank the owner's later `worker --level N --global`) and, failing closed, an Edit to a device-prefixed or unresolvable target and a
     // shell write to a device-prefixed target or to an unresolvable target that is not a remove/move/copy/link argument.
-    // The Agent rule is the only one active at L1 (main-thread edits stay allowed there): Claude keeps the main agent
-    // and Haiku search only, so a Claude writer sub-agent is refused from level 1 up.
-    const off = (host !== null && host !== 'anthropic.com' && !host.endsWith('.anthropic.com')) || !gate;
-    const idle = off || level < 2;
-    const blocked = (reason, cause = 'blocked') => {   // a headless GPT builder is refused below, before the Edit/shell paths use it
-      logLine(proj, now, word, cause, tool);
+    // The non-Anthropic idleness is kept on purpose: a GPT or GLM main session and its sub-agents (read-only helpers included) rely on it,
+    // never being refused by these rules.
+    const anthropic = host === null || host === 'anthropic.com' || host.endsWith('.anthropic.com');
+    heartbeat(env, home, proj, now, word, sid, src, gate, anthropic);
+    const off = !anthropic || !gate;
+    const idle = off || level < 1;   // refusals 1 and 2 are live together from level 1 up
+    const agentKv = () => ({ agent: typeof (isAgent ? ti.subagent_type : input.agent_type) === 'string' ? (isAgent ? ti.subagent_type : input.agent_type) : undefined, model: isAgent && typeof ti.model === 'string' ? ti.model.trim() : undefined });   // a dispatch: the type and model asked for; a sub-agent's own call: its type
+    const blocked = (reason, rule, cause = 'blocked', more) => {   // a headless GPT builder is refused below, before the Edit/shell paths use it
+      logLine(proj, now, word, cause, Object.assign({ tool, rule, sid }, more));
       return { kind: 'deny', rule: RULE, reason };
     };
     // A headless GPT builder (gpt -p, set by the router) runs alone: every level, gate open or closed, any provider.
-    if (isAgent && String(env.CC_GPT_BUILDER || '').replace(WS, '') === '1') return blocked(GPT_BUILDER_REASON, 'blocked');
-    if ((off || level < 1) && isAgent) return null;
-    // Card-gated fallback at L2/L3: the owner's marker is valid, so the three writer agents pass (haiku or sonnet at L2, sonnet only at L3).
-    const open = level >= 2 && fallbackOpen(home, now.getTime());
-    const fallbackModel = level === 3 ? L3_FALLBACK_MODEL : FALLBACK_MODEL;
+    if (isAgent && String(env.CC_GPT_BUILDER || '').replace(WS, '') === '1') return blocked(GPT_BUILDER_REASON, 'gpt-builder', 'blocked', agentKv());
+    if (idle && isAgent) return null;
+    // Card-gated fallback at L2 (L1 and L3 run the L1 table: no fallback writer): the owner's marker is valid, so the three writer agents
+    // pass with model haiku or sonnet stated on the dispatch.
+    const open = level === 2 && fallbackOpen(home, now.getTime());
     const fallbackDispatch = open && isAgent
-      && FALLBACK_WRITERS.test(typeof ti.subagent_type === 'string' ? ti.subagent_type : '') && typeof ti.model === 'string' && fallbackModel.test(ti.model.trim());
+      && FALLBACK_WRITERS.test(typeof ti.subagent_type === 'string' ? ti.subagent_type : '') && typeof ti.model === 'string' && FALLBACK_MODEL.test(ti.model.trim());
     // The same, read from agent_type: the sub-agent's own Edit/Write (rule 1 allows it inside the project only).
     const fallbackAgent = open && FALLBACK_WRITERS.test(typeof input.agent_type === 'string' ? input.agent_type : '');
 
@@ -342,10 +490,11 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
     const claude = path.join(home, '.claude');
     const sets = [lex, key].map(f => ({
       f,
-      wfiles: [path.join(proj, 'runtime', 'worker-mode'), path.join(cwd, 'runtime', 'worker-mode'), env.CC_WORKER_MODE_FILE || '', path.join(claude, 'worker-mode')].filter(Boolean).map(f),
+      // The refusal 3 switch is a worker-mode file too: idle (L0, a non-Anthropic host) already refuses a write to it, so no session flips deny to warn.
+      wfiles: [path.join(proj, 'runtime', 'worker-mode'), path.join(cwd, 'runtime', 'worker-mode'), env.CC_WORKER_MODE_FILE || '', path.join(claude, 'worker-mode'), path.join(claude, 'bajzi', 'saver-refusal3')].filter(Boolean).map(f),
       list: [path.join(claude, 'bajzi', 'saver-data-paths')].map(f),
       files: [path.join(proj, 'runtime', 'bajzi-mode'), path.join(cwd, 'runtime', 'bajzi-mode'), path.join(proj, 'runtime', 'worker-mode'), path.join(cwd, 'runtime', 'worker-mode'), env.CC_WORKER_MODE_FILE || '',
-        ...['bajzi-mode', 'worker-mode', 'cc-router.json'].map(n => path.join(claude, n)), path.join(claude, 'bajzi', 'saver-data-paths')].filter(Boolean).map(f),
+        ...['bajzi-mode', 'worker-mode', 'cc-router.json'].map(n => path.join(claude, n)), path.join(claude, 'bajzi', 'saver-data-paths'), path.join(claude, 'bajzi', 'saver-refusal3')].filter(Boolean).map(f),
       levelDirs: [path.join(env.BAJZI_HOME || home, '.claude', 'bajzi', 'sessions'), path.join(claude, 'bajzi', 'sessions'), env.BAJZI_STATUS_DIR || ''].filter(Boolean).map(f),
       settingsDirs: [claude, path.join(proj, '.claude')].map(f),
       plugins: f(path.join(claude, 'plugins')),
@@ -382,15 +531,27 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
     };
     const rawDevice = p => process.platform === 'win32' && /^[\\/]{2}[?.][\\/]/.test(p);
 
+    // Refusal 3, the main thread only (a sub-agent's hook input carries agent_id): L1-L3 on an Anthropic host with the gate open. Warn mode logs and
+    // lets the other rules judge the same call; deny mode refuses here.
+    if (!idle && !input.agent_id && (isRead || isShell)) {
+      const hit = bulk(tool, ti, forms(cwd), abs);
+      if (hit) {
+        const more = { line: hit.line, word: hit.word };
+        if (refusal3Deny(claude)) return blocked(bulkReason(level, word, env, hit.line), 'r3-bulk', 'blocked', more);
+        logLine(proj, now, word, 'warn', { tool, rule: 'r3-bulk', sid, ...more });
+      }
+    }
+    if (isRead) return null;
+
     let write = false;
     if (isEdit) {
       const raw = tool === 'NotebookEdit' ? ti.notebook_path : ti.file_path;
       if (typeof raw !== 'string' || !raw) return null;
-      if (rawDevice(raw)) return blocked(UNRESOLVED_REASON);   // raw \\?\ and \\.\ paths skip the Win32 name rules
-      try { realPath(abs(raw)); realPath(path.resolve(abs(raw))); } catch { return blocked(UNRESOLVED_REASON); }   // fail closed for this check only
+      if (rawDevice(raw)) return blocked(UNRESOLVED_REASON, 'unresolved');   // raw \\?\ and \\.\ paths skip the Win32 name rules
+      try { realPath(abs(raw)); realPath(path.resolve(abs(raw))); } catch { return blocked(UNRESOLVED_REASON, 'unresolved'); }   // fail closed for this check only
       // ponytail: while idle this also denies device-prefixed and unresolvable targets of ANY file (normal work never writes through those); narrow it if that ever bites.
-      if (idle) return protectedPath(raw, true) ? blocked(PROTECTED_REASON) : null;
-      if (protectedPath(raw)) return blocked(PROTECTED_REASON);   // never relaxes, not even in peak
+      if (idle) return protectedPath(raw, true) ? blocked(PROTECTED_REASON, 'protected') : null;
+      if (protectedPath(raw)) return blocked(PROTECTED_REASON, 'protected');   // never relaxes, not even in peak
       // Outside the project, a tmpdir nested inside it (the shell writes it), and the project's .git/.githooks (the excluded `git commit` runs hooks and git config unsandboxed): no agent or peak relaxation.
       const fm = forms(abs(raw));
       // A fallback writer edits INSIDE the project only: every form of the target under <project>, none under its .git/.githooks.
@@ -399,32 +560,48 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
       if (sandbox) {
         const ok = splitAllowed(abs(raw));
         // Same deny either way; the log tells a harmless scratch file (every form in a shell-writable root, none in the project) from a code write.
-        if ((!ok && !fm.every(inProj)) || fm.some(shellWritable) || inGit(fm)) return blocked(SPLIT_REASON, fm.every(shellWritable) && !fm.some(inProj) ? 'scratch' : 'blocked');
+        if ((!ok && !fm.every(inProj)) || fm.some(shellWritable) || inGit(fm)) return blocked(SPLIT_REASON, 'split', fm.every(shellWritable) && !fm.some(inProj) ? 'scratch' : 'blocked', agentKv());
         write = !ok && !writer;
       } else write = !allowed(raw) && !writer;
     } else if (isAgent) {
       const t = typeof ti.subagent_type === 'string' ? ti.subagent_type : '';
-      write = !(BUILTIN_AGENTS.has(t) || BAJZI_AGENTS.has(t.toLowerCase()) || fallbackDispatch);
+      const model = typeof ti.model === 'string' ? ti.model.trim() : '';
+      // Refusal 1 on Claude. Every level: a web-fetch on Haiku (it only reads pages). L1 and a Claude main at L3: besides that only the plan critic
+      // on Fable (the harm-plan verdict needs it), nothing else, fallback writers included. L2: the read-only helpers of the table (Explore/Plan on
+      // Haiku, whenever the table says so, peak or not; bajzi:reviewer and bajzi:plan-critic, any model) and the card-gated fallback writers.
+      const passes = (t === 'web-fetch' && HAIKU_MODEL.test(model))
+        || (level === 2 ? BAJZI_AGENTS.has(t.toLowerCase()) || ((t === 'Explore' || t === 'Plan') && HAIKU_MODEL.test(model)) || fallbackDispatch
+          : t.toLowerCase() === 'bajzi:plan-critic' && FABLE_MODEL.test(model));
+      if (passes) {   // an allowed dispatch is counted too: a session with allow lines and no deny is a leak only next to a deny loop, never alone
+        logLine(proj, now, word, 'allow', { tool, rule: 'r1-agent', sid, agent: t, model });
+        return null;
+      }
+      write = true;
     } else {
       if (typeof ti.command !== 'string') return null;
       const cmd = ti.command.replace(/\\\r?\n/g, ' ');   // bash joins a backslash-newline
       // Quoted and heredoc text is data, unless a shell/eval wrapper may run it.
       // Second argument `destruct`: true only for an rm/mv/cp/ln/... argument, which removes or replaces a link instead of writing through it, so an unresolvable (dangling) path is no hit there.
-      if (idle) return env.BAJZI_SANDBOX !== '1' && shellWrites(cmd, () => true, (p, destruct) => protectedPath(p, true) || rawDevice(p) || (!destruct && unresolved(p))) === 2 ? blocked(PROTECTED_REASON) : null;
+      if (idle) return env.BAJZI_SANDBOX !== '1' && shellWrites(cmd, () => true, (p, destruct) => protectedPath(p, true) || rawDevice(p) || (!destruct && unresolved(p))) === 2 ? blocked(PROTECTED_REASON, 'protected', 'blocked', agentKv()) : null;
       const bare = stripHeredoc(cmd);
-      if (WORKER_LEVEL.test(inert(bare)) || [...bare.matchAll(WRAP_ARG)].some(m => WORKER_LEVEL.test(m[1] ?? m[2]))) return blocked(LEVEL_REASON);   // never relaxes, not even in peak
+      if (WORKER_LEVEL.test(inert(bare)) || [...bare.matchAll(WRAP_ARG)].some(m => WORKER_LEVEL.test(m[1] ?? m[2]))) return blocked(LEVEL_REASON, 'level', 'blocked', agentKv());   // never relaxes, not even in peak
       if (env.BAJZI_SANDBOX === '1') return null;   // Linux `split` session: the OS sandbox judges shell writes, no heuristic false denies
       // A shell write target that does not resolve is denied like an Edit target (fail closed); two spellings of one target compare equal
       // (fully normalised: ./x, x, a/../x and the absolute form are one target).
       const w = shellWrites(cmd, allowed, protectedPath, unresolved, (a, b) => lex(abs(a)) === lex(abs(b)), true);
-      if (w === 2) return blocked(PROTECTED_REASON);
+      if (w === 2) return blocked(PROTECTED_REASON, 'protected', 'blocked', agentKv());
       write = w === 1;
     }
     if (!write) return null;
     // Inside the Z.ai peak window the block stays a block; only the log word tells the peak-time denies apart.
-    // At L1 only the Agent rule reaches this line, so the deny carries the L1 text.
-    return blocked(level === 1 ? L1_AGENT_REASON : blockedReason(level), peakStatus(now.getTime()).inPeak ? 'peak' : 'blocked');
-  } catch {
+    // L1 and a Claude main at L3 run the L1 table: no card-gated fallback, so their texts promise none.
+    const inPeak = peakStatus(now.getTime()).inPeak ? 'peak' : 'blocked';
+    const more = agentKv();
+    if (isAgent) return blocked(level === 2 ? blockedReason(level) : r1Reason(level, word, env, more.agent), 'r1-agent', inPeak, more);
+    return blocked(level === 2 ? blockedReason(level) : tableReason(level, word, env), isEdit ? 'r2-edit' : 'r2-shell', inPeak, more);
+  } catch (e) {
+    // fail open: the decision stays null. The line names the tool and the start of the message; a path-like token is cut out (never a command, never a file).
+    if (seen) logLine(seen.proj, now, seen.word, 'error', { tool: seen.tool, sid: seen.sid, msg: String(e && e.message !== undefined ? e.message : e).replace(/\/[^\s'")]*/g, '<path>').replace(/\s+/g, ' ').slice(0, 80) });
     return null;
   }
 }

@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: Implements one specified slice, tests included. Tier 2/3 slices only. L0 (worker --level 0), and at L2/L3 the Claude fallback after the owner's fallback card (model haiku or sonnet at L2, sonnet at L3, on the dispatch); at L1 code is written by glm -p.
+description: Implements one specified slice, tests included. Tier 2/3 slices only. L0 (worker --level 0), and at L2 the Claude fallback after the owner's fallback card (model haiku or sonnet, on the dispatch); never at L1 or L3 - at L1 code is written by glm -p.
 model: sonnet
 effort: medium
 tools: Read, Edit, Write, Grep, Glob, Bash

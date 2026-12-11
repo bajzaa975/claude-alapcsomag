@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Reviews a commit range and returns a findings file as its final message. Read-only. Never fixes. The Claude fallback of the external reviewer (at L2/L3 only after the owner's fallback card).
+description: Reviews a commit range and returns a findings file as its final message. Read-only. Never fixes. The Claude fallback of the external reviewer (at L2 only after the owner's fallback card, and at L0); never at L1 or L3.
 model: sonnet
 effort: high
 tools: Read, Grep, Glob, mcp__code-review-graph__detect_changes_tool, mcp__code-review-graph__get_review_context_tool

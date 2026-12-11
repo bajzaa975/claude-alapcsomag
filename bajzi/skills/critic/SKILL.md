@@ -6,7 +6,7 @@ description: Run the plan critic on a final plan. Use on "/bajzi:critic <plan-st
 # /bajzi:critic <plan-stem>
 
 `FC` = `node "${CLAUDE_PLUGIN_ROOT}/lib/findings-cli.js"` (run from the repo root); dispatch steps: `${CLAUDE_PLUGIN_ROOT}/skills/lib/dispatch.md`.
-Plan = `runtime/plans/<stem>.md` or `docs/superpowers/plans/<stem>.md`; slices = `runtime/slices/<stem>-t<N>.md`.
+Plan = `runtime/plans/<stem>.md` or `docs/superpowers/plans/<stem>.md`; slices = `runtime/slices/<stem>-t<N>.md`. At L1, or a Claude main at L3: the plan critic runs as `bajzi:plan-critic` on Fable only - the guard passes that one dispatch; every other Claude helper is refused there.
 
 0. `FC plan-check "<stem>"` first: exit 2 -> print the missing fields, stop (a plan without `standard: plan-v1` prints
    "legacy plan" and passes; the template is `${CLAUDE_PLUGIN_ROOT}/templates/plan.md`). Then `FC harm "<stem>"` -> `harm: <why>` marks a harm plan (a `tier: 1` slice or a `harm:` tag); the Fable verdict gate below applies to it in every repo size.

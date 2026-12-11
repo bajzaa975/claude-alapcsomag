@@ -228,6 +228,21 @@ test('g1g3_test8: no env, Workflow without the line -> BG-RESULT-FILE', () => {
   assert.deepStrictEqual(launch('Workflow', { script: RF }, {}), ALLOW);
   assert.deepStrictEqual(decide(pre('Workflow', { script: 'x' }, { agent_id: 'a1' }), { nowMs: Date.now(), dir: tmpDir('bajzi-cg-'), env: {} }), ALLOW, 'sub-agent');
 });
+test('routing full (Q6): a web-fetch launch is exempt from the RESULT_FILE rule (app pane, or run_in_background true), never from CTX-SOFT', () => {
+  const web = extra => ({ prompt: 'read https://example.com/a for me', subagent_type: 'web-fetch', model: 'haiku', ...extra });
+  assert.deepStrictEqual(launch('Agent', web({}), APP, 199999), ALLOW, 'app pane, no line');
+  assert.deepStrictEqual(launch('Task', web({ run_in_background: true }), APP, 199999), ALLOW, 'Task, app pane');
+  assert.deepStrictEqual(launch('Agent', web({ run_in_background: true }), {}, 234000), ALLOW, 'no env, run_in_background true');
+  assert.deepStrictEqual(launch('Agent', web({ run_in_background: false }), {}, 234000), ALLOW);
+  isSoft(launch('Agent', web({}), APP), 'soft still wins');
+  // the exemption is the subagent_type alone: any other launch still needs the line
+  for (const [tool, ti] of [['Agent', { ...web({}), subagent_type: 'Explore', run_in_background: true }], ['Agent', { ...web({ run_in_background: true }), subagent_type: undefined }],
+    ['Agent', { ...web({ run_in_background: true }), subagent_type: 'Web-Fetch' }], ['Agent', { ...web({ run_in_background: true }), subagent_type: 'web-fetcher' }],
+    ['Workflow', { script: web({}).prompt }]]) {
+    isBg(launch(tool, ti, {}), `${tool} ${JSON.stringify(ti.subagent_type)}`);
+  }
+});
+
 test('g1g3_test9: ORCH_CTX_LIMIT_TOKENS "abc", "0" or empty counts as unset', () => {
   for (const v of ['abc', '0', '', '-1', '1.5', ' 100']) {
     const env = { ORCH_CTX_LIMIT_TOKENS: v };

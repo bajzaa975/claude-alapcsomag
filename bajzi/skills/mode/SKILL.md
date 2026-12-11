@@ -65,7 +65,7 @@ printf '%s\n' <mode> > "$t" && mv -f "$t" "<dir>/bajzi-mode"
   If `ANTHROPIC_BASE_URL` is set and its host is not
   `*.anthropic.com`, the level is `tight` whatever the file says. Then read ONE file from
   `${CLAUDE_PLUGIN_ROOT}/skills/mode/`: `light` -> `SAVER-L1.md`, `glm` -> `SAVER-RULES.md` (the
-  L2 text), `tight` -> `SAVER-L3.md` (its table overrides the day-run review rows; a GLM session gets `GLM-SESSION.md`);
+  L2 text), `tight` -> `SAVER-L3.md` (its table overrides the day-run review rows; a GLM session gets `GLM-SESSION.md`, a GPT session gets `GPT-SESSION.md`);
   `claude` or a missing file -> no saver text. Fail closed like the hook: at `tight`, if
   `SAVER-L3.md` is missing, say so and apply NO day-run review rows as if they were met.
 - `normal`: write `normal` to the resolved target file. State plainly that the day-run rules no
@@ -96,34 +96,36 @@ summaries, 4 first-round fixes, 5 implementing.
 | Level | GLM flash rung (`glm_fast_model`) | GLM rung (`glm_model`) | Stays on Claude | Target GLM share |
 |---|---|---|---|---|
 | **L0 Claude** | - | - | everything | 0% |
-| **L1 Light** | 1-3 (replaces haiku) + implement/fix of a simple (Tier 2/3) slice | a Tier 1 / risk-bearing slice, its fix rounds, debugging | the main agent (Opus), haiku search/locate; reviews on the Sonnet reviewer, effort high | 20-30% |
+| **L1 Light** | 1-3 (replaces haiku) + implement/fix of a simple (Tier 2/3) slice | a Tier 1 / risk-bearing slice, its fix rounds, debugging | the main agent (Opus; never writes code itself), no Claude helpers (the guard passes only the plan critic on Fable and web-fetch on Haiku); reviews on the Kimi external path, effort high, Tier 1 max; no Claude reviewer | 20-30% |
 | **L2 Optimized** (shown `L2 (Opt.)`) | the L1 rung | the L1 rung + documents > 100 lines | the main agent (Opus, effort medium; never writes code, never checks); reviews on Kimi (a Kimi limit: GLM-5.4 at xhigh); the Claude fallback column of the L2 table (Haiku for flash classes, Sonnet for GLM classes) only after the owner's fallback card | 60-70% |
-| **L3 Tight** | locate, tests/lint/build, long-file summaries, implement/fix of a simple slice | a Tier 1 / risk-bearing slice, debugging, documents > 100 lines | the main agent (Sonnet, effort high; never writes code, never checks); a normal check on GLM-5.4, a critical one on Kimi; the Claude fallback column of the L3 table (Sonnet) only after the owner's fallback card, SAVER-L3.md | 85-90% build-phase |
+| **L3 Tight** | locate, tests/lint/build, long-file summaries, implement/fix of a simple slice | a Tier 1 / risk-bearing slice, debugging, documents > 100 lines | no Claude rung: the default main is the GPT session (GPT astra, effort medium; `GPT-SESSION.md`); a manual Claude main (`worker --claude`: Sonnet, effort high; never writes code, never checks) runs the L1 table unchanged (`SAVER-L3.md`); reviews on the Kimi external path for every tier (effort high, Tier 1 max; a Kimi limit: GLM-5.4 xhigh for GPT-written code, GPT astra high for GLM-written); no Claude fallback column, no card | 85-90% build-phase |
 
-Claude keeps the main agent at L1-L3 (Opus at L1 and L2, Sonnet at L3); at L1 haiku also does
-search/locate. No Claude model writes code there by default: the saver guard refuses every writer sub-agent from L1 up, and at L2/L3
-the main thread's own code writes too (the main session never runs search/map, tests/lint/build or a long-file read itself there: always the GLM Flash dispatch).
-One exception, at L2 and L3: after the owner approves a fallback card (one per GLM peak or limit episode, `glm` exit 75 or 76), `worker --fallback-ok`
-opens the level table's Claude fallback column until the episode ends (`bajzi:implementer`,
-`bajzi:implementer-risk` or `bajzi:fixer` with model haiku or sonnet at L2, sonnet at L3, stated on the dispatch; Haiku for the flash classes, Sonnet for the GLM classes at L2).
+Claude keeps the main agent at L1 and L2 (Opus), and at L3 only a manual Claude main (`worker --claude`, Sonnet): the default L3 main is the GPT session. No Claude model writes code at L1-L3 by default: the saver guard
+refuses every Claude helper sub-agent from L1 up except the plan critic on Fable and web-fetch on Haiku (at L2 also Explore/Plan on Haiku,
+bajzi:reviewer and bajzi:plan-critic), and refuses the main thread's own code writes from L1 up too (the main session never runs
+search/map, tests/lint/build or a long-file read itself at L1-L3 either: always the GLM Flash dispatch).
+One exception, at L2 only: after the owner approves a fallback card (one per GLM peak or limit episode, `glm` exit 75 or 76), `worker --fallback-ok`
+opens the L2 table's Claude fallback column until the episode ends (`bajzi:implementer`,
+`bajzi:implementer-risk` or `bajzi:fixer` with model haiku or sonnet stated on the dispatch; Haiku for the flash classes, Sonnet for the GLM classes).
+At L1, and at L3 on a Claude main, there is no Claude fallback column and no card: `worker --fallback-ok` opens nothing there.
 Nothing falls back on its own: any other GLM failure is one fresh GLM retry, then park. L0 (`worker --level 0`) is the all-Claude override.
 
 GLM models (`~/.claude/cc-router.json`): a top-level GLM session (started with `glm`, or `worker -p`) runs on
 `glm_orchestrator_model` (default `glm-5.4[1m]`, effort `high` at L3, `medium` at L2; env `GLM_ORCHESTRATOR_EFFORT` or `glm_orchestrator_effort` overrides it); its sub-agents and every `glm -p` dispatch, GLM rung and
-flash rung alike, run on `glm_model` (default `glm-5.4[1m]`, default effort `medium`, `glm_effort`) / `glm_fast_model` (default `glm-5.3-flash`). At L1, L2 and L3 the Z.ai peak (06:00-10:00 UTC) parks the task until the owner's fallback card (above); at L1 the main session then does the task itself, no writer agent.
-At L3 the dispatch lines carry their own `--effort` per task class (`SAVER-L3.md`: locate and tests/lint/build flash low; a long-file read, implementing or fixing a simple slice flash medium; a Tier 1 / risk-bearing slice, debugging and documents > 100 lines `glm_model` high). A GLM session has its own table (`GLM-SESSION.md`).
+flash rung alike, run on `glm_model` (default `glm-5.4[1m]`, default effort `medium`, `glm_effort`) / `glm_fast_model` (default `glm-5.3-flash`). At L2 the Z.ai peak (06:00-10:00 UTC) moves the GLM rows to GPT and reading Haiku, and a Claude writer, reviewer or Opus step parks the task until the owner's fallback card (above); at L1, and at L3 on a Claude main, the rungs go to their GPT fallbacks instead (no card), and with GLM and GPT both down the task parks with one info card per episode - the main session never writes code.
+At L1, and at L3 on a Claude main, the rung's effort sits in the L1 table's command forms (`SAVER-L1.md`: FLASH `--effort high`, G54 `--effort high`); a GLM session's dispatch lines carry their own `--effort` per task class (`GLM-SESSION.md`).
 At L2 every dispatch line carries `--effort high`, on the flash rung or on `glm_model` (`SAVER-RULES.md`, the L2 table).
 
 Fixed rules, all levels: a risk-bearing slice is implemented on GLM only from `glm_model` up, never
-on the flash rung; checker != writer: code the flash model wrote is checked by GLM-5.4, code GLM-5.4 wrote by Kimi (the one exception is a GLM-5.4 xhigh
-self-check of a Tier 1 slice at a Kimi limit, named in one line of the closing report); elsewhere the review is queued, never downgraded; the GLM
+on the flash rung; checker != writer: code the flash model wrote is checked by GLM-5.4, code GLM-5.4 wrote by Kimi (at L2 the one exception is a GLM-5.4 xhigh
+self-check of a Tier 1 slice at a Kimi limit, named in one line of the closing report; at L1 and L3 that check goes to GPT astra); elsewhere the review is queued, never downgraded; the GLM
 peak-window ban applies at every level that uses GLM (L1-L3), enforced by the shim: a peak exit (75) or the GLM 5-hour limit (76)
-parks the task at every level until the owner's fallback card: at L2 and L3 it opens the Claude fallback column of the level table
-(never Opus); at L1 the main session does the task itself in its own thread (no writer agent).
+at L2 runs the GPT and reading-Haiku rungs with no card, and parks only a Claude writer, reviewer or Opus step until the owner's fallback card opens the Claude fallback column of the L2 table (never Opus); at L1, and at L3 on a Claude main,
+no card opens anything and the main session never writes code: the rungs go to their GPT fallbacks, and with GLM and GPT both down the task parks with one info card per episode.
 
 - `worker --level N` sets the level (0=claude, 1=light, 2=glm, 3=tight). Typed by the owner
   as `! worker --level N` in the prompt it sets THIS session's level only - other running sessions keep
-  theirs (Claude's own Bash/PowerShell call of it is denied by the saver guard at L2/L3); `worker --level N --global`, or the same command from a plain shell, sets the machine
+  theirs (Claude's own Bash/PowerShell call of it is denied by the saver guard at L1-L3); `worker --level N --global`, or the same command from a plain shell, sets the machine
   default (`~/.claude/worker-mode`), which every session without its own level follows.
   `worker --status` prints the level and where it came from (env / session / repo default /
   machine default / none), the GLM models and the state files; `worker --usage <since> --until <t>`
@@ -131,8 +133,8 @@ parks the task at every level until the owner's fallback card: at L2 and L3 it o
   owner's `worker` wrapper (`bin/cc-router.js`), not from this plugin - this skill only
   READS the level files and never writes them. Day-run on/off stays machine-wide.
 - Only the owner changes the level, by typing `! worker --level <n>` in the prompt (the saver guard
-  denies Claude's own `worker --level/--set` calls at L2/L3). The level does not switch the provider of
-  a running session: a GLM session starts with `worker` (or `glm`).
+  denies Claude's own `worker --level/--set` calls at L1-L3). The level does not switch the provider of
+  a running session: a GLM session starts with `glm` (or `worker -p` at L2/L3), and a GPT session with `gpt` (or interactive `worker` at L3).
 - An L2 split session (Claude orchestrates, GLM writes the code) starts with `split`. On Linux
   (bubblewrap + socat installed) it is OS-enforced: Bash runs in Claude Code's sandbox with the
   project read-only; only the excluded commands (`glm`, `git add`, `git commit`, the findings CLI)

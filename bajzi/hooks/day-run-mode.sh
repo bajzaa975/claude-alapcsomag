@@ -179,11 +179,13 @@ REVIEWER MODELS: the reviewer allow-list is invalid (${rv:-node unavailable}); e
         warn="$warn reviewer allow-list invalid, run /bajzi:setup."
     fi
     # both states: the review itself is routed the same way, by saver level, so the line never contradicts the saver
-    # text injected with it: L1 the Sonnet Agent reviewer (SAVER-L1.md), L2/L3 the external Kimi reviewer with the
-    # card-gated Sonnet fallback, L0 the reviewer switch (dispatch.md `## External reviewer`; no fallback card).
+    # text injected with it: L1/L3 the external Kimi reviewer, no Claude reviewer there (dispatch.md `## External
+    # reviewer`, rules 0 and 1; the L1-table fallbacks: G54 xhigh for GPT-written code, GPT astra high for GLM-written),
+    # L2 the external Kimi reviewer with the card-gated Sonnet fallback, L0 the reviewer switch (no fallback card).
     case "$level" in
-        light) rline="the bajzi:reviewer Agent with model sonnet, effort high (L1 reviews stay on Sonnet: never Kimi, never Opus)" ;;
-        glm | tight) rline="the external Kimi reviewer (dispatch.md External reviewer); on a Kimi limit GLM-5.4 at effort xhigh; the Claude fallback bajzi:reviewer with model sonnet only after the owner approved the fallback card (worker --fallback-ok)" ;;
+        light) rline="the external Kimi reviewer (dispatch.md External reviewer), effort high, Tier 1 max; GPT-written code -> GLM-5.4 at effort xhigh; GLM-written code -> GPT astra high; then the round parks; never a Claude reviewer at L1" ;;
+        glm) rline="the external Kimi reviewer (dispatch.md External reviewer); on a Kimi limit GLM-5.4 at effort xhigh; the Claude fallback bajzi:reviewer with model sonnet only after the owner approved the fallback card (worker --fallback-ok)" ;;
+        tight) rline="the external Kimi reviewer (dispatch.md External reviewer), effort high, Tier 1 max; a Kimi limit or GPT-written code -> GLM-5.4 at effort xhigh; GLM-written code -> GPT astra high; then the round parks; no Claude reviewer at L3" ;;
         *) rline="per the reviewer switch (dispatch.md External reviewer): Kimi or GLM on the external path, else the bajzi:reviewer Agent with model sonnet, effort high; a failed external launch goes to that Sonnet reviewer with no fallback card" ;;
     esac
     block="$block
