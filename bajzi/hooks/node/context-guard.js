@@ -13,7 +13,8 @@
 //     call counts as a background launch (run_in_background ignored); outside it only Workflow and Agent with
 //     run_in_background === true. Soft first: app pane, tokens known and >= the limit -> deny (CTX-SOFT). Then a
 //     background launch whose prompt has no `RESULT_FILE: runtime/results/<name>.md` line -> deny (BG-RESULT-FILE),
-//     tokens or not.
+//     tokens or not. A web-fetch launch is exempt from the RESULT_FILE rule: it only reads a page for the session,
+//     it writes no result file (the saver guard lets it pass on Haiku alone).
 //   Never wired to UserPromptSubmit: prompts and slash commands are never blocked.
 //   Both limits come from ctxLimits() (lib/hook-io.js) on every call: env ORCH_CTX_LIMIT_TOKENS /
 //   ORCH_CTX_HARD_TOKENS, each overridden by the same-named positive integer in the JSON file at env
@@ -201,6 +202,8 @@ function decide(input, { nowMs = Date.now(), dir, env = process.env } = {}) {
     if (soft !== null && tokens !== undefined && tokens >= soft) {
       return block('ctx-soft', `CTX-SOFT: context is at the soft limit (${tokens}/${soft}) and every Agent or Workflow launch in this pane runs in the background, so its result would land after the handoff; do not launch, finish the step inline or write the handoff with this work as the next step.`);
     }
+    // A web-fetch launch needs no RESULT_FILE line (soft first: above the soft limit it is still refused like every launch).
+    if (isAgent(input.tool_name) && tiOf(input).subagent_type === 'web-fetch') return { kind: 'allow' };
     if (!RESULT_LINE.test(launchText(input))) {
       return block('bg-result-file', 'BG-RESULT-FILE: this launch runs in the background; add a line "RESULT_FILE: runtime/results/<name>.md" (name: a-z 0-9 . _ - only) to its prompt, where the sub-agent writes its full result, then launch again.');
     }

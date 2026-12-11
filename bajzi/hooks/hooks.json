@@ -33,6 +33,16 @@
         ]
       },
       {
+        "matcher": "startup|clear|compact|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/node/session-start-routing.js\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
         "matcher": "startup",
         "hooks": [
           {

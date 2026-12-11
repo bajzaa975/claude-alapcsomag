@@ -79,7 +79,7 @@ The Z.ai peak refusal never applies. `worker --set-kimi-model <id>` writes `kimi
 `worker --reviewer opus|kimi|glm [--global]` stores the review provider: inside a Claude session in
 `<status dir>/<session id>.reviewer`, else (or with `--global`) in `cc-router.json` `reviewer`; with no value it
 prints the resolved one (session file, else `cc-router.json`, else `opus`). `worker --status` shows it. Under `kimi`
-every /bajzi:review round, Tier 1 included, goes to Kimi at L0 and at L2; under `glm` or `opus` an explicit Tier 1 slice stays on the `reviewer` agent (sonnet, effort high). At saver level L1 every round stays on that agent whatever the switch says. At L3 the level text decides (`SAVER-L3.md`: a normal check on GLM-5.4 at `--effort high`, a critical one on Kimi at `--effort high`; a GLM session reviews on Kimi in the session, `--effort high`, `max` for Tier 1) whatever the switch says. When Kimi hits a limit the check moves to `glm_model` at effort `xhigh` at L2/L3 (`max` on a GLM session); to Sonnet only after the fallback card.
+every /bajzi:review round, Tier 1 included, goes to Kimi at L0 and at L2; under `glm` or `opus` an explicit Tier 1 slice stays on the `reviewer` agent (sonnet, effort high). At saver level L1 every round runs on the Kimi external path (`dispatch.md` `## External reviewer`), effort `high`, `max` for Tier 1, whatever the switch says. At L3 the level decides: the default GPT main reviews on Kimi in the session (`GPT-SESSION.md`; a Kimi limit -> `glm_model` at effort `xhigh`), a manual Claude main (`worker --claude`) runs the L1 review row (`SAVER-L3.md` = the L1 table), a GLM session reviews on Kimi in the session, `--effort high`, `max` for Tier 1. The Sonnet fallback card exists at L2 only: there is no Claude reviewer at L1 and L3.
 
 ## gpt
 
@@ -138,7 +138,7 @@ resumes. Tests: `tests/set-zai-project-key.test.js`.
   or any other value keeps the per-level launch.
 - `CC_GLM_PEAK_OK=1` — bypass the GLM peak-window refusal. Without it, a GLM-bound launch
   inside the Z.ai peak window (06:00-10:00 UTC = 14:00-18:00 UTC+8, 3x quota) is refused
-  with exit 75 and one line is appended to the peak log. At saver level L2/L3 that exit stops the work: the session posts the fallback card, and after the owner approves it runs `worker --fallback-ok` (see above). At L1 it parks the task the same way, and after the owner's card the main session does the task itself in its own thread (no writer agent at L1). At L0 the task runs on Claude.
+  with exit 75 and one line is appended to the peak log. At saver level L2/L3 that exit stops the work: the session posts the fallback card, and after the owner approves it runs `worker --fallback-ok` (see above). At L1 the rungs go to their GPT fallbacks instead (no card), and with GLM and GPT both down the task parks with one info card per episode; the main session never writes code (SAVER-L1.md). At L0 the task runs on Claude.
 - `CC_ROUTER_WORKER=1` — set by the shim on every Claude process it spawns from inside a
   Claude session, so the bajzi hooks can tell a spawned `glm -p` worker session from the
   interactive one (the GLM-WORKER block instead of a saver level).

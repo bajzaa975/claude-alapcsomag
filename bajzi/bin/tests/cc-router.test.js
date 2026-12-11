@@ -532,10 +532,14 @@ test('R5 per-dispatch effort: --effort on the command line passes once (haiku to
   assert.strictEqual(eff(nested(['-p', 'x', '--model', 'haiku', '--effort', 'low', '--effort', 'max']).rawArgv), '--effort --effort');   // the caller's args are never rewritten
   assert.deepStrictEqual(nested(['-p', 'x', '--effort', 'max'], { GLM_EFFORT: 'low' }).rawArgv.slice(-2), ['--effort', 'max']);
   assert.ok(!nested(['-p', 'x', '--model', 'haiku'], { GLM_EFFORT: 'max' }).rawArgv.includes('--effort'));   // why the flash lines carry --effort themselves
-  // every `glm -p` command in SAVER-L3.md (a Claude session at L3) and in GLM-SESSION.md carries exactly the model + effort of its row
-  const cmdsOf = (f) => [...fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'mode', f), 'utf8').matchAll(/^ +.* -> (glm_\w+) [^\n]*?: (glm -p [^\n]*?--effort \w+ "<task>")/gm)]
-    .map((m) => [m[1], (m[2].match(/--effort (\w+)/) || [])[1], m[2].split('--effort').length - 1, /--model haiku/.test(m[2])]);
-  assert.deepStrictEqual(cmdsOf('SAVER-L3.md'), [['glm_fast_model', 'low', 1, true], ['glm_fast_model', 'low', 1, true], ['glm_fast_model', 'medium', 1, true], ['glm_fast_model', 'medium', 1, true], ['glm_model', 'high', 1, false]]);
+  // every `glm -p` command in the level texts carries exactly the model + effort of its rung: the table rows of GLM-SESSION.md, and the
+  // COMMANDS line (FLASH, G54) of SAVER-L1.md and of SAVER-L3.md -- a Claude main at L3 runs the L1 table, which names rungs, not commands
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'mode', f), 'utf8');
+  const rung = (cmd, model) => [model, (cmd.match(/--effort (\w+)/) || [])[1], cmd.split('--effort').length - 1, /--model haiku/.test(cmd)];
+  const cmdsOf = (f) => [...read(f).matchAll(/^ +.* -> (glm_\w+) [^\n]*?: (glm -p [^\n]*?--effort \w+ "<task>")/gm)].map((m) => rung(m[2], m[1]));
+  const formsOf = (f) => [...read(f).matchAll(/\b(FLASH|G54) = (glm -p [^\n]*?--effort \w+ "<task>") \((glm_\w+)\)/g)].map((m) => rung(m[2], m[3]));
+  assert.deepStrictEqual(formsOf('SAVER-L1.md'), [['glm_fast_model', 'high', 1, true], ['glm_model', 'high', 1, false]]);
+  assert.deepStrictEqual(formsOf('SAVER-L3.md'), formsOf('SAVER-L1.md'));   // the L1 table unchanged, its command forms included
   assert.deepStrictEqual(cmdsOf('GLM-SESSION.md'), [['glm_model', 'high', 1, false], ['glm_fast_model', 'high', 1, true], ['glm_fast_model', 'low', 1, true], ['glm_fast_model', 'high', 1, true], ['glm_model', 'max', 1, false]]);
   // the Kimi reviewer launch passes its --effort through unchanged
   const k = run('kimi', ['-p', 'x', '--effort', 'max'], { KIMI_API_KEY: 'k' });
@@ -1018,8 +1022,8 @@ test('kimi perm: a reviewer-style --settings (deny Edit/Write) with bypass reach
   assert.strictEqual(settingsCount(r.childArgv), 1);
 });
 test('reviewer: bad value -> usage exit 64; session file vs --global conf; no value reads session, else conf, else opus', () => {
-  const bad = run('worker', ['--reviewer', 'gpt']);
-  assert.strictEqual(bad.code, 64); assert.match(bad.stderr, /usage: worker --reviewer opus\|kimi\|glm/);
+  const bad = run('worker', ['--reviewer', 'bogus']);
+  assert.strictEqual(bad.code, 64); assert.match(bad.stderr, /usage: worker --reviewer opus\|kimi\|glm\|gpt/);
   const c = permCtx(), conf = path.join(c.home, 'conf.json'), env = { CC_ROUTER_CONFIG: conf };
   const go = (a, more = {}) => c.go(a, 'worker', Object.assign({}, env, more));
   assert.strictEqual(go(['--reviewer']).stdout, 'opus\n');
@@ -1035,6 +1039,13 @@ test('reviewer: bad value -> usage exit 64; session file vs --global conf; no va
   const o = go(['--reviewer', 'opus', '--global']);   // outside a session --global is implied
   assert.strictEqual(readJson(conf).reviewer, 'opus');
   const n = go(['--reviewer', 'kimi']); assert.strictEqual(readJson(conf).reviewer, 'kimi'); assert.strictEqual(o.code, 0);
+  // gpt is a reviewer too, persisted and read like kimi / glm
+  const conf2 = path.join(c.home, 'conf2.json'), s2 = { CC_ROUTER_CONFIG: conf2, BAJZI_STATUS_DIR: path.join(c.home, 's2') };
+  const gg = go(['--reviewer', 'gpt', '--global'], s2); assert.strictEqual(gg.code, 0, gg.stderr); assert.strictEqual(readJson(conf2).reviewer, 'gpt');
+  const sg = path.join(c.home, 's2', 'sess-g.reviewer'), inG = Object.assign({}, s2, { CLAUDE_CODE_SESSION_ID: 'sess-g' });
+  const gs = go(['--reviewer', 'gpt'], inG); assert.strictEqual(gs.code, 0, gs.stderr); assert.strictEqual(fs.readFileSync(sg, 'utf8'), 'gpt\n');
+  assert.strictEqual(go(['--reviewer'], inG).stdout, 'gpt\n');   // session wins
+  assert.strictEqual(go(['--reviewer'], s2).stdout, 'gpt\n');    // no session: the conf
 });
 test('--set-kimi-model writes only kimi_model; a bad id exits 64', () => {
   const c = permCtx(), conf = path.join(c.home, 'conf.json');
@@ -1312,12 +1323,12 @@ function noisyFake(out, err, code) {
   fs.writeFileSync(f, 'const [o, e, c] = JSON.parse(process.argv[2]);\nif (o) process.stdout.write(o);\nif (e) process.stderr.write(e);\nprocess.exit(c);\n');
   return { CC_CLAUDE_PREFIX_ARGS: JSON.stringify([f, JSON.stringify([out, err, code])]) };
 }
-test('worker launch per level: an interactive worker at L2 starts claude --model opus --effort medium and at L3 claude --model sonnet --effort high, with CC_WORKER_MODE=<mode>', () => {
-  for (const [mode, argv, word] of [['glm', ['--model', 'opus', 'x', '--effort', 'medium'], 'glm'], ['tight', ['--model', 'sonnet', 'x', '--effort', 'high'], 'tight']]) {
+test('worker launch per level: an interactive worker at L2 starts claude --model opus --effort medium and at L3 (--claude) claude --model sonnet --effort high, with CC_WORKER_MODE=<mode>', () => {
+  for (const [mode, flags, argv, word] of [['glm', [], ['--model', 'opus', 'x', '--effort', 'medium'], 'glm'], ['tight', ['--claude'], ['--model', 'sonnet', 'x', '--effort', 'high'], 'tight']]) {
     for (const pick of [{ CC_WORKER_MODE: mode }, { BAJZI_SESSION_LEVEL: mode }]) {
-      const r = run('worker', ['x'], Object.assign({}, pick, { CC_GLM_PEAK_OK: '', CC_ROUTER_NOW: '2026-09-23T07:00:00Z' }));   // 07:00 UTC: inside the peak window
+      const r = run('worker', flags.concat('x'), Object.assign({}, pick, { CC_GLM_PEAK_OK: '', CC_ROUTER_NOW: '2026-09-23T07:00:00Z' }));   // 07:00 UTC: inside the peak window
       assert.strictEqual(r.code, 0, r.stderr);
-      assert.deepStrictEqual(r.rawArgv, argv, mode + ' ' + JSON.stringify(pick));
+      assert.deepStrictEqual(r.rawArgv, argv, mode + ' ' + JSON.stringify(pick));   // --claude itself never reaches claude
       assert.strictEqual(r.childEnv.ANTHROPIC_BASE_URL, undefined, mode + ': a Claude session, GLM is not refused here');
       assert.strictEqual(r.childEnv.ANTHROPIC_MODEL, undefined);
       assert.strictEqual(r.childEnv.CC_WORKER_MODE, word, mode);
@@ -1326,23 +1337,73 @@ test('worker launch per level: an interactive worker at L2 starts claude --model
   }
   // the level from the machine default file
   const sb = run('worker', ['--level', '3', '--global']);
-  assert.deepStrictEqual(run('worker', ['x'], { CC_WORKER_MODE_FILE: path.join(sb.dir, 'worker-mode') }).rawArgv, ['--model', 'sonnet', 'x', '--effort', 'high']);
+  assert.deepStrictEqual(run('worker', ['--claude', 'x'], { CC_WORKER_MODE_FILE: path.join(sb.dir, 'worker-mode') }).rawArgv, ['--model', 'sonnet', 'x', '--effort', 'high']);
   // the caller's own flags win, each on its own
   assert.deepStrictEqual(run('worker', ['x', '--model', 'haiku'], { CC_WORKER_MODE: 'glm' }).rawArgv, ['x', '--model', 'haiku', '--effort', 'medium']);
-  assert.deepStrictEqual(run('worker', ['x', '--effort=low'], { CC_WORKER_MODE: 'tight' }).rawArgv, ['--model', 'sonnet', 'x', '--effort=low']);
-  assert.deepStrictEqual(run('worker', ['x', '--model', 'opus', '--effort', 'max'], { CC_WORKER_MODE: 'tight' }).rawArgv, ['x', '--model', 'opus', '--effort', 'max']);
+  assert.deepStrictEqual(run('worker', ['x', '--effort=low', '--claude'], { CC_WORKER_MODE: 'tight' }).rawArgv, ['--model', 'sonnet', 'x', '--effort=low']);
+  assert.deepStrictEqual(run('worker', ['--claude', '--model', 'opus', 'x', '--effort', 'max'], { CC_WORKER_MODE: 'tight' }).rawArgv, ['--model', 'opus', 'x', '--effort', 'max']);
+  // --claude at other levels: accepted, no effect (the flag is the only thing removed)
+  assert.deepStrictEqual(run('worker', ['--claude', 'x'], { CC_WORKER_MODE: 'claude' }).rawArgv, ['x']);
+  assert.deepStrictEqual(run('worker', ['x', '--claude'], { CC_WORKER_MODE: 'light' }).rawArgv, ['x']);
+  assert.deepStrictEqual(run('worker', ['--claude', 'x', '--claude'], { CC_WORKER_MODE: 'glm' }).rawArgv, ['--model', 'opus', 'x', '--effort', 'medium']);
 });
-test('Amy project (ORCH_AMY_PROJECT=1): an interactive worker launches claude --model sonnet --effort high at every level and the caller\'s own flags win; "0" or unset keeps the per-level launch; -p is unchanged', () => {
-  for (const [mode, word] of [['claude', 'claude'], ['light', 'light'], ['glm', 'glm'], ['tight', 'tight']]) {
+// An interactive worker at tight: the gpt session (GPT astra at medium), launched exactly as the `gpt` entry does, but interactive.
+const GPTMAIN = Object.assign({}, FULLENV, GPTKEY, { BAJZI_SESSION_LEVEL: 'tight', CC_GLM_PEAK_OK: '', CC_ROUTER_NOW: '2026-09-23T07:00:00Z' });   // the level inherited, not CC_WORKER_MODE (that would reach the child); 07:00 UTC: inside the peak window
+const gptMainGo = (x, more, entry = 'worker') => { const r = permCtx().go(x, entry, Object.assign({}, GPTMAIN, more)); assert.strictEqual(r.code, 0, r.stderr); return r; };
+const gptMainLog = r => fs.readFileSync(path.join(r.dir, 'cc-router.log'), 'utf8');
+test('tight: an interactive worker launches the gpt session (GPT astra, medium) like the gpt entry; GPT_MODEL / GPT_EFFORT and the caller\'s own --model / --effort win', () => {
+  const r = gptMainGo(['x']);
+  const e = r.childEnv;
+  assert.strictEqual(e.ANTHROPIC_BASE_URL, 'http://127.0.0.1:3456'); assert.strictEqual(e.ANTHROPIC_AUTH_TOKEN, 'gk');
+  for (const k of ['ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL', 'ANTHROPIC_MODEL']) assert.strictEqual(e[k], ASTRA, k);
+  assert.deepStrictEqual(r.rawArgv, ['x', '--effort', 'medium']);   // this fake prints node -e <script> -- <args>: the caller's args as given
+  assert.strictEqual(e.CC_GPT_BUILDER, undefined, 'interactive: the saver guard does not refuse its sub-agents');
+  assert.strictEqual(e.CC_WORKER_MODE, undefined, 'as the gpt entry: no level pin');
+  assert.strictEqual(e.GPT_MODEL, undefined); assert.strictEqual(e.GPT_EFFORT, undefined);   // never exported: a `gpt -p` worker started inside keeps the sol default
+  assert.strictEqual(e.ENABLE_TOOL_SEARCH, 'false'); assert.strictEqual(e.API_TIMEOUT_MS, '3000000');
+  assert.match(gptMainLog(r), /\n\S+ entry=worker provider=gpt asked=- model=codex,gpt-6\.2-astra interactive cwd=/);
+  assert.strictEqual(fs.existsSync(stateFile(r, path.join('logs', 'kimi-errors.log'))), false);
+  // the level source: the env, and the machine default file start the same session
+  assert.deepStrictEqual(gptMainGo(['x'], { CC_WORKER_MODE: 'tight', BAJZI_SESSION_LEVEL: '' }).rawArgv, ['x', '--effort', 'medium']);
+  const sb = run('worker', ['--level', '3', '--global']);
+  const m = gptMainGo(['x'], { BAJZI_SESSION_LEVEL: '', CC_WORKER_MODE_FILE: path.join(sb.dir, 'worker-mode') });
+  assert.strictEqual(m.childEnv.ANTHROPIC_MODEL, ASTRA); assert.strictEqual(m.childEnv.CC_WORKER_MODE, undefined); assert.strictEqual(m.childEnv.BAJZI_SESSION_LEVEL, undefined);
+  // env wins
+  const s = gptMainGo(['x'], { GPT_MODEL: 'sol', GPT_EFFORT: 'low' });
+  assert.strictEqual(s.childEnv.ANTHROPIC_MODEL, SOL); assert.deepStrictEqual(s.rawArgv, ['x', '--effort', 'low']);
+  assert.strictEqual(gptMainGo(['x'], { GPT_MODEL: 'codex,o3' }).childEnv.ANTHROPIC_MODEL, 'codex,o3');
+  // the caller's own flags win, as on the gpt entry
+  const c = gptMainGo(['x', '--model', 'sol', '--effort', 'low']);
+  assert.strictEqual(c.childEnv.ANTHROPIC_MODEL, undefined); assert.strictEqual(c.childEnv.CLAUDE_CODE_SUBAGENT_MODEL, ASTRA); assert.deepStrictEqual(c.rawArgv, ['x', '--model', SOL, '--effort', 'low']);   // sol is the alias too, in place; the sub-agents stay astra
+  // `worker --claude` is the other main session at tight: Claude, not GPT
+  const cl = gptMainGo(['--claude', 'x']);
+  assert.strictEqual(cl.childEnv.ANTHROPIC_BASE_URL, undefined); assert.deepStrictEqual(cl.rawArgv, ['--model', 'sonnet', 'x', '--effort', 'high']); assert.strictEqual(cl.childEnv.CC_WORKER_MODE, 'tight');
+  // a print launch at tight is unchanged: the whole GLM session, not GPT
+  const pr = gptMainGo(['-p', 'x'], { CC_ROUTER_NOW: NOON });   // outside the peak window: a GLM print launch is not refused
+  assert.strictEqual(pr.childEnv.ANTHROPIC_BASE_URL, 'https://api.z.ai/api/anthropic'); assert.strictEqual(pr.childEnv.CC_WORKER_MODE, undefined); assert.strictEqual(pr.childEnv.CC_GPT_BUILDER, undefined);
+  assert.deepStrictEqual(pr.rawArgv, ['-p', 'x', '--effort', 'high']);
+});
+test('tight: without a GPT key the interactive worker exits 78 and starts no child; an invalid GPT_EFFORT exits 64', () => {
+  const c = permCtx(), env = Object.assign({}, FULLENV, { CC_WORKER_MODE: 'tight', CC_GLM_PEAK_OK: '', CC_ROUTER_NOW: '2026-09-23T07:00:00Z' });
+  const r = c.go(['x'], 'worker', env);   // no GPT_ROUTER_KEY, no router config under the fake home
+  assert.strictEqual(r.code, 78); assert.match(r.stderr, /GPT router key not found/); assert.doesNotMatch(r.stdout + r.stderr, /FAKE_CLAUDE/);
+  assert.strictEqual(c.go(['x'], 'worker', Object.assign({}, env, GPTKEY, { GPT_EFFORT: 'max' })).code, 64);
+});
+test('Amy project (ORCH_AMY_PROJECT=1): an interactive worker launches claude --model sonnet --effort high at L0-L2 and the caller\'s own flags win; "0" or unset keeps the per-level launch; -p is unchanged', () => {
+  for (const [mode, word] of [['claude', 'claude'], ['light', 'light'], ['glm', 'glm']]) {
     const r = run('worker', ['x'], { ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: mode, CC_ROUTER_NOW: '2026-09-23T07:00:00Z' });   // inside the peak window: a Claude session is not refused there
     assert.strictEqual(r.code, 0, r.stderr);
     assert.deepStrictEqual(r.rawArgv, ['--model', 'sonnet', 'x', '--effort', 'high'], mode);
     assert.strictEqual(r.childEnv.ANTHROPIC_BASE_URL, undefined, mode + ': a Claude session');
     assert.strictEqual(r.childEnv.CC_WORKER_MODE, word, mode);
   }
+  // L3: the gpt main wins over the Amy rule; `--claude` gives the Amy Claude main
+  const t = gptMainGo(['x'], { ORCH_AMY_PROJECT: '1' });
+  assert.strictEqual(t.childEnv.ANTHROPIC_MODEL, ASTRA); assert.deepStrictEqual(t.rawArgv, ['x', '--effort', 'medium']);
+  assert.deepStrictEqual(gptMainGo(['--claude', 'x'], { ORCH_AMY_PROJECT: '1' }).rawArgv, ['--model', 'sonnet', 'x', '--effort', 'high']);
   // the caller's own flags win, each on its own
   assert.deepStrictEqual(run('worker', ['x', '--model', 'opus'], { ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: 'glm' }).rawArgv, ['x', '--model', 'opus', '--effort', 'high']);
-  assert.deepStrictEqual(run('worker', ['x', '--effort', 'medium'], { ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: 'tight' }).rawArgv, ['--model', 'sonnet', 'x', '--effort', 'medium']);
+  assert.deepStrictEqual(run('worker', ['--claude', 'x', '--effort', 'medium'], { ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: 'tight' }).rawArgv, ['--model', 'sonnet', 'x', '--effort', 'medium']);
   // "0" or unset: the per-level launch (Opus medium at L2, pass-through at L0)
   assert.deepStrictEqual(run('worker', ['x'], { ORCH_AMY_PROJECT: '0', CC_WORKER_MODE: 'glm' }).rawArgv, ['--model', 'opus', 'x', '--effort', 'medium']);
   assert.deepStrictEqual(run('worker', ['x'], { CC_WORKER_MODE: 'glm' }).rawArgv, ['--model', 'opus', 'x', '--effort', 'medium']);
@@ -1369,19 +1430,60 @@ test('worker -p at L2/L3 keeps the GLM print launch exactly (provider, args, no 
     assert.deepStrictEqual(nested.rawArgv, ['-p', 'x', '--model', 'opus', '--effort', 'medium']);
   }
   assert.deepStrictEqual(run('glm', ['-p', 'x', '--model', 'haiku'], { CC_WORKER_MODE: '' }).rawArgv, ['-p', 'x', '--model', 'haiku', '--effort', 'medium']);   // today's top-level GLM print launch
+  // --claude on a print launch at tight: accepted, removed, the GLM session is unchanged
+  const sbt = run('worker', ['--level', '3', '--global']);
+  const tp = run('worker', ['-p', 'x', '--claude'], { CC_WORKER_MODE_FILE: path.join(sbt.dir, 'worker-mode') });
+  assert.strictEqual(tp.childEnv.ANTHROPIC_BASE_URL, 'https://api.z.ai/api/anthropic'); assert.strictEqual(tp.childEnv.CC_WORKER_MODE, undefined);
+  assert.deepStrictEqual(tp.rawArgv, ['-p', 'x', '--effort', 'high']);
   for (const mode of ['claude', 'light']) {
     const r = run('worker', ['x'], { CC_WORKER_MODE: mode });
     assert.deepStrictEqual(r.rawArgv, ['x'], mode);
     assert.strictEqual(r.childEnv.CC_WORKER_MODE, mode, mode + ': only what the caller already had');
   }
+  // L1 from the machine default file: the router itself sets CC_WORKER_MODE=light (the saver gate); no model or effort injected; L0 and -p set nothing
+  const l1 = run('worker', ['--level', '1', '--global']), l0 = run('worker', ['--level', '0', '--global']);
+  const at = (d, a) => run('worker', a, { CC_WORKER_MODE_FILE: path.join(d, 'worker-mode') });
+  for (const a of [['x'], ['x', '--model', 'sonnet', '--effort', 'low']]) assert.deepStrictEqual(at(l1.dir, a).rawArgv, a);
+  assert.strictEqual(at(l1.dir, ['x']).childEnv.CC_WORKER_MODE, 'light');
+  assert.strictEqual(at(l1.dir, ['x']).childEnv.ANTHROPIC_MODEL, undefined); assert.strictEqual(at(l1.dir, ['x']).childEnv.ANTHROPIC_BASE_URL, undefined);
+  assert.strictEqual(at(l1.dir, ['-p', 'x']).childEnv.CC_WORKER_MODE, undefined);
+  assert.strictEqual(at(l0.dir, ['x']).childEnv.CC_WORKER_MODE, undefined);   // L0: the machine file alone pins nothing
 });
-test('--status names what worker starts at this level; --router-help lists --fallback-ok', () => {
-  assert.match(run('worker', ['--status'], { CC_WORKER_MODE: 'tight' }).stdout, /^worker launch\s+claude --model sonnet --effort high\s+\(interactive; worker -p runs on GLM\)$/m);
-  assert.match(run('worker', ['--status'], { CC_WORKER_MODE: 'glm' }).stdout, /^worker launch\s+claude --model opus --effort medium\s+\(interactive; worker -p runs on GLM\)$/m);
-  assert.match(run('worker', ['--status'], { CC_WORKER_MODE: 'tight' }).stdout, /^orchestrator\s+glm-5\.4\[1m\]\s+\(a GLM session: glm, or worker -p\)$/m);
-  assert.match(run('worker', ['--status']).stdout, /^worker launch\s+claude\s+\(the given arguments pass through\)$/m);
-  assert.match(run('worker', ['--status'], { ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: 'light' }).stdout, /^worker launch\s+claude --model sonnet --effort high\s+\(interactive; Amy project: every level\)$/m);
-  assert.match(run('worker', ['--router-help']).stdout, /--fallback-ok/);
+test('--status names what worker starts at this level; --router-help lists --claude, --reviewer gpt and --fallback-ok', () => {
+  const st = env => run('worker', ['--status'], env).stdout;
+  assert.match(st({ CC_WORKER_MODE: 'tight' }), /^worker launch\s+gpt session \(GPT astra, medium; GPT_MODEL \/ GPT_EFFORT win; worker --claude = claude --model sonnet --effort high\)\s+\(interactive; worker -p runs on GLM\)$/m);
+  assert.match(st({ CC_WORKER_MODE: 'glm' }), /^worker launch\s+claude --model opus --effort medium\s+\(interactive; worker -p runs on GLM\)$/m);
+  assert.match(st({ CC_WORKER_MODE: 'light' }), /^worker launch\s+claude\s+\(the given arguments pass through; CC_WORKER_MODE=light\)$/m);
+  assert.match(st({ CC_WORKER_MODE: 'tight' }), /^orchestrator\s+glm-5\.4\[1m\]\s+\(a GLM session: glm, or worker -p\)$/m);
+  assert.match(st({}), /^worker launch\s+claude\s+\(the given arguments pass through\)$/m);
+  assert.match(st({ ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: 'light' }), /^worker launch\s+claude --model sonnet --effort high\s+\(interactive; Amy project: L0-L2\)$/m);
+  assert.match(st({ ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: 'tight' }), /^worker launch\s+gpt session/m);   // at L3 the gpt main wins
+  const help = run('worker', ['--router-help']).stdout;
+  assert.match(help, /--fallback-ok/); assert.match(help, /--reviewer \[opus\|kimi\|glm\|gpt\]/); assert.match(help, /--claude/);
+});
+test('cc-router.log: a child exit appends the launch\'s fields plus exit=<code> dur_ms=<n>; a log failure never changes the exit code', () => {
+  const lines = r => fs.readFileSync(path.join(r.dir, 'cc-router.log'), 'utf8').trimEnd().split('\n');
+  const body = l => l.replace(/^\S+ /, '');   // the line without its timestamp
+  const headless = run('glm', ['-p', 'x'], noisyFake('done\n', '', 3));
+  assert.strictEqual(headless.code, 3, headless.stderr);
+  const [launch, exit] = lines(headless);
+  assert.strictEqual(body(launch), 'entry=glm provider=glm asked=- model=glm-5.4[1m] headless zai-key=shared cwd=' + headless.dir);   // the launch line as before, nothing added
+  assert.strictEqual(body(exit), body(launch) + ' exit=3 dur_ms=' + (body(exit).match(/dur_ms=(\d+)$/) || [])[1]);   // the same fields, then the exit
+  assert.match(body(exit), / exit=3 dur_ms=\d+$/);
+  assert.match(exit, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z /);
+  // interactive: one exit line too; the GLM limit launch logs the router's own 76
+  const inter = run('glm', ['x'], noisyFake('', '', 0));
+  assert.strictEqual(lines(inter).length, 2);
+  assert.strictEqual(body(lines(inter)[0]).replace(' interactive ', ' headless '), body(launch).replace(headless.dir, inter.dir));
+  assert.strictEqual(body(lines(inter)[1]), 'entry=glm provider=glm asked=- model=glm-5.4[1m] interactive zai-key=shared cwd=' + inter.dir + ' exit=0 dur_ms=' + (body(lines(inter)[1]).match(/dur_ms=(\d+)$/) || [])[1]);
+  const lim = run('glm', ['-p', 'x'], noisyFake('[1308][Usage limit reached for 5 hour.]\n', '', 1));
+  assert.strictEqual(lim.code, 76, lim.stderr); assert.match(lines(lim)[1], / headless zai-key=shared cwd=\S+ exit=76 dur_ms=\d+$/);
+  for (const l of lines(headless).concat(lines(inter))) assert.doesNotMatch(l, /--effort|-p x|noisy|ccr-fake-/);   // no command text beyond the launch line's own fields
+  // an unwritable log: the launch and its exit code are unchanged
+  const blockDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-blockedlog-'));
+  const blocked = run('glm', ['-p', 'x'], Object.assign({ CC_ROUTER_LOG: blockDir }, noisyFake('done\n', '', 3)));   // the log path is a directory: every append fails
+  assert.strictEqual(blocked.code, 3, blocked.stderr); assert.strictEqual(blocked.stdout, 'done\n');
+  assert.deepStrictEqual(fs.readdirSync(blockDir), []);
 });
 test('the exit-75 message sends the task to gpt first, then kimi, then the fallback card', () => {
   const r = run('worker', ['-p', 'x'], Object.assign(peakEnv('2026-09-23T07:00:00Z'), { CC_WORKER_MODE: 'tight' }));
@@ -1420,13 +1522,16 @@ test('worker --fallback-ok: exit 64 outside any episode and no marker written; i
   assert.strictEqual(peak.code, 0, peak.stderr);
   assert.deepStrictEqual(jsonOf(stateFile(peak, 'fallback-ok.json')), { until: '2026-09-23T10:00:00.000Z', reason: 'peak', set: '2026-09-23T07:30:00.000Z' });
   assert.match(peak.stdout, /until 2026-09-23T10:00:00\.000Z \(peak\)/);
-  // one format, one place: the marker the router wrote is the one the saver guard reads, until the window ends
+  // one format, one place: the marker the router wrote is the one the saver guard reads, until the window ends. The fallback writers pass at
+  // L2 alone: at L3 the Claude main runs the L1 table (no Claude writer), so the same dispatch is denied there inside the window too.
   const { check } = require('../../hooks/node/saver-guard');
-  const c = { cwd: fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-sg-')), opts: { env: { CC_WORKER_MODE: 'tight' }, home: path.join(peak.dir, 'home'), now: new Date('2026-09-23T09:59:59Z'), tmpdir: os.tmpdir(), posixTmp: '' } };
+  const c = { cwd: fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-sg-')), opts: { env: { CC_WORKER_MODE: 'glm' }, home: path.join(peak.dir, 'home'), now: new Date('2026-09-23T09:59:59Z'), tmpdir: os.tmpdir(), posixTmp: '' } };
   const dispatch = { session_id: 's', hook_event_name: 'PreToolUse', cwd: c.cwd, tool_name: 'Agent', tool_input: { prompt: 'x', subagent_type: 'bajzi:implementer', model: 'sonnet' } };
   assert.strictEqual(check(dispatch, c.opts), null, 'inside the approved window');
-  c.opts.now = new Date('2026-09-23T10:00:00Z');
-  assert.match(String(check(dispatch, c.opts).reason), /^saver-guard: this session is at L3 but runs on Claude/);
+  c.opts.env = { CC_WORKER_MODE: 'tight' };
+  assert.match(String(check(dispatch, c.opts).reason), /^saver-guard: this session is at L3 \(tight\) but runs on Claude/, 'at L3 the same dispatch is denied inside the window');
+  c.opts.env = { CC_WORKER_MODE: 'glm' }; c.opts.now = new Date('2026-09-23T10:00:00Z');
+  assert.match(String(check(dispatch, c.opts).reason), /^saver-guard: this session is at L2 but runs on Claude/);
 });
 
 const LIMIT_LINE = 'API Error: Request rejected (429) · [1308][Usage limit reached for 5 hour. Your limit will reset at 2026-12-08 06:27:05][req-7f3a]\n';

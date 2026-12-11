@@ -1,5 +1,7 @@
 model: REVIEWER (per dispatch.md `## External reviewer`: the external Kimi reviewer, at L3 also GLM-5.4 for a normal check; else the Agent reviewer bajzi:reviewer on sonnet, effort high) - independent review, always fresh, never implementer or fixer.
 
+At L1, or a Claude main at L3: the review runs on the external path (dispatch.md `## External reviewer`, rules 0 and 1); no Claude reviewer there.
+
 Use this template for every round of the review-and-fix loop. Dispatch a NEW
 reviewer agent each round; a reviewer is never reused across rounds.
 

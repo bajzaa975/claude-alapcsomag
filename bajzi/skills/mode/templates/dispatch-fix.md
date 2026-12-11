@@ -1,4 +1,6 @@
-model: glm-flash - one fix wave per sprint after review round 1, via glm -p (the fix rounds of a Tier 1 slice: glm, glm_model); never the reviewer. L0 only (`worker --level 0`): sonnet (bajzi:fixer); at L2 and L3 that Agent is the fallback only after the owner's fallback card (`worker --fallback-ok`): model haiku or sonnet at L2, sonnet at L3. What round 2 leaves open goes to the close (owner/debt), never to another fixer.
+model: glm-flash - one fix wave per sprint after review round 1, via glm -p (the fix rounds of a Tier 1 slice: glm, glm_model); never the reviewer. L0 only (`worker --level 0`): sonnet (bajzi:fixer); at L2 that Agent is the fallback only after the owner's fallback card (`worker --fallback-ok`): model haiku or sonnet. What round 2 leaves open goes to the close (owner/debt), never to another fixer.
+
+At L1, or a Claude main at L3: the L1 table's fix rung (`SAVER-L1.md`) via `glm -p` / `gpt -p`; the Claude fixer runs only at L0.
 
 Use this template to dispatch a fixer after a review round returns
 BLOCKING > 0.
