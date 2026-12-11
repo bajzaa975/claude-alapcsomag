@@ -2,6 +2,13 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.64.3
+- Added: `GPT-SESSION.md`, the saver text for an interactive GPT session (loopback router host), with guard parity tests.
+- Changed: GPT is the fallback builder while GLM is at its peak or limit; Astra high builds and fixes critical work, Sol high the rest.
+- Changed: a headless `gpt -p` builder works alone: the saver guard refuses its Agent/Task calls (`CC_GPT_BUILDER`); an interactive `gpt` session may still start sub-agents.
+- Changed: the saver texts say routed providers (GPT, Kimi, GLM) are part of the toolchain, not an outside party, so a routed build or review needs no approval card.
+- Docs: spec §6.2 GPT role tables and critic catalogue; the day-run routing rows and the saver-level routing row match them.
+
 ## 1.64.2
 - Fixed: the git-target guard no longer counts an earlier session of the caller's own pane (same pane id, this host or a record without host) as another live session; a different pane or another host still blocks.
 
