@@ -21,9 +21,9 @@ const CHANGE = {
   M1: { rule: 'M1', file: 'bajzi/hooks/hooks.json + bajzi/hooks/node/pre-tool.js', knob: 'wiring', change: 'hook not wired or pre-tool crashing: run worker --routing-selftest' },
   M2: { rule: 'M2', file: 'bajzi/bin/cc-router.js', knob: 'launch env', change: 'set CC_WORKER_MODE for that level, or the session was not started via worker' },
   M3: { rule: 'M3', file: 'bajzi/hooks/node/saver-guard.js', knob: 'Tier 1 fix slice', change: 'fix the path that threw; the evidence names the tool and the first 80 chars' },
-  M4: { rule: 'M4', file: 'bajzi/hooks/node/saver-guard.js', knob: 'allow list', change: 'allow the named agent+model pair only where the table says so, else fix the dispatch' },
+  M4: { rule: 'M4', file: 'bajzi/hooks/node/saver-guard.js', knob: 'allow list', change: 'a Claude-hosted dispatch the guard let through (the counter skips non-Anthropic hosts): allow the named agent+model pair only where the table says so, else fix the dispatch' },
   M5: { rule: 'M5', file: 'bajzi/hooks/node/saver-guard.js', knob: 'deny text', change: 'make that rule deny text actionable, or narrow the rule' },
-  M6: { rule: 'M6', file: 'bajzi/hooks/node/pre-tool.js', knob: 'CHECKS row', change: 'Read|Grep|Glob missing from the saver-guard row: the rule is silently off' },
+  M6: { rule: 'M6', file: 'bajzi/hooks/node/saver-guard.js', knob: 'bulk() / pre-tool.js CHECKS row', change: 'the refusal-3 selftest case failed: the installed guard does not warn on a whole 400-line Read; check bulk() and the saver-guard row in pre-tool.js' },
   'M6+': { rule: 'M6', file: 'bajzi/hooks/node/saver-guard.js', knob: 'threshold / runner regex', change: 'warns too dense: tune the bulk() thresholds; top command words printed' },
   M7: { rule: 'M7', file: 'bajzi/skills/mode/SAVER-L1.md', knob: 'delegation', change: 'no glm/gpt launch on an L1/L3 day: provider outage (M7b) or the L1 text is not followed' },
 };
@@ -63,9 +63,12 @@ function parseLines(text) {
 
 // The whole report: {lines, worst}. lines = the printed text (one line per metric, evidence and card rows
 // indented), worst = 0 all OK, 1 any WARN, 2 any FAIL. projects: roots whose runtime/routing-violations.log
-// is read (a missing log is skipped); home: the .claude home (cc-router.log, session status dir).
-function report({ since, projects, home, now } = {}) {
+// is read (a missing log is skipped); home: the .claude home (cc-router.log, session status dir). r3Probe:
+// optional () => boolean, true when the refusal-3 rule is proven live (default: the selftest's warn cases
+// through the installed pre-tool.js); it spawns node, so it runs only on the zero-warns path of M6.
+function report({ since, projects, home, now, r3Probe } = {}) {
   now = now instanceof Date ? now : new Date();
+  r3Probe = r3Probe || (() => runSelftest(SELFTEST.filter(c => c.want === 'warn')).failed === 0);
   const from = parseSince(since, now);
   const evs = [];
   for (const p of projects || []) {
@@ -125,7 +128,9 @@ function report({ since, projects, home, now } = {}) {
     episodes.map(c => c[0].raw));
 
   // M6: refusal-3 warns per line id, judged against the sessions that ran live (open gate, L1+, Claude
-  // host): zero warns across >=3 such sessions means the rule is silently off; >20 in one session, too dense.
+  // host): zero warns across >=3 such sessions means the rule is silently off, unless the selftest's warn
+  // case still warns through the installed pre-tool.js (then zero warns = the main threads delegated);
+  // >20 in one session, too dense.
   const warns = evs.filter(e => e.kv.cause === 'warn' && e.kv.rule === 'r3-bulk');
   const live = new Set(hb.filter(e => e.kv.gate === 'open' && LIVE.has(e.kv.level) && e.kv.host === 'anthropic' && e.kv.sid).map(e => e.kv.sid));
   const per = new Map();
@@ -134,8 +139,12 @@ function report({ since, projects, home, now } = {}) {
   const words = {};
   for (const w of warns) { const k = w.kv.word || w.kv.line || '?'; words[k] = (words[k] || 0) + 1; }
   const top = Object.entries(words).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${k}=${n}`).join(' ');
-  if (!warns.length && live.size >= 3) row('M6', 'FAIL', `refusal-3 warns=0 across ${live.size} live sessions (the rule is silently off)`,
-    [...live].slice(0, 3).map(sid => (hb.find(e => e.kv.sid === sid) || {}).raw).filter(Boolean), CHANGE.M6);
+  if (!warns.length && live.size >= 3) {
+    // zero warns is normal when the main threads behave: the rule is proven live only by the selftest
+    if (r3Probe()) row('M6', 'OK', `refusal-3 warns=0 across ${live.size} live sessions (rule proven live by selftest)`);
+    else row('M6', 'FAIL', `refusal-3 warns=0 across ${live.size} live sessions (the rule is silently off)`,
+      [...live].slice(0, 3).map(sid => (hb.find(e => e.kv.sid === sid) || {}).raw).filter(Boolean), CHANGE.M6);
+  }
   else if (loud) row('M6', 'WARN', `refusal-3 warns >20 in one session: sid=${loud[0]} n=${loud[1]}; top: ${top}`,
     warns.filter(w => w.kv.sid === loud[0]).map(w => w.raw), CHANGE['M6+']);
   else row('M6', 'OK', `refusal-3 warns=${warns.length} across ${live.size} live session(s)`);
@@ -165,7 +174,7 @@ function report({ since, projects, home, now } = {}) {
 // --- self-test (Fable (a) point 4): canned payloads as real child processes through the INSTALLED
 // pre-tool.js (CLAUDE_PLUGIN_ROOT, else this script's own plugin root), each with its level's launch env
 // and a temp project dir (real logs untouched). Deny = the envelope on stdout; allow = exit 0 without it;
-// the warn case also checks the log line. Prints PASS/FAIL per case; exit 0 or 2. ---
+// the warn case also checks the log line. ---
 const SELFTEST = [
   { name: 'L1 Explore denied', mode: 'light', want: 'deny', calls: [{ tool_name: 'Agent', tool_input: { subagent_type: 'Explore' } }] },
   { name: 'L1 web-fetch on haiku allowed', mode: 'light', want: 'allow', calls: [{ tool_name: 'Agent', tool_input: { subagent_type: 'web-fetch', model: 'haiku' } }] },
@@ -179,13 +188,14 @@ const SELFTEST = [
     { tool_name: 'Edit', tool_input: { file_path: '<proj>/app.js', old_string: 'a', new_string: 'b' } }] },
 ];
 
-function selftest() {
+function runSelftest(cases) {
   // CLAUDE_PLUGIN_ROOT wins, but only if it really holds the plugin (a dev checkout can point at the repo root): the
   // script's own plugin root is the fallback. The same shape as saver-guard's WORKER_FORMS lookup.
   const pretool = [process.env.CLAUDE_PLUGIN_ROOT, path.resolve(__dirname, '..')]   // own plugin root: one up from bin/
     .filter(Boolean).map(r => path.join(r, 'hooks', 'node', 'pre-tool.js'))
     .find(f => { try { return fs.statSync(f).isFile(); } catch { return false; } });
-  if (!pretool) { console.log('FAIL selftest could not run: no pre-tool.js under CLAUDE_PLUGIN_ROOT or the plugin root'); process.exit(2); }
+  const lines = [];
+  if (!pretool) return { failed: 1, lines: ['FAIL selftest could not run: no pre-tool.js under CLAUDE_PLUGIN_ROOT or the plugin root'] };
   const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'routing-selftest-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'routing-selftest-home-'));
   let failed = 0;
@@ -198,7 +208,7 @@ function selftest() {
     });
     for (const k of ['ANTHROPIC_BASE_URL', 'BAJZI_HOME', 'BAJZI_SESSION_LEVEL', 'BAJZI_SANDBOX', 'CC_GPT_BUILDER',
       'ORCH_CTX_LIMITS_FILE', 'ORCH_CTX_LIMIT_TOKENS', 'ORCH_CTX_HARD_TOKENS']) delete env[k];
-    for (const c of SELFTEST) {
+    for (const c of cases) {
       if (c.mode) env.CC_WORKER_MODE = c.mode; else delete env.CC_WORKER_MODE;
       let ok = true, note = '';
       c.calls.forEach((call, i) => {
@@ -216,16 +226,23 @@ function selftest() {
           ok = false; note = 'no cause=warn line in the temp log';
         }
       }
-      console.log(`${ok ? 'PASS' : 'FAIL'} ${c.name}${ok ? '' : `: ${note}`}`);
+      lines.push(`${ok ? 'PASS' : 'FAIL'} ${c.name}${ok ? '' : `: ${note}`}`);
       if (!ok) failed++;
     }
   } catch (e) {
-    console.log(`FAIL selftest could not run: ${e && e.message}`);
+    lines.push(`FAIL selftest could not run: ${e && e.message}`);
     failed++;
   } finally {
     try { fs.rmSync(proj, { recursive: true, force: true }); } catch { /* tmp */ }
     try { fs.rmSync(home, { recursive: true, force: true }); } catch { /* tmp */ }
   }
+  return { failed, lines };
+}
+
+// The CLI --selftest: every case, the lines printed, exit 0 or 2.
+function selftest() {
+  const { failed, lines } = runSelftest(SELFTEST);
+  console.log(lines.join('\n'));
   process.exit(failed ? 2 : 0);
 }
 
@@ -265,4 +282,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { report, parseLines, parseSince };
+module.exports = { report, parseLines, parseSince, runSelftest, SELFTEST };

@@ -1116,6 +1116,10 @@ in the last 10 minutes (then falling back to Claude was correct). One exemption,
 A GLM, Kimi or GPT model id is a non-Claude provider and is never counted: a GPT route is a router id `codex,<model>`
 or any id containing `gpt`, judged after the log-safe pass (which drops the comma, so `codex,gpt-6.2-sol` arrives as
 `codexgpt-6.2-sol`). The counter has no limit note: a GPT limit shows only in the child's own output. Tests: `mode.sh` case 12v.
+On a non-Anthropic provider (`SAVER_NON_ANTHROPIC=yes`) the counter logs nothing at all, the reviewer check included: the
+gate is open there, but that host serves the Claude aliases with its own models, so no dispatch uses Claude (the saver
+guard is idle there too); before 1.65.1 such dispatches were counted as `level=tight` and the routing report's M4 raised
+false leaks. Tests: `mode.sh` cases 12i, 12i'.
 **Card-gated fallback**: the three writer agents (`implementer`, `implementer-risk`, `fixer`, with or
 without a plugin prefix) on haiku or sonnet at L2 (`glm`) only
 while the owner's marker `~/.claude/bajzi/fallback-ok.json` has `until` in the future - the same
@@ -1222,7 +1226,9 @@ not exported - sessions without a heartbeat, unavailable until it is), M2 closed
 L1+ on a Claude host (FAIL), M3 guard `cause=error` lines (FAIL), M4 counter `model=` lines at L1/L3
 or non-haiku at L2 = a refusal-1 leak (FAIL), M5 deny-loop episodes (>= 3 same `sid`+`rule` blocked
 lines within 10 min; >= 3 episodes FAIL, 1-2 WARN), M6 refusal-3 warns (zero warns across >= 3 live
-sessions = the rule is silently off, FAIL; > 20 warns in one session = too dense, WARN, with the top
+sessions runs the selftest's refusal-3 case through the plugin's pre-tool.js: pass = OK, "rule proven
+live by selftest" (zero warns only means the main threads delegated bulk work), fail = FAIL, the rule is
+silently off; > 20 warns in one session = too dense, WARN, with the top
 command words), M7 an L1/L3 day without a single glm/gpt launch (FAIL), M7b launch-exit health from
 the router log's `exit=` lines (> 30 % non-zero, or >= 3 exits 75/76, WARN), M8 Claude weighted share
 (info only: run `worker --usage --by-project`). A FAIL line carries up to 3 evidence lines and the

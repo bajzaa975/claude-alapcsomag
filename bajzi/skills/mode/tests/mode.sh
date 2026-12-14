@@ -717,12 +717,11 @@ rm -rf "$FAKE_CWD/runtime"
 out=$(cnt haiku); [ "$out" = "{}" ] && pass "12h gate closed (day-run off, no env, Anthropic) prints {}" || fail "12h" "$out"
 [ ! -e "$FAKE_CWD/runtime" ] && pass "12h' gate closed -> nothing written, not even runtime/" || fail "12h'" "$(ls -la "$FAKE_CWD/runtime" 2>&1)"
 mkdir -p "$FAKE_CWD/runtime"
-# 12i: same files, but the provider is non-Anthropic -> gate open, level forced to tight.
-cnt sonnet CC_WORKER_MODE=light ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic >/dev/null
-grep -q 'level=tight model=sonnet' "$viol" 2>/dev/null && pass "12i non-Anthropic provider opens the gate and counts as tight" || fail "12i" "$(cat "$viol" 2>&1)"
-rm -f "$viol"
-cnt sonnet ANTHROPIC_BASE_URL='https://evil.com\@api.anthropic.com/' >/dev/null
-grep -q 'level=tight model=sonnet' "$viol" 2>/dev/null && pass "12i' backslash host trick is non-Anthropic for the counter too" || fail "12i'" "$(cat "$viol" 2>&1)"
+# 12i: same files, but the provider is non-Anthropic -> gate open, but nothing is logged.
+rm -f "$viol"; out=$(cnt sonnet CC_WORKER_MODE=light ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic); rc=$?
+[ "$out" = "{}" ] && [ "$rc" -eq 0 ] && [ ! -s "$viol" ] && pass "12i non-Anthropic provider: gate open but nothing logged (the host remaps the Claude aliases)" || fail "12i" "rc=$rc $out $(cat "$viol" 2>&1)"
+rm -f "$viol"; out=$(cnt sonnet ANTHROPIC_BASE_URL='https://evil.com\@api.anthropic.com/'); rc=$?
+[ "$out" = "{}" ] && [ "$rc" -eq 0 ] && [ ! -s "$viol" ] && pass "12i' backslash host trick is non-Anthropic for the counter too: nothing logged" || fail "12i'" "rc=$rc $out $(cat "$viol" 2>&1)"
 printf 'day-run\n' > "$FAKE_HOME/.claude/bajzi-mode"; rm -f "$viol" "$FAKE_HOME/.claude/worker-mode"
 # 12j: no model on the dispatch = the session default. The built-in Explore agent
 # INHERITS the session model (Claude Code docs, sub-agents, since v2.1.198), so a

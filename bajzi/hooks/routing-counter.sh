@@ -41,7 +41,9 @@
 # acts only when day-run is on, OR CC_WORKER_MODE is set, OR the provider is
 # non-Anthropic (which also forces level tight). With the gate closed it
 # touches nothing -- a plain install must not drop runtime/ files into every
-# repo the owner opens.
+# repo the owner opens. A non-Anthropic provider opens the gate but the counter still logs nothing
+# there: that host serves the Claude aliases with its own models, so no dispatch uses Claude (the
+# saver guard is idle there too).
 #
 # REVIEWER MODEL: a tool_input.subagent_type=bajzi:reviewer dispatch whose
 # SERVED model is not on the reviewer allow-list (reviewer_models, Invariant 3)
@@ -101,6 +103,11 @@ if ! . "$lib" 2>/dev/null || ! saver_resolve "$cwd" "$(saver_session_id "$input"
     exit 0
 fi
 if [ "$SAVER_GATE_OPEN" != "yes" ]; then
+    printf '{}'
+    exit 0
+fi
+# A non-Anthropic host (GLM, GPT router, Kimi) remaps the Claude aliases to its own models: no Claude quota, nothing to count (as the saver guard's idle).
+if [ "$SAVER_NON_ANTHROPIC" = "yes" ]; then
     printf '{}'
     exit 0
 fi
