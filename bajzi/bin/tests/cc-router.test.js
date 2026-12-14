@@ -1489,8 +1489,8 @@ test('the exit-75 message sends the task to gpt first, then kimi, then the fallb
   const r = run('worker', ['-p', 'x'], Object.assign(peakEnv('2026-09-23T07:00:00Z'), { CC_WORKER_MODE: 'tight' }));
   assert.strictEqual(r.code, 75);
   assert.match(r.stderr, /Run the task on the gpt launcher instead/);
-  assert.match(r.stderr, /GPT_MODEL=astra for critical work/);
-  assert.match(r.stderr, /GPT_MODEL=sol for the rest/);
+  assert.match(r.stderr, /GPT_MODEL=astra GPT_EFFORT=high for critical work/);
+  assert.match(r.stderr, /GPT_MODEL=astra GPT_EFFORT=low for the rest/);
   assert.match(r.stderr, /If gpt is unreachable or at its limit: use kimi/);
   assert.match(r.stderr, /at saver level L2 then stop here and post the fallback card, and after the owner approves run worker --fallback-ok/);
   assert.match(r.stderr, /at L1 and L3 the task parks, with ONE info card per episode on a Claude main \(worker --fallback-ok opens nothing there\); at L0 wait for the window to end, or ask Amy/);

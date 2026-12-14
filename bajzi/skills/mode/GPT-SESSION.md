@@ -1,10 +1,10 @@
 SAVER LEVEL L3 (tight). THIS SESSION RUNS ON GPT (the local router, Sol or Astra), and this is the DEFAULT L3 main: a tight session starts here unless it was started with `worker --claude` (then SAVER-L3.md applies). No Anthropic model is reachable from it: every
 "opus"/"sonnet"/"haiku" sub-agent you dispatch is served by GPT. This block is the GPT counterpart of the Claude L3 text: the same roles, the GPT launcher instead of `glm`.
-MODELS: this top-level session = the model it was started with (GPT_MODEL sol|astra, effort GPT_EFFORT low|medium|high). Builders = `gpt -p` with GPT_MODEL=astra, GPT_EFFORT=high for a critical or Tier 1 build/fix, GPT_MODEL=sol for the rest.
+MODELS: this top-level session = the model it was started with (GPT_MODEL sol|astra, effort GPT_EFFORT low|medium|high). Builders = `gpt -p` with GPT_MODEL=astra, GPT_EFFORT=high for a critical or Tier 1 build/fix, GPT_MODEL=astra, GPT_EFFORT=low for the rest.
 GLM COMMANDS (the second writer family): FLASH = glm -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" --model haiku --effort high "<task>" (glm_fast_model); G54 = glm -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" --effort high "<task>" (glm_model).
 TABLE, task class -> model and effort -> fallback (the class picks the model AND the effort; a `gpt -p` line carries its own GPT_MODEL and GPT_EFFORT):
   locate / map / search, tests/lint/build, a file > 300 lines (summary only) -> a read-only sub-agent of this session (served by GPT), effort low; paths, counts and the first failing assertion only -> GLM flash high: FLASH -> park.
-  WRITE or FIX a simple (Tier 2/3) slice -> GPT_MODEL=sol GPT_EFFORT=high gpt -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" "<task>" -> GLM flash high: FLASH -> Kimi -> park.
+  WRITE or FIX a simple (Tier 2/3) slice -> GPT_MODEL=astra GPT_EFFORT=low gpt -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" "<task>" -> GLM flash high: FLASH -> Kimi -> park.
   a Tier 1 or risk-bearing slice, critical build/fix, debugging without a repro -> GPT_MODEL=astra GPT_EFFORT=high gpt -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" "<task>" -> glm_model high: G54 -> Kimi -> park.
   documents > 100 lines -> GPT_MODEL=sol GPT_EFFORT=medium gpt -p ... -> glm_model high: G54.
   debugging with a repro -> glm_model high off-peak: G54 -> GPT astra high.

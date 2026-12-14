@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.65.3
+- Changed: execution roles that ran on GPT Sol high (writing a slice, the build/gate, debugging with a repro, the GLM peak/limit fallback for those rows) run on GPT Astra low; Tier 1 and critical work stays on Astra high, main sessions and task plans stay on Sol high.
+
 ## 1.65.2
 - Changed: the GPT alias `astra` now maps to `codex,gpt-6.3-astra` (GPT-6.3 Astra); `sol` stays `codex,gpt-6.2-sol`.
 
