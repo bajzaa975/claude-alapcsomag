@@ -813,7 +813,7 @@ test('R2 fallback texts: only L2 falls back to Claude, only after the owner card
   const l1 = MODE('SAVER-L1.md');
   const both = l1.slice(l1.indexOf('BOTH FAMILIES DOWN')).split('\n')[0];
   assert.match(both, /BOTH FAMILIES DOWN \(a GLM and a GPT rung both fail\): PARK the task\. No Claude rung, no `--fallback-ok` at L1\. ONE info card per episode \(non-blocking, default = park\): "N tasks parked until <end>; `worker --level 2` lets the L2 Claude fallbacks run"\. No new card per task\./);
-  assert.match(l1, /GLM PEAK \(Mon-Fri 07-11\) or GLM limit: the flash rows -> GPT sol low; the G54 rows -> GPT astra low \(Tier 1: GPT astra high\)\. No card\./);
+  assert.match(l1, /GLM PEAK \(Mon-Fri 07-11\) or GLM limit: the flash reading rows -> GPT sol low; the flash writing row -> GPT astra low; the G54 rows -> GPT astra low \(Tier 1: GPT astra high\)\. No card\./);
   assert.match(l1, /Any other GLM failure: fresh GLM r2, then park\. Any other GPT failure: one GPT retry, then park\. A night run parks the task; the morning report lists it\./);
   assert.match(l1, /GUARD: every Claude helper agent is refused \(Explore, Plan, bajzi:implementer, bajzi:implementer-risk, bajzi:fixer, bajzi:reviewer, general-purpose, any model\); the only passes are bajzi:plan-critic on Fable and web-fetch on Haiku \(reading pages\)\./);
   assert.match(l1, /never ask the execution method/);
@@ -911,15 +911,16 @@ test('R4 SAVER-RULES.md carries the L2 3+1 table: task -> first rung (GLM or GPT
   row(/^  main session -> Claude Opus, effort medium \(never writes code, never checks\)\.$/);
   row(/^  locate \/ map \/ search -> flash, effort high: FLASH -> Claude Haiku, effort low \(read-only Explore\/Agent, model haiku; no card\) -> GPT sol low$/);
   row(/^  tests\/lint\/build runs, a file > 300 lines \(summary only\) -> flash, effort high: FLASH -> Claude Haiku, effort low \(read-only, no card\) -> GPT sol low$/);
-  row(/^  implement OR fix a simple \(Tier 2\/3\) slice -> flash, effort high: FLASH -> GPT sol low -> bajzi:implementer \/ bajzi:fixer with model haiku, effort high$/);
+  row(/^  mechanical code change, Tier 2\/3 \(docs, rename, config, a located one-file fix, small wiring, test-only edits\), implement OR fix -> flash, effort high: FLASH -> GPT astra low -> bajzi:implementer \/ bajzi:fixer with model haiku, effort high$/);
+  row(/^  real programming, Tier 2\/3 \(new behaviour, multi-file logic, a non-trivial fix\), implement OR fix -> GPT astra low -> GPT astra medium \(only after a failed attempt on the same task\) -> glm_model, effort high: G54 \(off-peak\) -> Kimi -> bajzi:implementer \/ bajzi:fixer with model sonnet, effort medium$/);
   row(/^  documents > 100 lines -> GPT sol medium -> glm_model, effort high: G54 -> Claude Sonnet, effort medium$/);
   row(/^  write a Tier 1 or risk-bearing slice -> GPT astra low \(Tier 1: GPT astra high\) -> glm_model, effort high: G54 -> bajzi:implementer-risk with model sonnet, effort high$/);
   row(/^  fix a Tier 1 or risk-bearing slice -> glm_model, effort high: G54 \(not when GLM reviewed it\) -> the writer's GPT model, effort high -> bajzi:fixer with model sonnet, effort high$/);
   row(/^  build \(the repo's build or its full gate\) -> GPT astra low \(critical: GPT astra high\) -> kimi -> glm_model, effort high: G54$/);
-  row(/^  debugging with a repro -> glm_model, effort high: G54 -> GPT astra low -> GPT astra high$/);
+  row(/^  debugging with a repro -> GPT astra low -> GPT astra medium \(only after a failed attempt\) -> glm_model, effort high: G54 \(off-peak\) -> GPT astra high$/);
   row(/^  debugging without a repro -> GPT astra high -> glm_model, effort high: G54 -> round 3, after two families failed: an Opus sub-agent, effort high \(diagnosis only, never code\)$/);
   row(/^  review \/ check, every tier -> Kimi external reviewer \(dispatch\.md `## External reviewer`\), effort high for every tier, whatever `FC effort` prints \(checker != writer applies\) -> \(Kimi limit\) GLM-5\.4 at effort xhigh -> \(GLM down too: card\) bajzi:reviewer with model sonnet, effort high\. Whether Kimi honours `--effort` is unverified\.$/);
-  row(/^  GLM PEAK \(Mon-Fri 07-11\) or GLM limit: the flash rows -> Claude Haiku \(reading\) or GPT sol low \(writing\); the glm_model rows -> GPT astra low \(Tier 1: GPT astra high\)\./);
+  row(/^  GLM PEAK \(Mon-Fri 07-11\) or GLM limit: the flash rows -> Claude Haiku \(reading\) or GPT astra low \(writing\); the glm_model rows -> GPT astra low \(Tier 1: GPT astra high\)\. A flash task after 2 failed test rounds steps up: GPT astra low \(GPT busy or at its limit: glm_model, off-peak\)\./);
   // exactly two glm launch commands, both at effort high; no other GPT model than sol and astra
   assert.strictEqual([...l2.matchAll(/glm -p --permission-mode/g)].length, 2);
   assert.doesNotMatch(l2, /--effort (?:low|medium|max|xhigh) "<task>"|\bluna\b/i);
