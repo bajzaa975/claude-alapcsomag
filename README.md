@@ -90,9 +90,10 @@ Check the install with `claude plugin list`.
 
 - **Saver levels L0-L3** — how much work moves to the cheaper Z.ai GLM models. L0 `claude`: all
   work on Claude (default). L1 `light`: flash-class work (locate/map, tests/lint/build, long-file
-  summaries) and a simple slice with its fixes go to the GLM flash model, a risk slice and
-  debugging to `glm_model`; every review runs on the `reviewer` agent on sonnet. L2 `glm`: the same
-  classes plus long documents, all via `glm -p` at effort high, from a Claude main session (Opus);
+  summaries) and a mechanical (Tier 2/3) slice with its fixes go to the GLM flash model, real
+  programming and repro debugging to GPT Astra low, a risk slice and no-repro debugging to GPT
+  Astra high; every review runs on the `reviewer` agent on sonnet. L2 `glm`: the same classes plus
+  long documents (GPT `sol`), the GLM ones via `glm -p` at effort high, from a Claude main session (Opus);
   reviews on Kimi (a Kimi limit: GLM-5.4 at xhigh). L3 `tight`: a Claude main session on Sonnet
   with a table of model and effort per task class; a normal check runs on GLM-5.4, a critical one
   on Kimi. At L2/L3 a GLM peak or limit (`glm` exit 75 or 76) parks the task until the owner

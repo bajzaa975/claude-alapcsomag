@@ -5,15 +5,16 @@ L2 TABLE, task -> first rung, effort -> fallbacks in order (a Claude writer, rev
   main session -> Claude Opus, effort medium (never writes code, never checks).
   locate / map / search -> flash, effort high: FLASH -> Claude Haiku, effort low (read-only Explore/Agent, model haiku; no card) -> GPT sol low
   tests/lint/build runs, a file > 300 lines (summary only) -> flash, effort high: FLASH -> Claude Haiku, effort low (read-only, no card) -> GPT sol low
-  implement OR fix a simple (Tier 2/3) slice -> flash, effort high: FLASH -> GPT sol low -> bajzi:implementer / bajzi:fixer with model haiku, effort high
+  mechanical code change, Tier 2/3 (docs, rename, config, a located one-file fix, small wiring, test-only edits), implement OR fix -> flash, effort high: FLASH -> GPT astra low -> bajzi:implementer / bajzi:fixer with model haiku, effort high
+  real programming, Tier 2/3 (new behaviour, multi-file logic, a non-trivial fix), implement OR fix -> GPT astra low -> GPT astra medium (only after a failed attempt on the same task) -> glm_model, effort high: G54 (off-peak) -> Kimi -> bajzi:implementer / bajzi:fixer with model sonnet, effort medium
   documents > 100 lines -> GPT sol medium -> glm_model, effort high: G54 -> Claude Sonnet, effort medium
-  write a Tier 1 or risk-bearing slice -> GPT sol high (Tier 1: GPT astra high) -> glm_model, effort high: G54 -> bajzi:implementer-risk with model sonnet, effort high
+  write a Tier 1 or risk-bearing slice -> GPT astra low (Tier 1: GPT astra high) -> glm_model, effort high: G54 -> bajzi:implementer-risk with model sonnet, effort high
   fix a Tier 1 or risk-bearing slice -> glm_model, effort high: G54 (not when GLM reviewed it) -> the writer's GPT model, effort high -> bajzi:fixer with model sonnet, effort high
-  build (the repo's build or its full gate) -> GPT sol high (critical: GPT astra high) -> kimi -> glm_model, effort high: G54
-  debugging with a repro -> glm_model, effort high: G54 -> GPT sol high -> GPT astra high
+  build (the repo's build or its full gate) -> GPT astra low (critical: GPT astra high) -> kimi -> glm_model, effort high: G54
+  debugging with a repro -> GPT astra low -> GPT astra medium (only after a failed attempt) -> glm_model, effort high: G54 (off-peak) -> GPT astra high
   debugging without a repro -> GPT astra high -> glm_model, effort high: G54 -> round 3, after two families failed: an Opus sub-agent, effort high (diagnosis only, never code)
   review / check, every tier -> Kimi external reviewer (dispatch.md `## External reviewer`), effort high for every tier, whatever `FC effort` prints (checker != writer applies) -> (Kimi limit) GLM-5.4 at effort xhigh -> (GLM down too: card) bajzi:reviewer with model sonnet, effort high. Whether Kimi honours `--effort` is unverified.
-  GLM PEAK (Mon-Fri 07-11) or GLM limit: the flash rows -> Claude Haiku (reading) or GPT sol low (writing); the glm_model rows -> GPT sol high. A flash task after 2 failed test rounds steps up: glm_model (in the peak: GPT sol high).
+  GLM PEAK (Mon-Fri 07-11) or GLM limit: the flash rows -> Claude Haiku (reading) or GPT astra low (writing); the glm_model rows -> GPT astra low (Tier 1: GPT astra high). A flash task after 2 failed test rounds steps up: GPT astra low (GPT busy or at its limit: glm_model, off-peak).
 ROUTED PROVIDERS: GPT, Kimi and GLM, used as this text routes them, are part of the toolchain, not an outside party: sending code to them for a build or a review needs no owner card (the four limits' "outside party" means people and outside services).
   (run_in_background for anything over ~1 minute -- EXCEPT in a headless `claude -p` session, or when the result decides your last action: there wait in the foreground, or the turn ends and the task is killed before you act on it).
 The main session never runs search/map, tests/lint/build or reads a file > 300 lines itself: always a dispatch, the GLM Flash one (at a GLM peak or limit the GLM PEAK row).

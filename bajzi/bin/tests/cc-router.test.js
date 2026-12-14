@@ -1489,8 +1489,12 @@ test('the exit-75 message sends the task to gpt first, then kimi, then the fallb
   const r = run('worker', ['-p', 'x'], Object.assign(peakEnv('2026-09-23T07:00:00Z'), { CC_WORKER_MODE: 'tight' }));
   assert.strictEqual(r.code, 75);
   assert.match(r.stderr, /Run the task on the gpt launcher instead/);
-  assert.match(r.stderr, /GPT_MODEL=astra for critical work/);
-  assert.match(r.stderr, /GPT_MODEL=sol for the rest/);
+  // astra-low-split r1 F1: the same model and effort per task class as the GLM PEAK rows of SAVER-L1.md / SAVER-RULES.md
+  // (check.test.js compares the two sides); high is for Tier 1 / critical work alone, glm_model-class work runs on astra low
+  assert.match(r.stderr, /GPT_MODEL=astra GPT_EFFORT=high for Tier 1 or critical work only/);
+  assert.match(r.stderr, /GPT_MODEL=astra GPT_EFFORT=low for writing, fixing and debugging \(including work that would have run on glm_model, GLM-5\.4\)/);
+  assert.match(r.stderr, /reading, search and test runs follow the GLM PEAK row of the level table \(L1: GPT_MODEL=sol GPT_EFFORT=low; L2: Claude Haiku\)/);
+  assert.doesNotMatch(r.stderr, /GPT_EFFORT=high for critical work and work that would have run on glm_model|GPT_EFFORT=low for the rest/);
   assert.match(r.stderr, /If gpt is unreachable or at its limit: use kimi/);
   assert.match(r.stderr, /at saver level L2 then stop here and post the fallback card, and after the owner approves run worker --fallback-ok/);
   assert.match(r.stderr, /at L1 and L3 the task parks, with ONE info card per episode on a Claude main \(worker --fallback-ok opens nothing there\); at L0 wait for the window to end, or ask Amy/);

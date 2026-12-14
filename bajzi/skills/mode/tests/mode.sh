@@ -253,8 +253,8 @@ else
     fail "7 DAY-RUN-RULES.md line count" "$rules_lines"
 fi
 rules_bytes="$(wc -c < "$RULES_MD" | tr -d ' ')"
-if [ "$rules_lines" -le 48 ] && [ "$rules_bytes" -le 5300 ]; then   # 5300: the gpt build row (48 lines, 5291 bytes)
-    pass "7 DAY-RUN-RULES.md <= 48 lines and <= 5300 bytes ($rules_lines/$rules_bytes)"
+if [ "$rules_lines" -le 48 ] && [ "$rules_bytes" -le 5320 ]; then   # 5320: the gpt build row, default build Astra low (48 lines, 5310 bytes)
+    pass "7 DAY-RUN-RULES.md <= 48 lines and <= 5320 bytes ($rules_lines/$rules_bytes)"
 else
     fail "7 DAY-RUN-RULES.md size budget" "$rules_lines lines $rules_bytes bytes"
 fi
@@ -567,7 +567,7 @@ expect "11q3h L3: a night run stays GLM-only; no Claude fallback column" "$out" 
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" "$ZAI")"
 expect "11q3 L3 on a GLM session: no Claude fallback" "$out" 'No Claude fallback from a GLM session' 'worker --fallback-ok'
 expect "11q3' GLM session keeps its table (locate on glm_model, Tier 1 at effort max) and the in-session Kimi review" "$out" 'locate / map / search -> glm_model (glm-5.4\[1m\], NOT flash), effort high' 'review / check, every tier'
-expect "11q3a GLM session: a glm failure on a write -> the GPT fallback first (sol high simple, astra high risky) before park" "$out" 'for a WRITE or FIX the GPT fallback first' 'do the task YOURSELF'
+expect "11q3a GLM session: a glm failure on a write -> the GPT fallback first (astra low simple, astra high risky) before park" "$out" 'for a WRITE or FIX the GPT fallback first' 'do the task YOURSELF'
 expect "11q3b GLM session: GPT down too -> park the task and report it" "$out" 'GPT down too -> park the task and report it'
 expect "11q3c GLM session: the ladder names the GPT fallback before park" "$out" 'glm r1 -> glm r2 -> for a WRITE or FIX the GPT fallback -> park'
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=glm)"
@@ -581,11 +581,12 @@ expect "11q6d L2: an unrecognised Kimi failure = one Kimi retry -> GLM-5.4 xhigh
 expect "11q6e L2: a night run may use GPT and reading Haiku; a Claude step parks for the morning report" "$out" 'a night run may use the GPT and reading-Haiku rungs (peak, limit); a step that needs a Claude writer, reviewer or Opus parks the task and the morning report lists it\.'
 expect "11q6f L2: autopilot runs the fallback column without a card and logs the switch" "$out" 'Autopilot needs no card: on 75/76 it runs the Claude fallback column of the table on its own until the episode ends (log the switch in the'
 expect "11q6'' L2 table: tests/lint/build and a long file = flash, effort high -> Claude Haiku, effort low -> GPT sol low" "$out" 'tests/lint/build runs, a file > 300 lines (summary only) -> flash, effort high: FLASH -> Claude Haiku, effort low (read-only, no card) -> GPT sol low'
-expect "11q6''' L2 table: implement or fix a simple slice = flash, effort high -> GPT sol low -> haiku writers, effort high" "$out" 'implement OR fix a simple (Tier 2/3) slice -> flash, effort high: FLASH -> GPT sol low -> bajzi:implementer / bajzi:fixer with model haiku, effort high'
-expect "11q6'''' L2 table: a Tier 1 or risk-bearing slice = GPT sol high (Tier 1 astra) -> glm_model -> sonnet writer" "$out" 'write a Tier 1 or risk-bearing slice -> GPT sol high (Tier 1: GPT astra high) -> glm_model, effort high: G54 -> bajzi:implementer-risk with model sonnet, effort high' 'G54 = glm -p [^;]*--model haiku'
+expect "11q6''' L2 table: a mechanical Tier 2/3 code change = flash, effort high -> GPT astra low -> haiku writers, effort high" "$out" 'mechanical code change, Tier 2/3 (docs, rename, config, a located one-file fix, small wiring, test-only edits), implement OR fix -> flash, effort high: FLASH -> GPT astra low -> bajzi:implementer / bajzi:fixer with model haiku, effort high'
+expect "11q6r L2 table: real programming, Tier 2/3 = GPT astra low -> astra medium (only after a failed attempt) -> glm_model G54 (off-peak) -> Kimi -> sonnet writers" "$out" 'real programming, Tier 2/3 (new behaviour, multi-file logic, a non-trivial fix), implement OR fix -> GPT astra low -> GPT astra medium (only after a failed attempt on the same task) -> glm_model, effort high: G54 (off-peak) -> Kimi -> bajzi:implementer / bajzi:fixer with model sonnet, effort medium'
+expect "11q6'''' L2 table: a Tier 1 or risk-bearing slice = GPT astra low (Tier 1 astra high) -> glm_model -> sonnet writer" "$out" 'write a Tier 1 or risk-bearing slice -> GPT astra low (Tier 1: GPT astra high) -> glm_model, effort high: G54 -> bajzi:implementer-risk with model sonnet, effort high' 'G54 = glm -p [^;]*--model haiku'
 expect "11q6g L2 table: the glm launch commands are defined once, both at effort high" "$out" 'COMMANDS: FLASH = glm -p --permission-mode bypassPermissions --settings .* --model haiku --effort high .*<task>.* (glm_fast_model); G54 = glm -p --permission-mode bypassPermissions --settings .* --effort high .*<task>.* (glm_model);'
 expect "11q6h L2 table: debugging without a repro = GPT astra -> glm_model -> Opus round 3, diagnosis only" "$out" 'debugging without a repro -> GPT astra high -> glm_model, effort high: G54 -> round 3, after two families failed: an Opus sub-agent, effort high (diagnosis only, never code)'
-expect "11q6i L2: GLM peak or limit -> Haiku reading, GPT sol low writing, GPT sol high for glm_model rows" "$out" 'GLM PEAK (Mon-Fri 07-11) or GLM limit: the flash rows -> Claude Haiku (reading) or GPT sol low (writing); the glm_model rows -> GPT sol high\.'
+expect "11q6i L2: GLM peak or limit -> Haiku reading, GPT astra low writing, GPT astra low for glm_model rows; a flash task after 2 failed test rounds steps up to GPT astra low" "$out" 'GLM PEAK (Mon-Fri 07-11) or GLM limit: the flash rows -> Claude Haiku (reading) or GPT astra low (writing); the glm_model rows -> GPT astra low (Tier 1: GPT astra high)\. A flash task after 2 failed test rounds steps up: GPT astra low (GPT busy or at its limit: glm_model, off-peak)\.'
 expect "11q6''''' L2 table: review = Kimi high for every tier -> (Kimi limit) GLM-5.4 xhigh -> (GLM down too: card) sonnet high" "$out" 'review / check, every tier -> Kimi external reviewer .* effort high for every tier, whatever .FC effort. prints (checker != writer applies) -> (Kimi limit) GLM-5.4 at effort xhigh -> (GLM down too: card) bajzi:reviewer with model sonnet, effort high'
 expect "11q6y L2: Opus never writes code and never reviews" "$out" 'Opus never writes code and never reviews\.' 'Opus never implements'
 expect "11q6z L2: the main session never searches, tests or reads a long file itself" "$out" 'The main session never runs search/map, tests/lint/build or reads a file > 300 lines itself: always a dispatch, the GLM Flash one (at a GLM peak or limit the GLM PEAK row)\.'
@@ -598,7 +599,7 @@ expect "11q6g2 L2: read-only Haiku helpers and web-fetch on Haiku pass without a
 expect "11q6g3 L2: bulk work warns for a week, then is refused" "$out" 'warns.*for a week, then is refused'
 expect "11q6g4 L2: every other Claude helper refused except the card-gated fallback writers" "$out" 'every other Claude helper is refused except those card-gated fallback writers'
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=light)"
-expect "11q3'' L1: GLM peak or limit -> the GPT rungs, no card" "$out" 'GLM PEAK (Mon-Fri 07-11) or GLM limit: the flash rows -> GPT sol low' 'dispatch the ORIGINAL Agent call'
+expect "11q3'' L1: GLM peak or limit -> the GPT rungs (flash reading -> GPT sol low, flash writing -> GPT astra low), no card" "$out" 'GLM PEAK (Mon-Fri 07-11) or GLM limit: the flash reading rows -> GPT sol low; the flash writing row -> GPT astra low' 'dispatch the ORIGINAL Agent call'
 expect "11q3x L1: no task moves to a Claude model of the day-run table (no writer agent at L1)" "$out" 'SAVER LEVEL L1' 'day-run table names'
 expect "11q3x' L1: both families down -> park + ONE info card per episode; the fallback marker is not named" "$out" 'ONE info card per episode' 'worker --fallback-ok'
 expect "11q3x'' L1: the info card names the park and the L2 door" "$out" 'N tasks parked until <end>; .worker --level 2. lets the L2 Claude fallbacks run'
@@ -747,7 +748,7 @@ for lvl in light glm tight; do
 done
 rm -f "$viol"
 # the routing row and its log alias exist
-grep -qF -- '- build (the repo'"'"'s build or its full gate) -> gpt, high: GPT builds via the `gpt` launcher (`GPT_MODEL` sol|astra, `GPT_EFFORT` low|medium|high); roles and efforts in the spec; critical build/fix Astra high' "$RULES_MD" && grep -qF 'never start helper agents' "$RULES_MD" \
+grep -qF -- '- build (the repo'"'"'s build or its full gate) -> gpt, low: GPT builds via the `gpt` launcher (`GPT_MODEL` sol|astra, `GPT_EFFORT` low|medium|high); roles and efforts in the spec; default build Astra low, critical build/fix Astra high' "$RULES_MD" && grep -qF 'never start helper agents' "$RULES_MD" \
     && pass "12w DAY-RUN-RULES.md has the gpt build row and the builder-brief rule" || fail "12w" "row or rule missing"
 grep -qF 'glm|glm-flash|gpt (never a full id)' "$RULES_MD" && pass "12w' gpt is a log alias" || fail "12w'" "alias missing"
 # 12l: never fails, never blocks.

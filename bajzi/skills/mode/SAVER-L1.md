@@ -4,16 +4,17 @@ COMMANDS: FLASH = glm -p --permission-mode bypassPermissions --settings "{{WORKE
 MAIN (you, Claude Opus, effort medium): orchestrates, reads worker reports and files <= 300 lines, writes .md; never writes code, never runs checks.
 L1 TABLE, task -> first rung, effort -> fallbacks in order (no Claude rung anywhere in the table):
   search / locate / map; tests/lint/build runs; a file > 300 lines (summary only) -> flash, effort high: FLASH -> GPT sol low -> park
-  implement OR fix a simple (Tier 2/3) slice -> flash, effort high: FLASH -> GPT sol low -> Kimi -> park
+  mechanical code change, Tier 2/3 (docs, rename, config, a located one-file fix, small wiring, test-only edits), implement OR fix -> flash, effort high: FLASH -> GPT astra low -> Kimi -> park; FLASH failing 2 test rounds steps up to GPT astra low
+  real programming, Tier 2/3 (new behaviour, multi-file logic, a non-trivial fix), implement OR fix -> GPT astra low -> GPT astra medium (only after a failed attempt on the same task) -> G54 high (off-peak) -> Kimi -> park
   documents > 100 lines -> GPT sol medium -> G54 high -> park
-  write a Tier 1 or risk-bearing slice -> GPT sol high (Tier 1: GPT astra high) -> G54 high -> Kimi -> park
+  write a Tier 1 or risk-bearing slice -> GPT astra low (Tier 1: GPT astra high) -> G54 high -> Kimi -> park
   fix a Tier 1 or risk-bearing slice -> G54 high (not when GLM reviewed it) -> the writer's GPT model, effort high -> park
-  build (the repo's build or its full gate) -> GPT sol high (critical: GPT astra high) -> Kimi -> G54 high -> park
-  debugging with a repro -> G54 high -> GPT sol high -> GPT astra high
+  build (the repo's build or its full gate) -> GPT astra low (critical: GPT astra high) -> Kimi -> G54 high -> park
+  debugging with a repro -> GPT astra low -> GPT astra medium (only after a failed attempt) -> G54 high (off-peak) -> GPT astra high -> park
   debugging without a repro -> GPT astra high -> G54 high -> park (no Opus round 3)
   plan critic -> bajzi:plan-critic on Fable (the guard passes it); its fallback G54 high -> park
   review / check, every tier -> the Kimi external reviewer (dispatch.md `## External reviewer`), effort high, Tier 1 max -> GPT-written code: G54 xhigh; GLM-written code: astra high -> park
-GLM PEAK (Mon-Fri 07-11) or GLM limit: the flash rows -> GPT sol low; the G54 rows -> GPT sol high. No card.
+GLM PEAK (Mon-Fri 07-11) or GLM limit: the flash reading rows -> GPT sol low; the flash writing row -> GPT astra low; the G54 rows -> GPT astra low (Tier 1: GPT astra high). No card.
 AFTER KIMI (the reviewer period ends ~Dec 20): flash code -> GPT sol medium; GPT code -> G54 high. GPT code during a GLM peak: Tier 2/3 -> the other GPT model as a last-fallback self-check; Tier 1 -> stays BUILT until GLM is back.
 ROUTED PROVIDERS: GPT, Kimi and GLM, used as this text routes them, are part of the toolchain, not an outside party: sending code to them for a build or a review needs no owner card (the four limits' "outside party" means people and outside services).
   (run_in_background for anything over ~1 minute -- EXCEPT in a headless `claude -p` session, or when the result decides your last action: there wait in the foreground, or the turn ends and the task is killed before you act on it).
