@@ -8,7 +8,7 @@ const REPORT = path.join(__dirname, '..', 'routing-report.js');
 const ROUTER = path.join(__dirname, '..', 'cc-router.js');
 const FIXTURE = path.join(__dirname, 'fixtures', 'routing-violations.sample.log');
 const NOW = new Date('2026-12-11T12:00:00Z');
-const { report, parseLines } = require(REPORT);
+const { report, parseLines, runSelftest, SELFTEST } = require(REPORT);
 
 function sandbox() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-test-'));
@@ -21,7 +21,7 @@ function write(s, text, routerLog) {
   fs.writeFileSync(path.join(s.proj, 'runtime', 'routing-violations.log'), text);
   if (routerLog) fs.writeFileSync(path.join(s.home, '.claude', 'cc-router.log'), routerLog);
 }
-const run = s => report({ since: '24h', projects: [s.proj], home: s.home, now: NOW });
+const run = (s, extra) => report(Object.assign({ since: '24h', projects: [s.proj], home: s.home, now: NOW }, extra));
 const T = (h, m = 0) => `2026-12-11T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00Z`;
 const hb = (h, level, gate, host = 'anthropic', sid = 's1') =>
   `${T(h)}\tlevel=${level}\tcause=heartbeat\tsrc=env\tgate=${gate}\thost=${host}\tversion=1.65.0\tsid=${sid}`;
@@ -98,20 +98,63 @@ test('M5: three same-sid denials in 10 min warn, three such episodes fail, two l
 
 test('M6: zero warns across >=3 live sessions fails; >20 per session warns; a lone warn is OK', () => {
   const none = sandbox();
-  write(none, [1, 2, 3, 4].map(i => hb(9, 'light', 'open', 'anthropic', `s${i}`)).join('\n') + '\n');
-  const rn = run(none);
+  const liveIds = [1, 2, 3, 4].map(i => hb(9, 'light', 'open', 'anthropic', `s${i}`)).join('\n') + '\n';
+  write(none, liveIds);
+  const rn = run(none, { r3Probe: () => false });
   assert.ok(rn.lines.some(l => l.startsWith('M6 FAIL')), rn.lines.join('\n'));
+  assert.ok(rn.lines.some(l => l.includes('rule=M6') && l.includes('saver-guard.js')), rn.lines.join('\n'));   // the corrected card row
+  // the same data, the rule proven live by the selftest: zero warns only means the main threads delegated
+  const rp = run(none, { r3Probe: () => true });
+  const okLine = rp.lines.find(l => l.startsWith('M6 '));
+  assert.ok(okLine.startsWith('M6 OK') && okLine.includes('proven live by selftest'), rp.lines.join('\n'));
+  // the probe spawns node: it must not run when there are warns
+  let calls = 0;
+  const counting = { r3Probe: () => { calls++; return true; } };
   const loud = sandbox();
   write(loud, [hb(9, 'light', 'open')].concat(Array.from({ length: 25 }, () => ev(9, 'warn', 'r3-bulk', 'line=a\tword=cat'))).join('\n') + '\n',
     `${T(9)} entry=glm provider=glm asked=sonnet model=glm-5.4 headless\n`);   // keep M7 out of the verdict
-  const rl = run(loud);
+  const rl = run(loud, counting);
   assert.ok(rl.lines.some(l => l.startsWith('M6 WARN')), rl.lines.join('\n'));
   assert.ok(rl.lines.some(l => l.includes('top: cat=25')));
   assert.strictEqual(rl.worst, 1);
   const ok = sandbox();
   write(ok, [hb(9, 'light', 'open'), ev(9, 'warn', 'r3-bulk', 'line=a\tword=cat')].join('\n') + '\n',
     `${T(9)} entry=glm provider=glm asked=sonnet model=glm-5.4 headless\n`);
-  assert.strictEqual(run(ok).worst, 0);
+  assert.strictEqual(run(ok, counting).worst, 0);
+  assert.strictEqual(calls, 0, 'the probe ran outside the zero-warns branch');
+});
+
+test('runSelftest: the refusal-3 warn case passes against the repo pre-tool.js (the M6 default probe)', () => {
+  const r = runSelftest(SELFTEST.filter(c => c.want === 'warn'));
+  assert.strictEqual(r.lines.length, 1, r.lines.join('\n'));
+  assert.strictEqual(r.failed, 0, r.lines.join('\n'));
+});
+
+test('M6: a probe that throws, or a selftest that cannot create its temp dirs, is an M6 FAIL row, not a thrown report', () => {
+  const s = sandbox();   // built before the patch below: it needs the real mkdtempSync
+  write(s, [1, 2, 3].map(i => hb(9, 'light', 'open', 'anthropic', `s${i}`)).join('\n') + '\n',
+    `${T(9)} entry=glm provider=glm asked=sonnet model=glm-5.4 headless\n`);   // keep M7 out of the verdict
+  const check = rep => {
+    assert.strictEqual(rep.worst, 2);
+    const fails = rep.lines.filter(l => /^M\w* FAIL/.test(l));
+    assert.strictEqual(fails.length, 1, rep.lines.join('\n'));   // M6 is the only failing row ...
+    assert.ok(fails[0].includes('across 3 live sessions'), rep.lines.join('\n'));
+    assert.ok(rep.lines.some(l => l.includes('rule=M6') && l.includes('saver-guard.js')), rep.lines.join('\n'));   // ... with its card
+    for (const id of ['M2 OK', 'M3 OK', 'M4 OK', 'M5 OK', 'M7 OK', 'M7b OK', 'M8 INFO'])   // the other metric lines still print
+      assert.ok(rep.lines.some(l => l.startsWith(id)), `${id} missing:\n${rep.lines.join('\n')}`);
+  };
+  check(run(s, { r3Probe: () => { throw new Error('probe exploded'); } }));
+  // the default probe: the selftest's home dir cannot be created after its project dir was
+  const orig = fs.mkdtempSync;
+  let made, calls = 0;
+  fs.mkdtempSync = p => { if (calls++ === 0) return (made = orig(p)); throw new Error(`EACCES: permission denied, mkdtemp '${p}'`); };
+  try {
+    const st = runSelftest(SELFTEST.filter(c => c.want === 'warn'));
+    assert.strictEqual(st.failed, 1);
+    assert.match(st.lines.join('\n'), /^FAIL selftest could not run: EACCES/);
+    check(run(s));
+    assert.ok(!fs.existsSync(made), 'the temp project dir was left behind');
+  } finally { fs.mkdtempSync = orig; }
 });
 
 test('M7: an L1/L3 day without a glm/gpt launch fails; with one it passes; an L0-only day is ignored', () => {
@@ -144,7 +187,8 @@ test('M7b: >30% non-zero exits or >=3 peak/limit exits warn; healthy exits stay 
 test('fixture: the committed sample (both formats, real failures) exits 2 with evidence and card rows', () => {
   const s = sandbox();
   fs.copyFileSync(FIXTURE, path.join(s.proj, 'runtime', 'routing-violations.log'));
-  const r = cli([], s);
+  // a fixed --since: the fixture lines carry fixed dates, the default 24h window would age them out
+  const r = cli(['--since', '2026-12-01T00:00:00Z'], s);
   assert.strictEqual(r.status, 2, r.stdout + r.stderr);
   assert.ok(/M2 FAIL/.test(r.stdout) && /M3 FAIL/.test(r.stdout) && /M4 FAIL/.test(r.stdout), r.stdout);
   assert.ok(r.stdout.includes('card: rule=M2'));
@@ -170,7 +214,8 @@ test('--all-projects reads every project named in the session status records', (
   fs.mkdirSync(sd, { recursive: true });
   fs.writeFileSync(path.join(sd, 'a.event.json'), JSON.stringify({ session_id: 'a', cwd: s.proj }));
   fs.writeFileSync(path.join(sd, 'b.event.json'), JSON.stringify({ session_id: 'b', cwd: p2 }));
-  const r = cli(['--all-projects', '--out', path.join(s.dir, 'rep.txt')], s);
+  // a fixed --since: the fixture lines carry fixed dates, the default 24h window would age them out
+  const r = cli(['--all-projects', '--since', '2026-12-01T00:00:00Z', '--out', path.join(s.dir, 'rep.txt')], s);
   assert.strictEqual(r.status, 2, r.stdout + r.stderr);   // proj2's error line is found
   assert.ok(r.stdout.includes('over 2 project(s)'), r.stdout);
   assert.ok(fs.readFileSync(path.join(s.dir, 'rep.txt'), 'utf8').includes('M3 FAIL'));
