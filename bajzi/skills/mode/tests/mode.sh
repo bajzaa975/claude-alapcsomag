@@ -740,7 +740,7 @@ rm -f "$viol"
 # 12v: a GPT route (the `gpt` launcher: router ids `codex,<model>`, or any id with `gpt` in it) is a non-Claude provider
 # like GLM and Kimi: never a saver violation, at any level; still {} and exit 0.
 for lvl in light glm tight; do
-    for m in 'codex,gpt-6.2-sol' 'codex,gpt-6.2-astra' 'codex,o3' 'gpt-x' 'glm-5.4' 'kimi-k3'; do
+    for m in 'codex,gpt-6.2-sol' 'codex,gpt-6.3-astra' 'codex,o3' 'gpt-x' 'glm-5.4' 'kimi-k3'; do
         rm -f "$viol"; out=$(cnt "$m" CC_WORKER_MODE=$lvl); rc=$?
         [ "$out" = "{}" ] && [ "$rc" -eq 0 ] && [ ! -s "$viol" ] && pass "12v $lvl + $m -> not logged" || fail "12v $lvl $m" "rc=$rc $out $(cat "$viol" 2>&1)"
     done

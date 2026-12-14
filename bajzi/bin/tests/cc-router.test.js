@@ -1064,7 +1064,7 @@ test('--status shows reviewer, kimi model and KIMI_API_KEY found/MISSING, never 
 });
 
 // --- gpt: fourth provider (the local ccr-gpt router), never chosen by a level; no tapped output, no error log ---
-const SOL = 'codex,gpt-6.2-sol', ASTRA = 'codex,gpt-6.2-astra';
+const SOL = 'codex,gpt-6.2-sol', ASTRA = 'codex,gpt-6.3-astra';
 const GPTKEY = { GPT_ROUTER_KEY: 'gk', CC_ROUTER_CONFIG: path.join(os.tmpdir(), 'no-cc-router-conf.json') };   // no conf file: a cc-router.json next to the shim never leaks in
 const gptArgv = (x, more) => { const r = permCtx().go(x, 'gpt', Object.assign({}, FULLENV, GPTKEY, more)); assert.strictEqual(r.code, 0, r.stderr); return r.rawArgv.filter((a, i, v) => a.startsWith('--effort') || v[i - 1] === '--effort'); };
 test('gpt: no key anywhere -> exit 78 naming GPT_ROUTER_KEY and the router config file, no child', () => {
@@ -1361,7 +1361,7 @@ test('tight: an interactive worker launches the gpt session (GPT astra, medium) 
   assert.strictEqual(e.CC_WORKER_MODE, undefined, 'as the gpt entry: no level pin');
   assert.strictEqual(e.GPT_MODEL, undefined); assert.strictEqual(e.GPT_EFFORT, undefined);   // never exported: a `gpt -p` worker started inside keeps the sol default
   assert.strictEqual(e.ENABLE_TOOL_SEARCH, 'false'); assert.strictEqual(e.API_TIMEOUT_MS, '3000000');
-  assert.match(gptMainLog(r), /\n\S+ entry=worker provider=gpt asked=- model=codex,gpt-6\.2-astra interactive cwd=/);
+  assert.match(gptMainLog(r), /\n\S+ entry=worker provider=gpt asked=- model=codex,gpt-6\.3-astra interactive cwd=/);
   assert.strictEqual(fs.existsSync(stateFile(r, path.join('logs', 'kimi-errors.log'))), false);
   // the level source: the env, and the machine default file start the same session
   assert.deepStrictEqual(gptMainGo(['x'], { CC_WORKER_MODE: 'tight', BAJZI_SESSION_LEVEL: '' }).rawArgv, ['x', '--effort', 'medium']);

@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.65.2
+- Changed: the GPT alias `astra` now maps to `codex,gpt-6.3-astra` (GPT-6.3 Astra); `sol` stays `codex,gpt-6.2-sol`.
+
 ## 1.65.1
 - Fixed: the routing counter logs nothing on a non-Claude host (GLM, GPT router, Kimi): those hosts serve the Claude aliases with their own models, so the routing report's M4 no longer raises false leaks for a GPT/GLM session.
 - Changed: routing report M6: zero refusal-3 warns over >= 3 live sessions runs the refusal-3 selftest case; FAIL only when it fails (or cannot run), else OK "rule proven live by selftest". The M4 and M6 card texts are corrected.
