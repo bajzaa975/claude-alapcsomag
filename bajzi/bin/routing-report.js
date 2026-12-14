@@ -141,7 +141,9 @@ function report({ since, projects, home, now, r3Probe } = {}) {
   const top = Object.entries(words).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${k}=${n}`).join(' ');
   if (!warns.length && live.size >= 3) {
     // zero warns is normal when the main threads behave: the rule is proven live only by the selftest
-    if (r3Probe()) row('M6', 'OK', `refusal-3 warns=0 across ${live.size} live sessions (rule proven live by selftest)`);
+    let proven = false;
+    try { proven = r3Probe(); } catch { /* a probe that throws proves nothing: the FAIL row, never a thrown report */ }
+    if (proven) row('M6', 'OK', `refusal-3 warns=0 across ${live.size} live sessions (rule proven live by selftest)`);
     else row('M6', 'FAIL', `refusal-3 warns=0 across ${live.size} live sessions (the rule is silently off)`,
       [...live].slice(0, 3).map(sid => (hb.find(e => e.kv.sid === sid) || {}).raw).filter(Boolean), CHANGE.M6);
   }
@@ -196,10 +198,11 @@ function runSelftest(cases) {
     .find(f => { try { return fs.statSync(f).isFile(); } catch { return false; } });
   const lines = [];
   if (!pretool) return { failed: 1, lines: ['FAIL selftest could not run: no pre-tool.js under CLAUDE_PLUGIN_ROOT or the plugin root'] };
-  const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'routing-selftest-'));
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'routing-selftest-home-'));
-  let failed = 0;
+  let failed = 0, proj, home;
   try {
+    // inside the try: a temp dir that cannot be created is a FAIL line (so an M6 probe never throws)
+    proj = fs.mkdtempSync(path.join(os.tmpdir(), 'routing-selftest-'));
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'routing-selftest-home-'));
     fs.mkdirSync(path.join(proj, 'runtime'));   // logLine never creates <project>/runtime/
     // lineCount() ignores files under 8 KB, so the 400 lines are padded past that threshold
     fs.writeFileSync(path.join(proj, 'big.js'), Array.from({ length: 400 }, (_, i) => `// line ${i} 0123456789abcdef\n`).join(''));
@@ -233,8 +236,7 @@ function runSelftest(cases) {
     lines.push(`FAIL selftest could not run: ${e && e.message}`);
     failed++;
   } finally {
-    try { fs.rmSync(proj, { recursive: true, force: true }); } catch { /* tmp */ }
-    try { fs.rmSync(home, { recursive: true, force: true }); } catch { /* tmp */ }
+    for (const d of [proj, home]) if (d) { try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* tmp */ } }
   }
   return { failed, lines };
 }

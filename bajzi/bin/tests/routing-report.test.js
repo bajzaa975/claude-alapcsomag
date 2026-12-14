@@ -130,6 +130,33 @@ test('runSelftest: the refusal-3 warn case passes against the repo pre-tool.js (
   assert.strictEqual(r.failed, 0, r.lines.join('\n'));
 });
 
+test('M6: a probe that throws, or a selftest that cannot create its temp dirs, is an M6 FAIL row, not a thrown report', () => {
+  const s = sandbox();   // built before the patch below: it needs the real mkdtempSync
+  write(s, [1, 2, 3].map(i => hb(9, 'light', 'open', 'anthropic', `s${i}`)).join('\n') + '\n',
+    `${T(9)} entry=glm provider=glm asked=sonnet model=glm-5.4 headless\n`);   // keep M7 out of the verdict
+  const check = rep => {
+    assert.strictEqual(rep.worst, 2);
+    const fails = rep.lines.filter(l => /^M\w* FAIL/.test(l));
+    assert.strictEqual(fails.length, 1, rep.lines.join('\n'));   // M6 is the only failing row ...
+    assert.ok(fails[0].includes('across 3 live sessions'), rep.lines.join('\n'));
+    assert.ok(rep.lines.some(l => l.includes('rule=M6') && l.includes('saver-guard.js')), rep.lines.join('\n'));   // ... with its card
+    for (const id of ['M2 OK', 'M3 OK', 'M4 OK', 'M5 OK', 'M7 OK', 'M7b OK', 'M8 INFO'])   // the other metric lines still print
+      assert.ok(rep.lines.some(l => l.startsWith(id)), `${id} missing:\n${rep.lines.join('\n')}`);
+  };
+  check(run(s, { r3Probe: () => { throw new Error('probe exploded'); } }));
+  // the default probe: the selftest's home dir cannot be created after its project dir was
+  const orig = fs.mkdtempSync;
+  let made, calls = 0;
+  fs.mkdtempSync = p => { if (calls++ === 0) return (made = orig(p)); throw new Error(`EACCES: permission denied, mkdtemp '${p}'`); };
+  try {
+    const st = runSelftest(SELFTEST.filter(c => c.want === 'warn'));
+    assert.strictEqual(st.failed, 1);
+    assert.match(st.lines.join('\n'), /^FAIL selftest could not run: EACCES/);
+    check(run(s));
+    assert.ok(!fs.existsSync(made), 'the temp project dir was left behind');
+  } finally { fs.mkdtempSync = orig; }
+});
+
 test('M7: an L1/L3 day without a glm/gpt launch fails; with one it passes; an L0-only day is ignored', () => {
   const bad = sandbox();
   write(bad, hb(9, 'tight', 'open') + '\n');

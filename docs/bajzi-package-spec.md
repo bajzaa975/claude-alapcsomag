@@ -1228,7 +1228,8 @@ or non-haiku at L2 = a refusal-1 leak (FAIL), M5 deny-loop episodes (>= 3 same `
 lines within 10 min; >= 3 episodes FAIL, 1-2 WARN), M6 refusal-3 warns (zero warns across >= 3 live
 sessions runs the selftest's refusal-3 case through the plugin's pre-tool.js: pass = OK, "rule proven
 live by selftest" (zero warns only means the main threads delegated bulk work), fail = FAIL, the rule is
-silently off; > 20 warns in one session = too dense, WARN, with the top
+silently off; a selftest that cannot run (no temp dir, a throwing probe) counts as fail, never a thrown
+report; > 20 warns in one session = too dense, WARN, with the top
 command words), M7 an L1/L3 day without a single glm/gpt launch (FAIL), M7b launch-exit health from
 the router log's `exit=` lines (> 30 % non-zero, or >= 3 exits 75/76, WARN), M8 Claude weighted share
 (info only: run `worker --usage --by-project`). A FAIL line carries up to 3 evidence lines and the
