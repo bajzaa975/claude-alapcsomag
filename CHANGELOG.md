@@ -2,6 +2,10 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.65.1
+- Fixed: the routing counter logs nothing on a non-Claude host (GLM, GPT router, Kimi): those hosts serve the Claude aliases with their own models, so the routing report's M4 no longer raises false leaks for a GPT/GLM session.
+- Changed: routing report M6: zero refusal-3 warns over >= 3 live sessions runs the refusal-3 selftest case; FAIL only when it fails (or cannot run), else OK "rule proven live by selftest". The M4 and M6 card texts are corrected.
+
 ## 1.65.0
 - Changed: 3+1 routing at every level. L1 (Claude saver): the main thread writes no code and Kimi reviews every tier. L2 keeps the only card-approved Claude fallback writers and reviewer. L3: the default main is a GPT session; `worker --claude` starts a Claude main on the L1 table.
 - Added: saver-guard refusals: Claude helper sub-agents are refused at L1/L3 (except the plan critic on Fable and web-fetch on Haiku), main-thread code writes are refused from L1 up, and bulk main-thread work is warned or refused per the switch file.
