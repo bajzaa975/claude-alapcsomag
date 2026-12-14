@@ -67,7 +67,7 @@ function kimiBase() { return process.env.KIMI_BASE_URL || readConf(true).kimi_ba
 // turns it into the GPT reasoning effort) unless the caller passes its own. An interactive worker launch at tight (gptMain) is the
 // L3 main session: its defaults are astra at medium instead of sol at high. They are never exported: a `gpt -p` worker started
 // from inside that session keeps the sol default.
-const GPT_MODELS = { sol: 'codex,gpt-6.2-sol', astra: 'codex,gpt-6.2-astra' };
+const GPT_MODELS = { sol: 'codex,gpt-6.2-sol', astra: 'codex,gpt-6.3-astra' };
 const GPT_EFFORTS = ['low', 'medium', 'high'];
 let gptMain = false;
 function gptModel() { const m = process.env.GPT_MODEL || readConf(true).gpt_model || (gptMain ? 'astra' : 'sol'); return GPT_MODELS[m] || m; }
