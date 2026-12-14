@@ -5,7 +5,7 @@ description: Fix a round-1 findings file, run the gate, commit, then round-2 re-
 
 # /bajzi:fix <runtime/findings/<slice-id>-r1.md>
 
-Every fix goes through `bajzi:fixer`; you never fix the findings yourself. `FC` = `node "${CLAUDE_PLUGIN_ROOT}/lib/findings-cli.js"` (run from the repo root); the dispatch steps: `${CLAUDE_PLUGIN_ROOT}/skills/lib/dispatch.md`. On a Claude session at a saver level (L1-L3) `bajzi:fixer` is refused by the saver guard: run the same brief on GLM (dispatch.md step 3, `saver-guard:` exception), on `glm_model` for the fix rounds of a Tier 1 slice. At L2, when `glm` exits 75 or 76 and the owner approved the fallback card (`worker --fallback-ok`), the fallback is `bajzi:fixer` with model `haiku` or `sonnet`, effort `high` (dispatch.md step 3). At L1, or a Claude main at L3: the L1 table's fix rung (`SAVER-L1.md`) via `glm -p` / `gpt -p` - there is no Claude fixer there.
+Every fix goes through `bajzi:fixer`; you never fix the findings yourself. `FC` = `node "${CLAUDE_PLUGIN_ROOT}/lib/findings-cli.js"` (run from the repo root); the dispatch steps: `${CLAUDE_PLUGIN_ROOT}/skills/lib/dispatch.md`. On a Claude session at a saver level (L1-L3) `bajzi:fixer` is refused by the saver guard: run the same brief on GLM, or on GPT astra low for a real-programming fix (dispatch.md step 3, `saver-guard:` exception), on `glm_model` for the fix rounds of a Tier 1 slice. At L2, when `glm` exits 75 or 76 and the owner approved the fallback card (`worker --fallback-ok`), the fallback is `bajzi:fixer` with model `haiku` or `sonnet`, effort `high` (`medium` for real programming; dispatch.md step 3). At L1, or a Claude main at L3: the L1 table's fix rung (`SAVER-L1.md`) via `glm -p` / `gpt -p` - there is no Claude fixer there.
 
 0. `FC decisions <findings-file>` lists the findings with `needs_decision:`. None -> go on. Attended: ONE `ask_owner` batch (one
    question per finding, the choice from the line); keep the answers. Unattended (no person at the keyboard): take the
@@ -18,7 +18,7 @@ Every fix goes through `bajzi:fixer`; you never fix the findings yourself. `FC` 
 2. `FC slice "<slice-id>"` for `files:`, `test:` and `acceptance:`; `FC effort "<slice-id>" fix` for the dispatch effort (high or medium). Remember `base` = the left side of the r1
    file's `range:` line (a full SHA).
 3. Dispatch per dispatch.md, class `fix`, brief = the fixer brief on the `.fixer.md` file. A guard
-   deny -> print the reason and its rule id, STOP; except `saver-guard:` (dispatch.md step 3: run it on GLM; never fix the findings yourself). Save the final message to
+   deny -> print the reason and its rule id, STOP; except `saver-guard:` (dispatch.md step 3: run it on GLM or GPT; never fix the findings yourself). Save the final message to
    `runtime/findings/<slice-id>-r1.report.md`.
 3a. `FC report-check runtime/findings/<slice-id>-r1.report.md`. Exit 2 (no `CAVEAT:` line) -> re-dispatch once and save
    again; still exit 2 -> append `CAVEAT: fixer report had no CAVEAT line` to the report and go on. Never stops the run.

@@ -148,8 +148,9 @@ and card-approved fallback writers).
 - **L0 (`claude`)**: all-Claude override (`worker --level 0`).
 - **L1 (`light`, Claude saver)**: Claude Opus main (effort medium; orchestrates only) running the L1
   table (`SAVER-L1.md`, no Claude rung): GLM Flash (`glm_fast_model`, effort high) for locate/tests/long-file
-  summaries and simple (Tier 2/3) slices/fixes; GPT (`sol`/`astra`) for long docs, Tier 1/risky slices,
-  builds and no-repro debugging; `glm_model` (GLM-5.4) for risk fixes and repro debugging; `bajzi:plan-critic`
+  summaries and mechanical (Tier 2/3) slices/fixes; GPT Astra low for real programming, builds and repro
+  debugging (Astra high for Tier 1/risky slices and no-repro debugging), `sol` for long docs; `glm_model` (GLM-5.4)
+  for risk fixes; `bajzi:plan-critic`
   on Fable. Reviews run on the Kimi external path for every tier (effort high, Tier 1 max; fallbacks:
   GLM-5.4 at effort xhigh for GPT-written code, GPT astra high for GLM-written code, then park). A GLM
   peak or limit (exit 75/76) routes to the GPT rungs with no card; when GLM and GPT are both down the task
