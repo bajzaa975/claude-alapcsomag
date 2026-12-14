@@ -954,6 +954,29 @@ test('R4 SAVER-RULES.md carries the L2 3+1 table: task -> first rung (GLM or GPT
   assert.match(guard, /const FALLBACK_WRITERS = \/\(\?:\^\|:\)\(\?:implementer\|implementer-risk\|fixer\)\$\/i;/);
 });
 
+// astra-low-split r1 F1: the exit-75 message of cc-router.js names, per task class, the model and effort the GLM PEAK rows of
+// both level tables name (the tables are the authority). R2 and R4 pin each table, cc-router.test.js pins the message, each on
+// its own, so the two sides could disagree: this reads all three and compares them.
+test('the exit-75 message routes Tier 1, writing and reading as the GLM PEAK rows of both level tables do', () => {
+  const router = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'bin/cc-router.js'), 'utf8');
+  const msg = router.slice(router.indexOf('Run the task on the gpt launcher instead'), router.indexOf('If gpt is unreachable or at its limit: use kimi'));
+  assert.ok(msg.length > 0, 'the exit-75 message is not found in cc-router.js');
+  const val = (text, re) => { const m = text.match(re); assert.ok(m, `no match for ${re}`); return m[1]; };
+  const peak = (f) => rowOf(MODE(f), /^\s*GLM PEAK/);
+  const l1 = peak('SAVER-L1.md'), l2 = peak('SAVER-RULES.md');
+  // Tier 1 and the writing rows -> GPT astra at the effort the message names; high for Tier 1 / critical work alone
+  const tier1 = val(msg, /GPT_MODEL=astra GPT_EFFORT=(\w+) for Tier 1 or critical work only/);
+  const writing = val(msg, /GPT_MODEL=astra GPT_EFFORT=(\w+) for writing, fixing and debugging/);
+  assert.strictEqual([...msg.matchAll(/GPT_EFFORT=high/g)].length, 1, msg);
+  for (const [p, writingRows] of [[l1, [/G54 rows -> GPT astra (\w+)/, /flash writing row -> GPT astra (\w+)/]], [l2, [/glm_model rows -> GPT astra (\w+)/, /GPT astra (\w+) \(writing\)/]]]) {
+    assert.strictEqual(val(p, /\(Tier 1: GPT astra (\w+)\)/), tier1, 'Tier 1 effort');
+    for (const re of writingRows) assert.strictEqual(val(p, re), writing, `writing effort: ${re}`);
+  }
+  // reading (search, test runs): L1 GPT sol low, L2 Claude Haiku; a Claude main at L3 runs the L1 table unchanged
+  const read = l1.match(/flash reading rows -> GPT (sol|astra) (\w+)/);
+  assert.ok(read && msg.includes(`L1: GPT_MODEL=${read[1]} GPT_EFFORT=${read[2]}; L2: Claude ${val(l2, /flash rows -> Claude (Haiku|Sonnet) \(reading\)/)}`), msg);
+});
+
 // R5: at L1 and L2 the review effort is always high (L1 the Kimi external reviewer, L2 Kimi and its Sonnet fallback), whatever
 // `FC effort` prints (it prints medium for a Tier 2/3 slice); L3 follows SAVER-L3.md, L0 keeps `FC effort`. dispatch.md rule 1
 // and review/SKILL.md step 2 say the same; SAVER-L1.md pins its review row.
