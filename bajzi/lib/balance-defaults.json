@@ -1,0 +1,17 @@
+{
+  "zone": "Europe/Budapest",
+  "schedule": {
+    "glm": { "weekday": 1, "time": "20:41" },
+    "gpt": { "weekday": 1, "time": "22:40" },
+    "claude": { "weekday": 5, "time": "13:00" },
+    "kimi": { "monthly_end": "2026-12-28", "short_hours": 5 }
+  },
+  "measure_start": "2026-12-14T21:43Z",
+  "start_readings": { "claude": 11, "glm": 1, "gpt": 0 },
+  "warn_at": 90,
+  "primary_host": "",
+  "pull_hosts": [],
+  "extra_roots": [],
+  "card_spool_dir": "",
+  "owner_items_path": ""
+}

@@ -1600,3 +1600,46 @@ test('kimi: a failed launch appends its exit code and the last 40 output lines t
   assert.strictEqual(ok.stdout, 'findings\n');
   assert.strictEqual(fs.existsSync(stateFile(ok, path.join('logs', 'kimi-errors.log'))), false);
 });
+
+function balanceSandbox(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-balance-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const roots = ['one', 'two'].map(n => path.join(dir, n));
+  for (const root of roots) fs.mkdirSync(root);
+  fs.writeFileSync(path.join(dir, 'balance.json'), JSON.stringify({ extra_roots: roots.slice(1) }));
+  const env = { BAJZI_METER_DIR: dir, CC_PROJECTS_DIR: roots[0] };
+  return { dir, roots, worker: (...args) => run('worker', args, env) };
+}
+test('--usage 24h --json skips files older than the window by mtime and stays inside the status line budget with two roots', t => {
+  const { roots, worker } = balanceSandbox(t);
+  for (const root of roots) {
+    const rec = JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { model: 'glm-5.4', usage: { output_tokens: 10 } } });
+    fs.writeFileSync(path.join(root, 'new.jsonl'), rec);
+    const old = path.join(root, 'old.jsonl');
+    fs.writeFileSync(old, rec); fs.utimesSync(old, 1, 1);
+  }
+  const start = Date.now(), r = worker('--usage', '24h', '--json');
+  assert.ok(Date.now() - start < 60000); assert.strictEqual(r.code, 0, r.stderr);
+  const j = JSON.parse(r.stdout);
+  assert.strictEqual(j.files, 2); assert.strictEqual(j.requests, 2); assert.strictEqual(j.providers.glm.msgs, 2);
+});
+test('--meter-reading drops an answer spanning reset and accepts a fresh reading', t => {
+  const { dir, worker } = balanceSandbox(t);
+  const args = ['--meter-reading', 'glm', '8', '--at', '2026-12-21T19:42Z'];
+  const r = worker(...args, '--asked', '2026-12-21T19:40Z');
+  assert.match(r.stdout, /dropped.*reset/);
+  const file = path.join(dir, 'meter-readings.json');
+  assert.ok(!fs.existsSync(file)); assert.strictEqual(worker(...args).code, 0);
+  assert.strictEqual(JSON.parse(fs.readFileSync(file))[0].pct, 8);
+});
+test('--usage --window displays historical 5h events without creating or changing files', t => {
+  const { dir, roots, worker } = balanceSandbox(t);
+  const log = path.join(roots[0], 'events.jsonl');
+  fs.writeFileSync(log, JSON.stringify({ type: 'assistant', timestamp: '2026-12-09T12:00Z', isApiErrorMessage: true,
+    message: { content: [{ type: 'text', text: '[1308][Usage limit reached for 5 hour.][abcdef]' }] } }));
+  fs.utimesSync(log, new Date('2026-12-10'), new Date('2026-12-10'));
+  const snapshot = () => [dir, ...roots].map(d => fs.readdirSync(d).map(n => [n, fs.statSync(path.join(d, n)).mtimeMs]));
+  const before = snapshot(), r = worker('--usage', '--window', '2026-12-07..2026-12-14');
+  assert.strictEqual(r.code, 0, r.stderr); assert.match(r.stdout, /glm:.*hit its 5-hour limit 1 times/);
+  assert.doesNotMatch(r.stdout, /ran out|fine/); assert.deepStrictEqual(snapshot(), before);
+});

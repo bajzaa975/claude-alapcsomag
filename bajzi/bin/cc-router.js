@@ -217,7 +217,7 @@ const okModel = s => /^[A-Za-z0-9._:\[\]-]{2,64}$/.test(s || '');
 
 // --- usage report: approximates how many tokens went to GLM/Z.ai instead of Anthropic,
 // by scanning Claude Code's own local transcripts. Zero LLM calls. ---
-const USAGE_HELP = 'usage: worker --usage [since] [--until <t>] [--by-project] [--json]   since: 24h | 30m | 8h | 2d | today | 2026-09-21 | 2026-09-21T18:00 (default 24h)   --until <t>: exclusive upper bound; relative forms (2h) mean that long ago   --by-project: after the summary, one row per transcript project folder with weighted GLM and Claude tokens (worktree folders are separate rows); --json adds a projects array';
+const USAGE_HELP = 'usage: worker --usage [since] [--until <t>] [--window A..B] [--by-project] [--json]   since: 24h | 30m | 8h | 2d | today | 2026-09-21 | 2026-09-21T18:00 (default 24h)   --until <t>: exclusive upper bound; relative forms (2h) mean that long ago   --by-project: after the summary, one row per transcript project folder with weighted GLM and Claude tokens (worktree folders are separate rows); --json adds a projects array';
 function parseSince(raw) {
   const now = new Date();
   if (!raw) raw = '24h';
@@ -261,10 +261,12 @@ function listJsonl(dir) {
   }
   return out;
 }
-function collectUsage(root, since, until) {
-  const files = listJsonl(root);
+function collectUsage(roots, since, until) {
+  let files = 0;
   const dedup = new Map();
-  for (const f of files) {
+  for (const root of roots) for (const f of listJsonl(root)) {
+    try { if (fs.statSync(f).mtimeMs < +since) continue; } catch { continue; }
+    files++;
     let text; try { text = fs.readFileSync(f, 'utf8'); } catch (_) { continue; }
     for (const line of text.split('\n')) {
       const s = line.trim(); if (!s) continue;
@@ -287,7 +289,7 @@ function collectUsage(root, since, until) {
       });
     }
   }
-  return { files: files.length, entries: [...dedup.values()] };
+  return { files, entries: [...dedup.values()] };
 }
 function usageModels(entries) {
   const models = Object.create(null);   // null prototype: a model literally named "constructor"/"__proto__" must not be dropped
@@ -309,7 +311,26 @@ function usageBuckets(models) {
     other: { weighted: raw.other, share: pct(raw.other) },
   };
 }
-function cmdUsage(rest) {
+async function cmdReading([provider, pct, ...rest]) {
+  const help = 'usage: worker --meter-reading <provider> <pct> [--at <ISO>] [--asked <ISO>]';
+  const times = {};
+  if (!pct?.trim()) throw new Error(help);
+  while (rest.length) {
+    const [key, value] = rest.splice(0, 2);
+    if (!['--at', '--asked'].includes(key) || !value || key in times) throw new Error(help);
+    times[key] = Date.parse(value);
+  }
+  console.log(await require('../lib/balance').recordReading(provider, Number(pct), times['--at'], times['--asked']));
+}
+async function cmdUsage(rest) {
+  const wi = rest.indexOf('--window');
+  if (wi >= 0) {
+    const parts = (rest[wi + 1] || '').split('..');
+    rest.splice(wi, 2);
+    if (parts.length !== 2 || !parts.every(Boolean) || rest.some(x => !['--json', '--by-project'].includes(x)) ||
+        !(parseSince(parts[0]) < parseSince(parts[1]))) die('expected --window A..B', 64);
+    rest.push(parts[0], '--until', parts[1]);
+  }
   const ui = rest.indexOf('--until');
   let until = null;
   if (ui >= 0) {
@@ -324,8 +345,9 @@ function cmdUsage(rest) {
   const sinceRaw = rest.find(x => x !== '--json' && x !== '--by-project');
   const since = parseSince(sinceRaw);
   if (!since) die(USAGE_HELP, 64);
-  const root = process.env.CC_PROJECTS_DIR || path.join(DIR, 'projects');
-  const { files, entries } = collectUsage(root, since, until);
+  const balance = require('../lib/balance'), cfg = balance.config();
+  const data = await balance.report({ since, until, cfg });
+  const { files, entries } = collectUsage(balance.roots(cfg), since, until);
   const models = usageModels(entries);
   const bk = usageBuckets(models);
   const requests = entries.length;
@@ -349,6 +371,8 @@ function cmdUsage(rest) {
       const m = models[k];
       out.models[k] = { reqs: m.reqs, input: m.input, cache_create: m.cache_create, cache_read: m.cache_read, output: m.output, weighted: Math.round(m.weighted) };
     }
+    out.providers = data.providers;
+    out.missing_roots = data.missing_roots;
     if (projects) out.projects = projects;
     console.log(JSON.stringify(out, null, 2));
     return true;
@@ -363,6 +387,7 @@ function cmdUsage(rest) {
   const hidden = names.length - MAX_ROWS;
   console.log(hidden > 0 ? '... and ' + hidden + ' more model' + (hidden === 1 ? '' : 's') : '----');   // keeps the report at <= 12 lines below the header
   console.log('anthropic  weighted=' + fmtInt(bk.anthropic.weighted) + ' (' + bk.anthropic.share + '%)   glm  weighted=' + fmtInt(bk.glm.weighted) + ' (' + bk.glm.share + '%)   other ' + fmtInt(bk.other.weighted));
+  console.log(balance.format(data));
   console.log('approx. Max quota avoided by GLM: ' + bk.glm.share + '%  (weighted = in*1 + cache_create*1.25 + cache_read*0.1 + out*5)');
   if (projects) {
     console.log('by project (weighted)');
@@ -469,6 +494,7 @@ function workerAdmin() {
     const raw = readConf(true); raw[KEY] = args[1]; writeConf(raw); const c = readConf();   // write only the set key; defaults stay code-side
     console.log('glm_orchestrator_model = ' + c.glm_orchestrator_model + '   glm_model = ' + c.glm_model + '   glm_fast_model = ' + c.glm_fast_model); return true;
   }
+  if (a0 === 'meter-reading') return cmdReading(args.slice(1));
   if (a0 === 'usage') return cmdUsage(args.slice(1));
   if (a0 === 'routing-report' || a0 === 'routing-selftest') {
     // Measurement (design §3b): the report, or the canned-payload self-test, as a child; stdio and exit code pass through.
@@ -511,7 +537,7 @@ function workerAdmin() {
     return true;
   }
   if (a0 === 'router-help') {
-    console.log('worker --status | --mode | --level 0|1|2|3 [--global] | --set claude|light|glm|tight [--global] | --fallback-ok | --set-orchestrator-model <id> | --set-orchestrator-effort low|medium|high|xhigh|max | --set-effort low|medium|high|xhigh|max | --set-model <id> | --set-fast-model <id> | --set-kimi-model <id> | --reviewer [opus|kimi|glm|gpt] [--global] | --log [n] | --usage [since] [--json] | --step0 [since] [--json] | --routing-report [--since|--all-projects|--out <file>] | --routing-selftest\nworker --claude <claude args>: at tight (L3) a Claude main session instead of the gpt one; elsewhere the flag does nothing\nanything else is passed to Claude Code unchanged, e.g.  worker -p "..." --model sonnet   (--fallback-ok: approve the Claude fallback until the GLM peak window or the 5-hour limit ends; exit 64 outside both)'); return true;
+    console.log('worker --status | --mode | --level 0|1|2|3 [--global] | --set claude|light|glm|tight [--global] | --fallback-ok | --set-orchestrator-model <id> | --set-orchestrator-effort low|medium|high|xhigh|max | --set-effort low|medium|high|xhigh|max | --set-model <id> | --set-fast-model <id> | --set-kimi-model <id> | --reviewer [opus|kimi|glm|gpt] [--global] | --log [n] | --usage [since] [--until <t>] [--window A..B] [--by-project] [--json] | --meter-reading <provider> <pct> [--at <ISO>] [--asked <ISO>] | --step0 [since] [--json] | --routing-report [--since|--all-projects|--out <file>] | --routing-selftest\nworker --claude <claude args>: at tight (L3) a Claude main session instead of the gpt one; elsewhere the flag does nothing\nanything else is passed to Claude Code unchanged, e.g.  worker -p "..." --model sonnet   (--fallback-ok: approve the Claude fallback until the GLM peak window or the 5-hour limit ends; exit 64 outside both)'); return true;
   }
   return false;
 }
@@ -537,7 +563,11 @@ else if (entry === 'split') {   // the main session stays on the Claude subscrip
   if (args.some(a => a === '--settings' || a.startsWith('--settings='))) die('split passes its own --settings (the OS sandbox); drop yours, or start plain claude', 64);
   provider = 'claude';
 } else {
-  if (workerAdmin()) { process.exit(0); }
+  const admin = workerAdmin();
+  if (admin) {
+    if (admin instanceof Promise) admin.catch(e => die(e.message, 64));
+    return;   // let asynchronous transcript reads and stdout drain before exit
+  }
   // `worker --claude`: at tight a Claude main session instead of the gpt one; at other levels accepted, no effect. Never reaches the child.
   const claudeFlag = args.includes('--claude');
   if (claudeFlag) args = args.filter(a => a !== '--claude');
