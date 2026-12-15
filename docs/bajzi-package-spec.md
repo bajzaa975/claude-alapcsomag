@@ -1372,6 +1372,12 @@ Ledger forgery can only block more (FC) or let `validate` read an r3 file (read-
 `rate_limits.five_hour.used_percentage`, `rate_limits.seven_day.used_percentage` (the line also
 shows both); `transcript_path` (may be `""`; source of the goal field).
 
+**Claude meter history**: after emitting the line, append a best-effort JSONL sample when either
+usage percentage is numeric. `ts` and the optional `resets_at` values are Unix seconds; missing
+values are `null`. Reject a supplied seven-day reset unless it is after `ts`, before claiming the
+host stamp. All sessions on the host share a five-minute throttle independent of the GLM lock.
+`BAJZI_METER_DIR` overrides the directory for both files in tests. Errors never change the line.
+
 **Line**: `model (effort) · Lx · branch* · task · ◎ goal N evals Xm · <used>k / <window> · Limit: <n>k · 5h NN% · 7d NN% · GLM NN% · Qn · peak ...`
 (`statusline.js` `SEP = ' · '`). Fields, in order (`render()`):
 1. `model.display_name`, trimmed; omitted if blank. A non-blank string `effort.level` (stdin, present only when the model supports effort; trimmed, any value accepted) is appended as ` (<level>)`; never shown without the model.
@@ -3094,6 +3100,8 @@ root.
 
 | Path | Writer | Readers | Format | Lifecycle |
 |---|---|---|---|---|
+| `~/.claude/bajzi/meter-history.jsonl` | `statusline.js` `appendMeter` | balance reporting | JSONL `{ts, sid, host, five_pct, seven_pct, five_reset, seven_reset}` | append only, at most once per host per five minutes (§6.5) |
+| `~/.claude/bajzi/meter-history.<host>.stamp` | `appendMeter` | same | empty, exclusive create (`wx`) | replace when mtime is at least five minutes old |
 | `<tmpdir>/bajzi-ctx-<session_id>.json` (the bridge) | `statusline.js` → `writeBridge` (`bridge.js`: `wx` temp file, then rename); deleted by `clearBridge` (`session-signal.js`, SessionStart `compact`) | `readBridgeInfo` / `readBridge` (`bridge.js`), called by `context-guard.js` | `{"used_pct": 42, "used_tokens": 168000, "ts": <ms>}` (`used_tokens` omitted when unknown; `ts` = the render's start time) | no age limit (§6.6); rejected if > 5 s in the future or at/before the compact marker; otherwise never deleted; `session_id` must match `^[A-Za-z0-9_-]{1,128}$` (`bridge.js`) |
 | `<tmpdir>/bajzi-ctx-<session_id>.compact` (the compact marker) | `bridge.js` `clearBridge` (`wx` temp file, then rename), from `session-signal.js` on SessionStart `source: compact` | `readBridgeInfo` / `readBridge` (`bridge.js`) | `<ms>` as decimal text (the compact time) | overwritten at every compaction of that session; missing, unreadable or non-numeric = no rule; more than 5 s in the future = ignored; never deleted |
 | `<tmpdir>/bajzi-ctx-<session_id>-warned.json` | `context-guard.js` `shouldWarn` (temp + rename) | same function | `{"calls": 3}` | reset to 0 on every warning; never deleted |
