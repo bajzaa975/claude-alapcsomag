@@ -3140,8 +3140,12 @@ Weekly combines live local roots with validated remote hourly summaries, replaci
 For each subscription it reports usage vs reference, pace, limit events and the top five users in the
 period containing the scheduled instant. A late run closes that period at reset and omits that meter
 question. `claude -p --model sonnet` receives numeric aggregates only, not project names or transcript
-text. It supplies 3–5 sentences and one yes/no suggestion; failure or a 90-second kill timeout leaves
-numbers with `assessment unavailable`. Weekly also atomically trims meter history to 60 days.
+text. The prompt requests 3–5 sentences and one yes/no suggestion and explains that zero measured usage
+is not missing tracking. The check accepts 2–8 sentence ends (`.` or `!`) and exactly one closing `?`.
+Otherwise the numbers remain with `assessment unavailable (<reason>)`: `timeout` (90-second kill),
+`cli failed`, `empty`, `format: <n> sentences` or `format: question`. Pace lines distinguish
+`no reference yet` from `no projection yet` when a reference exists but the projection is suppressed.
+Weekly also atomically trims meter history to 60 days.
 
 One nonblocking weekly question carries the full status and optional named meter percentages with the
 ask time. Checks issue separate info warnings once per provider/reset. Both use stable period and kind

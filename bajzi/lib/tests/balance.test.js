@@ -78,3 +78,11 @@ test("a reading in a new period uses period start = 0% as its baseline, and last
   await B.recordReading('glm', 10, next + 2 * hour);
   assert.equal((await f.report(next + 3 * hour)).providers.glm.pace.reference, 10);
 });
+
+test('missing stores suppress the projection but not the reference', () => {
+  const glm = { msgs: 0, tokens: { input: 0, output: 0, cache_write: 0, cache_read: 0 }, limit_events: [],
+    pace: { reference: 20, projected: null, missing: ['remote'] } };
+  const text = B.format({ providers: { glm } });
+  assert.match(text, /no projection yet/);
+  assert.doesNotMatch(text, /no reference yet/);
+});

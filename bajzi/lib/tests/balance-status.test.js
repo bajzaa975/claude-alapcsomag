@@ -73,7 +73,7 @@ test('a stale run lock is taken over and the weekly job runs', async t => {
   const { f, read, opts, write } = fixture(t);
   write('balance-run.lock', 0); fs.utimesSync(f('balance-run.lock'), 1, 1);
   await run('weekly', { ...opts, runner: async () => { throw Error('timeout'); } });
-  assert.match(read('routing-status.md'), /glm: 0 messages[\s\S]*assessment unavailable/);
+  assert.match(read('routing-status.md'), /glm: 0 messages[\s\S]*assessment unavailable \(cli failed\)/);
 });
 test('weekly replaces history atomically and keeps only 60 days', async t => {
   const { f, read, opts } = fixture(t);
@@ -207,3 +207,21 @@ test('a decision survives repeated rewrites of an existing pending check section
   for (const h of [1, 2]) await run('check', { ...opts, now: now + h * hour });
   assert.equal(read('routing-status.md').split(`${id}: No`).length, 2);
 });
+
+const six = 'One. Two. Three. Four! Five. Six.\nKeep routing unchanged?';
+for (const [label, runner, expected] of [
+  ['six sentences', async () => ({ stdout: six }), six],
+  ['nine sentences', async () => ({ stdout: 'More. More. More. ' + six }), 'assessment unavailable (format: 9 sentences)'],
+  ['misplaced question', async () => ({ stdout: 'One. Two. Keep it? More.' }), 'assessment unavailable (format: question)'],
+  ['empty', async () => ({ stdout: '  ' }), 'assessment unavailable (empty)'],
+  ['timeout', async () => { throw { killed: true, signal: 'SIGKILL' }; }, 'assessment unavailable (timeout)'],
+  ['CLI error', async () => { throw Error('private details'); }, 'assessment unavailable (cli failed)'],
+]) {
+  test(`weekly assessment: ${label}`, async t => {
+    const { opts, read } = fixture(t);
+    await run('weekly', { ...opts, runner });
+    const status = read('routing-status.md');
+    assert.ok(status.includes(`\n${expected}\n`));
+    assert.doesNotMatch(status, /private details/);
+  });
+}

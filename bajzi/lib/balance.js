@@ -102,7 +102,8 @@ async function accountScan(cfg, merged, since, until) {
         b.users.push(...r.users);
         for (const [model, n] of Object.entries(r.models)) {
           const count = Object.hasOwn(b.models, model) ? b.models[model] : 0;
-          Object.defineProperty(b.models, model, { value: count + n, enumerable: true, configurable: true });
+          // Define an own property so a model id like __proto__ cannot change the prototype.
+          Object.defineProperty(b.models, model, { value: count + n, writable: true, enumerable: true, configurable: true });
         }
       }
     }
@@ -194,7 +195,8 @@ function format(data) {
     if (b.limit_events.some(e => e.window === 'unknown')) parts.push('unknown limit window');
     if (a?.ran_out) parts.push('ran out (period)');
     if (a?.meter != null) parts.push(`meter ${a.meter}%`);
-    if (a) parts.push(a.projected == null ? 'no reference yet' : `pace ${a.projected.toFixed(1)}% at reset`);
+    if (a?.projected != null) parts.push(`pace ${a.projected.toFixed(1)}% at reset`);
+    else if (a) parts.push(a.reference ? 'no projection yet' : 'no reference yet');
     if (a?.missing) parts.push(`missing ${a.missing.join(', ')}`);
     if (a?.day) parts.push(`runs out on day ${a.day}`);
     if (a?.warn) parts.push('WARNING');
