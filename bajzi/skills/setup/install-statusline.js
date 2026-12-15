@@ -4,7 +4,7 @@
 // and point settings.json statusLine at the COPY (never at the versioned plugin cache path,
 // which changes on every plugin update). Install only: settings.json is parsed BEFORE anything is
 // written (an unparseable file is never overwritten) and backed up before every change.
-// `refresh` (SessionStart hook) only re-copies an already installed copy; it never touches settings.json.
+// `refresh` (SessionStart hook) only updates installed status line and launcher copies, never settings.json.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -15,7 +15,7 @@ function stamp(d = new Date()) {
 
 // Atomic copy: write <dest>.<pid>.tmp, rename over the target (other sessions render the file
 // every few hundred ms). Skips when the content is already identical. Returns true if it wrote.
-function writeAtomic(dest, data) {
+function writeAtomic(dest, data, mode) {
   try {
     if (Buffer.compare(fs.readFileSync(dest), Buffer.from(data)) === 0) return false;
   } catch (e) {
@@ -25,6 +25,7 @@ function writeAtomic(dest, data) {
   const tmp = `${dest}.${process.pid}.tmp`;
   try {
     fs.writeFileSync(tmp, data);
+    if (mode !== undefined) fs.chmodSync(tmp, mode); // Publish launchers already executable.
     fs.renameSync(tmp, dest);
   } catch (e) {
     try { fs.unlinkSync(tmp); } catch (_) { /* nothing to clean */ }
@@ -122,20 +123,28 @@ function install({ pluginRoot, home, now = new Date() }) {
   return { dest, command, settingsChanged: true, backup };
 }
 
+function cliPaths() {
+  return { pluginRoot: path.resolve(__dirname, '..', '..'), home: process.env.BAJZI_HOME || os.homedir() };
+}
+
+// The launcher refresher imports these helpers even when this file is the CLI entry point.
+module.exports = { install, refresh, stamp, pluginVersion, semver, cmp, writeAtomic };
+
 if (require.main === module && process.argv[2] === 'refresh') {
   // SessionStart stdout goes into the model context: print nothing, swallow everything, exit 0.
   try {
-    refresh({ pluginRoot: path.resolve(__dirname, '..', '..'), home: process.env.BAJZI_HOME || os.homedir() });
+    refresh(cliPaths());
+  } catch (_) { /* silent */ }
+  try {
+    require('../../bin/install-launchers').refresh(cliPaths());
   } catch (_) { /* silent */ }
   process.exitCode = 0;
 } else if (require.main === module) {
   try {
-    const r = install({ pluginRoot: path.resolve(__dirname, '..', '..'), home: process.env.BAJZI_HOME || os.homedir() });
+    const r = install(cliPaths());
     process.stdout.write(`statusline installed: ${r.dest} (settings ${r.settingsChanged ? 'updated, backup ' + (r.backup || 'none (no previous file)') : 'unchanged'})\n`);
   } catch (e) {
     process.stdout.write(`statusline install FAILED: ${e.message}\n`);
     process.exitCode = 1;
   }
 }
-
-module.exports = { install, refresh, stamp, pluginVersion, semver, cmp };
