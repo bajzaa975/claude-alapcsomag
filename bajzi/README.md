@@ -171,7 +171,8 @@ and card-approved fallback writers).
   effort max); every fallback condition parks the task there, and a night run stays GLM-only and queues its
   reviews.
 `worker --status` shows the active level; `worker --usage <since> --until <t>` reports the
-Anthropic/GLM weighted-token split; `worker --routing-report` and `worker --routing-selftest` check
+Anthropic/GLM weighted-token split, a measurement only (no level sets a target share);
+`worker --routing-report` and `worker --routing-selftest` check
 routing health. The shim behind these commands is documented in `bin/README.md`.
 
 ## Adding a new tool

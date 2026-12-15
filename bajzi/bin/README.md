@@ -21,7 +21,7 @@ glm fast model, delete that key from the file to get the default.
 
 Admin commands (run via `worker`): `--level 0|1|2|3 [--global]` (0 claude, 1 light, 2 glm,
 3 tight), `--set claude|light|glm|tight [--global]`, `--fallback-ok`, `--status`, `--set-orchestrator-model <id>`, `--set-orchestrator-effort low|medium|high|xhigh|max`,
-`--set-model <id>`, `--set-fast-model <id>`, `--log [n]`, `--usage [since] [--until <t>] [--json]`, `--routing-report [--since|--all-projects|--out <file>]`, `--routing-selftest`. Anything else
+`--set-model <id>`, `--set-fast-model <id>`, `--log [n]`, `--usage [since] [--until <t>] [--json]` (the GLM share of the weighted tokens; a measurement only, no target share), `--routing-report [--since|--all-projects|--out <file>]`, `--routing-selftest`. Anything else
 is passed to Claude Code unchanged. State lives under `~/.claude`: `worker-mode` (the machine
 default level word), `cc-router.json` (models), `cc-router.log`, `bajzi/glm-limit.json` (the GLM
 5-hour limit a print launch hit), `bajzi/fallback-ok.json` (the owner's fallback approval),

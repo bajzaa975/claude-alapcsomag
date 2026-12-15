@@ -76,18 +76,19 @@ test('GLM share is shown only at L1-L3, from a fresh cache', () => {
   assert.strictEqual(l0, 'L0');
 });
 
-test('GLM alarm: a cache refreshed from a zero-total worker run (below_target false) shows no !', () => {
+test('GLM share: a cache refreshed from a zero-total worker run shows GLM 0% with no ! marker; the cache holds ts and pct only', () => {
   const home = tmpDir('bajzi-h-');
   const dir = tmpDir('bajzi-w-');
   const fake = path.join(dir, 'fake-worker.js');
-  fs.writeFileSync(fake, 'process.stdout.write(JSON.stringify({ glm_share_pct: 0, target: 60, below_target: false }))');
+  fs.writeFileSync(fake, 'process.stdout.write(JSON.stringify({ glm_share_pct: 0 }))');
   parts.refreshGlm(parts.glmCachePath(home), Object.assign({}, process.env, { BAJZI_WORKER_CMD: `"${process.execPath}" "${fake}"` }));
+  assert.deepStrictEqual(Object.keys(JSON.parse(fs.readFileSync(parts.glmCachePath(home), 'utf8'))).sort(), ['pct', 'ts']);   // no target flag is cached
   const cwd = tmpDir('bajzi-nr-');
   // real clock (the refreshed cache must be fresh); drop the peak part, which depends on the time of day
   const r = () => strip(render({ workspace: { current_dir: cwd } }, { env: { CC_WORKER_MODE: 'glm' }, home, nowMs: Date.now() })).replace(/ · peak .*$/, '');
   assert.strictEqual(r(), 'L2 (Opt.) \u00b7 GLM 0%');
-  fs.writeFileSync(parts.glmCachePath(home), JSON.stringify({ ts: Date.now(), pct: 0 }));   // old cache, no flag: falls back to share < 60
-  assert.strictEqual(r(), 'L2 (Opt.) \u00b7 GLM 0%!');
+  fs.writeFileSync(parts.glmCachePath(home), JSON.stringify({ ts: Date.now(), pct: 0, ['below' + '_target']: true }));   // written by an older version: the flag is ignored
+  assert.strictEqual(r(), 'L2 (Opt.) \u00b7 GLM 0%');
 });
 
 test('peak part: 2 h before and inside the window only', () => {
@@ -491,23 +492,18 @@ test('repo default: the status line reads it at workspace.project_dir, not at th
   assert.strictEqual(facts.level, 3);
 });
 
-test('GLM share below 60 gets a ! marker at L2+, not at L1; old cache shape still renders', () => {
+test('GLM share: no ! marker at any share (42, 60) and any level (L1, L2); the field is the plain percentage', () => {
   const home = tmpDir('bajzi-h-');
   fs.mkdirSync(path.join(home, '.claude', 'bajzi'), { recursive: true });
-  fs.writeFileSync(path.join(home, '.claude', 'bajzi', 'glm-share.json'), JSON.stringify({ ts: NIGHT - 1000, pct: 42 }));
   const cwd = tmpDir('bajzi-nr-');
   const r = mode => strip(render({ workspace: { current_dir: cwd } }, { env: { CC_WORKER_MODE: mode }, home, nowMs: NIGHT }));
-  assert.strictEqual(r('glm'), 'L2 (Opt.) \u00b7 GLM 42%!');
-  assert.doesNotMatch(r('light'), /GLM 42%!/);   // L1
-  assert.match(r('light'), /GLM 42%/);
-});
-
-test('GLM share boundary: exactly 60 at L2 shows no ! marker', () => {
-  const home = tmpDir('bajzi-h-');
-  fs.mkdirSync(path.join(home, '.claude', 'bajzi'), { recursive: true });
-  fs.writeFileSync(path.join(home, '.claude', 'bajzi', 'glm-share.json'), JSON.stringify({ ts: NIGHT - 1000, pct: 60 }));
-  const cwd = tmpDir('bajzi-nr-');
-  assert.strictEqual(strip(render({ workspace: { current_dir: cwd } }, { env: { CC_WORKER_MODE: 'glm' }, home, nowMs: NIGHT })), 'L2 (Opt.) \u00b7 GLM 60%');
+  for (const pct of [42, 60]) {
+    fs.writeFileSync(path.join(home, '.claude', 'bajzi', 'glm-share.json'), JSON.stringify({ ts: NIGHT - 1000, pct }));
+    for (const mode of ['glm', 'light']) {
+      assert.ok(!r(mode).includes('!'), mode + ' ' + pct);   // no task field in this tmp cwd: a ! can only be the marker
+      assert.ok(r(mode).endsWith('GLM ' + pct + '%'), mode + ' ' + pct);
+    }
+  }
 });
 
 test('context field: ORCH_CTX_LIMITS_FILE overrides the env limits per render; a bad, missing or relative file leaves them', t => {

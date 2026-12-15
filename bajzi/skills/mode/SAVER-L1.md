@@ -25,4 +25,4 @@ GUARD: every Claude helper agent is refused (Explore, Plan, bajzi:implementer, b
 Without a day-run routing table in your context, everything not listed here stays on your session's model.
 Dispatch first line: model: glm-flash -- saver L1.   DAY-RUN.log: model=glm-flash.
 After superpowers:writing-plans never ask the execution method; use superpowers:subagent-driven-development + the bajzi review loop (one review per sprint).
-CLOSING REPORT: run `worker --usage <session start ISO>` and paste its last two lines.
+CLOSING REPORT: run `worker --usage <session start ISO>` and paste its last two lines (the Anthropic/GLM split and the GLM share: a measurement only, no target).

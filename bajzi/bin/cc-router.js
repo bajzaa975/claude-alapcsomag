@@ -217,7 +217,7 @@ const okModel = s => /^[A-Za-z0-9._:\[\]-]{2,64}$/.test(s || '');
 
 // --- usage report: approximates how many tokens went to GLM/Z.ai instead of Anthropic,
 // by scanning Claude Code's own local transcripts. Zero LLM calls. ---
-const USAGE_HELP = 'usage: worker --usage [since] [--until <t>] [--target <pct>] [--by-project] [--json]   since: 24h | 30m | 8h | 2d | today | 2026-09-21 | 2026-09-21T18:00 (default 24h)   --until <t>: exclusive upper bound; relative forms (2h) mean that long ago   --target <pct>: minimum GLM share, integer 1-100 (default 60); below it the last line ends with an ALARM suffix   --by-project: after the summary, one row per transcript project folder with weighted GLM and Claude tokens (worktree folders are separate rows); --json adds a projects array';
+const USAGE_HELP = 'usage: worker --usage [since] [--until <t>] [--by-project] [--json]   since: 24h | 30m | 8h | 2d | today | 2026-09-21 | 2026-09-21T18:00 (default 24h)   --until <t>: exclusive upper bound; relative forms (2h) mean that long ago   --by-project: after the summary, one row per transcript project folder with weighted GLM and Claude tokens (worktree folders are separate rows); --json adds a projects array';
 function parseSince(raw) {
   const now = new Date();
   if (!raw) raw = '24h';
@@ -317,14 +317,6 @@ function cmdUsage(rest) {
     if (!rest[ui + 1] || rest[ui + 1].startsWith('--') || !until) die('--until needs a time\n' + USAGE_HELP, 64);
     rest = rest.slice(0, ui).concat(rest.slice(ui + 2));
   }
-  let target = 60;
-  const ti = rest.indexOf('--target');
-  if (ti >= 0) {
-    const tv = rest[ti + 1];
-    if (!/^\d+$/.test(tv || '') || +tv < 1 || +tv > 100) die('--target needs an integer 1-100\n' + USAGE_HELP, 64);
-    target = +tv;
-    rest = rest.slice(0, ti).concat(rest.slice(ti + 2));
-  }
   const bad = rest.find(x => x.startsWith('--') && x !== '--json' && x !== '--by-project');
   if (bad) die('unknown option ' + bad + '\n' + USAGE_HELP, 64);
   const jsonMode = rest.includes('--json');
@@ -337,7 +329,6 @@ function cmdUsage(rest) {
   const models = usageModels(entries);
   const bk = usageBuckets(models);
   const requests = entries.length;
-  const belowTarget = (bk.anthropic.weighted + bk.glm.weighted + bk.other.weighted) > 0 && bk.glm.share < target;
   let projects = null;
   if (byProject) {
     const pm = Object.create(null);
@@ -353,7 +344,7 @@ function cmdUsage(rest) {
       buckets: { anthropic: { weighted: Math.round(bk.anthropic.weighted), share: bk.anthropic.share },
         glm: { weighted: Math.round(bk.glm.weighted), share: bk.glm.share },
         other: { weighted: Math.round(bk.other.weighted), share: bk.other.share } },
-      glm_share_pct: bk.glm.share, target, below_target: belowTarget };
+      glm_share_pct: bk.glm.share };
     for (const k of Object.keys(models)) {
       const m = models[k];
       out.models[k] = { reqs: m.reqs, input: m.input, cache_create: m.cache_create, cache_read: m.cache_read, output: m.output, weighted: Math.round(m.weighted) };
@@ -372,7 +363,7 @@ function cmdUsage(rest) {
   const hidden = names.length - MAX_ROWS;
   console.log(hidden > 0 ? '... and ' + hidden + ' more model' + (hidden === 1 ? '' : 's') : '----');   // keeps the report at <= 12 lines below the header
   console.log('anthropic  weighted=' + fmtInt(bk.anthropic.weighted) + ' (' + bk.anthropic.share + '%)   glm  weighted=' + fmtInt(bk.glm.weighted) + ' (' + bk.glm.share + '%)   other ' + fmtInt(bk.other.weighted));
-  console.log('approx. Max quota avoided by GLM: ' + bk.glm.share + '%  (weighted = in*1 + cache_create*1.25 + cache_read*0.1 + out*5)' + (belowTarget ? '  ALARM: GLM share ' + bk.glm.share + '% is under the ' + target + '% target' : ''));
+  console.log('approx. Max quota avoided by GLM: ' + bk.glm.share + '%  (weighted = in*1 + cache_create*1.25 + cache_read*0.1 + out*5)');
   if (projects) {
     console.log('by project (weighted)');
     for (const p of projects) console.log(padR(p.project.length > 40 ? '…' + p.project.slice(-39) : p.project, 40) + padL('glm=' + fmtInt(p.glm), 16) + padL('claude=' + fmtInt(p.claude), 18));   // keep the tail: the distinguishing part of a folder name is at the end

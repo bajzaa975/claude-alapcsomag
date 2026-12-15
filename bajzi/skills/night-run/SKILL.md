@@ -648,7 +648,8 @@ that step did not run or was a BLOCKER, render nothing from BASE.
 **Saver level L2/L3: a GLM night.** Re-use the level PHASE A step 8 resolved with
 `saver_resolve` (`SAVER_LEVEL`). At L2/L3 (`glm`/`tight`, the level PHASE A step 8 resolved) every
 story must run on GLM, or `run.sh` starts `claude` and the whole night bills Anthropic (a night at
-L2 launched with plain `claude` shows only Anthropic requests and no GLM ones in `worker --usage`).
+L2 launched with plain `claude` shows only Anthropic requests and no GLM ones in `worker --usage`,
+a GLM share of 0%; the share is a measurement only, nothing alarms on it).
 Edit `<NIGHT_DIR>/config.env` before anything reads it below, setting four keys at EVERY level, so
 a night at L0/L1 never inherits the GLM values an earlier L2/L3 plan left in the persistent file.
 For each key replace its uncommented line when there is one, or append one when there is none
@@ -1636,7 +1637,8 @@ In the narrative, a BLOCKED or DEFERRED entry that an owner answer would unpark 
 `<n>. <question> -> recommended: <answer> (<why, <= 1 sentence>)`; `yes` accepts all, `yes except <n>: <answer>` overrides rows.
 
 **Token usage.** If `~/.claude/worker-mode` is `glm` and `worker` is on PATH, run
-`worker --usage $RUN_DATE` and add its last two lines to the morning report under a
+`worker --usage $RUN_DATE` and add its last two lines (the Anthropic/GLM split and the GLM
+share: a measurement only, no target) to the morning report under a
 "Token usage (GLM vs Anthropic)" heading; skip silently if the command is missing.
 
 ## Closing report
