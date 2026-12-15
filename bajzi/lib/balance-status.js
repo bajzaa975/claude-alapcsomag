@@ -92,17 +92,23 @@ function execute(...args) {
   return task;
 }
 async function assess(numbers, runner) {
-  const prompt = 'Assess subscription pace in 3-5 plain sentences. End with exactly one yes/no suggestion as a question on its own line.\n';
+  const prompt = 'Assess subscription pace in 3-5 plain sentences. End with exactly one yes/no suggestion as a question on its own line.\n' +
+    'measured counts only usage at or after the measurement start, so 0 means no measured usage in this window, not missing tracking.\n';
   const env = { ...process.env, BAJZI_BALANCE_SKIP: '1' };
   delete env.CLAUDECODE;
   try {
     const { stdout } = await runner('claude', ['-p', '--model', 'sonnet', '--tools', '', '--no-session-persistence', prompt + JSON.stringify(numbers)],
       { env, timeout: 90000, killSignal: 'SIGKILL', cwd: os.tmpdir() });
     const text = stdout.trim();
+    if (!text) return 'assessment unavailable (empty)';
+    if (!/^[^?]+\?$/.test(text)) return 'assessment unavailable (format: question)';
     const sentences = text.match(/[.!](?=\s|$)/g)?.length || 0;
-    if (sentences >= 3 && sentences <= 5 && /^[^?]+\?$/.test(text)) return text;
-  } catch { /* numbers are useful even when the CLI is unavailable */ }
-  return 'assessment unavailable';
+    if (sentences < 2 || sentences > 8) return `assessment unavailable (format: ${sentences} sentences)`;
+    return text;
+  } catch (err) {
+    const reason = err?.killed || err?.signal === 'SIGKILL' ? 'timeout' : 'cli failed';
+    return `assessment unavailable (${reason})`;
+  }
 }
 function card(id, title, question, why, ask = false) {
   return { id, kind: ask ? 'question' : 'info', title: title.slice(0, 80), question, why,

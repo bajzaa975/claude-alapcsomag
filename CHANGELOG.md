@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.66.1
+- Fixed: weekly routing status accepts 2–8 sentences and one closing question, explains unavailable assessments and clarifies zero measured usage. Pace lines distinguish a missing projection from a missing reference. Merged model counts remain writable.
+
 ## 1.66.0
 - Added: routing balance scans usage and limit events by subscription, tracks Claude meter history and manual readings, estimates pace to reset and combines daily summaries across machines. Four-hour warning checks and a weekly status with an owner card run on the configured primary machine; answers never change routing.
 - Removed: the GLM percentage target, its alarm and the status-line warning marker.
