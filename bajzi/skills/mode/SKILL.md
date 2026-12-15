@@ -93,12 +93,12 @@ tool, so they cost no Anthropic quota. Task classes, ordered by risk (how far a 
 travels before something catches it): 1 search/locate, 2 tests/lint/build, 3 long-file
 summaries, 4 first-round fixes, 5 implementing.
 
-| Level | GLM flash rung (`glm_fast_model`) | GLM rung (`glm_model`) | Stays on Claude | Target GLM share |
-|---|---|---|---|---|
-| **L0 Claude** | - | - | everything | 0% |
-| **L1 Light** | 1-3 (replaces haiku) + implement/fix of a mechanical (Tier 2/3) slice (real programming -> GPT astra low) | a Tier 1 / risk-bearing slice, its fix rounds, debugging | the main agent (Opus; never writes code itself), no Claude helpers (the guard passes only the plan critic on Fable and web-fetch on Haiku); reviews on the Kimi external path, effort high, Tier 1 max; no Claude reviewer | 20-30% |
-| **L2 Optimized** (shown `L2 (Opt.)`) | the L1 rung | the L1 rung + documents > 100 lines | the main agent (Opus, effort medium; never writes code, never checks); reviews on Kimi (a Kimi limit: GLM-5.4 at xhigh); the Claude fallback column of the L2 table (Haiku for flash classes, Sonnet for GLM classes and real programming) only after the owner's fallback card | 60-70% |
-| **L3 Tight** | locate, tests/lint/build, long-file summaries, implement/fix of a mechanical slice (real programming -> GPT astra low) | a Tier 1 / risk-bearing slice, debugging, documents > 100 lines | no Claude rung: the default main is the GPT session (GPT astra, effort medium; `GPT-SESSION.md`); a manual Claude main (`worker --claude`: Sonnet, effort high; never writes code, never checks) runs the L1 table unchanged (`SAVER-L3.md`); reviews on the Kimi external path for every tier (effort high, Tier 1 max; a Kimi limit: GLM-5.4 xhigh for GPT-written code, GPT astra high for GLM-written); no Claude fallback column, no card | 85-90% build-phase |
+| Level | GLM flash rung (`glm_fast_model`) | GLM rung (`glm_model`) | Stays on Claude |
+|---|---|---|---|
+| **L0 Claude** | - | - | everything |
+| **L1 Light** | 1-3 (replaces haiku) + implement/fix of a mechanical (Tier 2/3) slice (real programming -> GPT astra low) | a Tier 1 / risk-bearing slice, its fix rounds, debugging | the main agent (Opus; never writes code itself), no Claude helpers (the guard passes only the plan critic on Fable and web-fetch on Haiku); reviews on the Kimi external path, effort high, Tier 1 max; no Claude reviewer |
+| **L2 Optimized** (shown `L2 (Opt.)`) | the L1 rung | the L1 rung + documents > 100 lines | the main agent (Opus, effort medium; never writes code, never checks); reviews on Kimi (a Kimi limit: GLM-5.4 at xhigh); the Claude fallback column of the L2 table (Haiku for flash classes, Sonnet for GLM classes and real programming) only after the owner's fallback card |
+| **L3 Tight** | locate, tests/lint/build, long-file summaries, implement/fix of a mechanical slice (real programming -> GPT astra low) | a Tier 1 / risk-bearing slice, debugging, documents > 100 lines | no Claude rung: the default main is the GPT session (GPT astra, effort medium; `GPT-SESSION.md`); a manual Claude main (`worker --claude`: Sonnet, effort high; never writes code, never checks) runs the L1 table unchanged (`SAVER-L3.md`); reviews on the Kimi external path for every tier (effort high, Tier 1 max; a Kimi limit: GLM-5.4 xhigh for GPT-written code, GPT astra high for GLM-written); no Claude fallback column, no card |
 
 On the L1 table and the L2 table (`SAVER-L1.md`, `SAVER-RULES.md`) Tier 2/3 code is split by difficulty: a mechanical change (docs, rename, config, a located one-file fix, small wiring, test-only edits), implement or fix, -> the flash rung; real programming (new behaviour, multi-file logic, a non-trivial fix) -> GPT astra low first; when it is unclear, real programming.
 
@@ -131,7 +131,8 @@ no card opens anything and the main session never writes code: the rungs go to t
   default (`~/.claude/worker-mode`), which every session without its own level follows.
   `worker --status` prints the level and where it came from (env / session / repo default /
   machine default / none), the GLM models and the state files; `worker --usage <since> --until <t>`
-  reports the Anthropic/GLM weighted-token split since a time. Those commands come from the
+  reports the Anthropic/GLM weighted-token split since a time (a measurement only: no level sets a
+  target share). Those commands come from the
   owner's `worker` wrapper (`bin/cc-router.js`), not from this plugin - this skill only
   READS the level files and never writes them. Day-run on/off stays machine-wide.
 - Only the owner changes the level, by typing `! worker --level <n>` in the prompt (the saver guard

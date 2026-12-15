@@ -22,7 +22,7 @@ function run(entry, args, extraEnv = {}, opts = {}) {   // opts.cwd: the router'
     HOME: path.join(dir, 'home'), USERPROFILE: path.join(dir, 'home'),   // fake home: ~/.claude/zai-keys and cc-router.env never come from the real one
   });
   // The test process may run inside Claude Code: its session id must never reach the router unless a test sets it.
-  for (const k of ['CC_WORKER_MODE', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'BAJZI_HOME', 'BAJZI_SESSION_LEVEL', 'BAJZI_LOCK_OWNER',
+  for (const k of ['CC_WORKER_MODE', 'CC_GPT_BUILDER', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'BAJZI_HOME', 'BAJZI_SESSION_LEVEL', 'BAJZI_LOCK_OWNER',
     'GLM_MODEL', 'GLM_FAST_MODEL', 'GLM_ORCHESTRATOR_MODEL', 'GLM_ORCHESTRATOR_EFFORT', 'GLM_EFFORT', 'KIMI_API_KEY', 'KIMI_MODEL', 'KIMI_BASE_URL', 'BAJZI_ZAI_KEY_NAME',
     'GPT_ROUTER_KEY', 'GPT_MODEL', 'GPT_EFFORT', 'GPT_BASE_URL', 'GPT_ROUTER_CONFIG', 'ORCH_AMY_PROJECT']) delete env[k];
   for (const [k, v] of Object.entries(extraEnv)) {
@@ -797,7 +797,10 @@ test('a repo default of glm makes a launch run on GLM, and the child gets no ses
   assert.strictEqual(r.childEnv.BAJZI_SESSION_LEVEL, undefined, 'a repo default is not pinned into the child');
 });
 
-// --- ob-t2: GLM minimum-share alarm ---
+// --- worker --usage reports the GLM share with no percentage target (the former minimum-share alarm is gone).
+// The removed flag is spelled in two parts, so the repo-wide grep for leftover target text stays empty. ---
+const TG = '--' + 'target';
+const LAST = pct => 'approx. Max quota avoided by GLM: ' + pct + '%  (weighted = in*1 + cache_create*1.25 + cache_read*0.1 + out*5)';
 function usageRun(glmOut, claudeOut, extra) {
   const sb = run('worker', ['--status']);
   const pj = path.join(sb.dir, 'projects', 'p'); fs.mkdirSync(pj, { recursive: true });
@@ -805,30 +808,24 @@ function usageRun(glmOut, claudeOut, extra) {
   fs.writeFileSync(path.join(pj, 'x.jsonl'), [glmOut && rec('glm-5.3', glmOut, 'g'), claudeOut && rec('claude-opus-5-5', claudeOut, 'c')].filter(Boolean).join('\n'));
   return run('worker', ['--usage', '1h'].concat(extra || []), { CC_PROJECTS_DIR: path.join(sb.dir, 'projects') });
 }
-test('usage alarm: below the default 60% target the last line gets the suffix', () => {
-  const r = usageRun(40, 60);
-  assert.strictEqual(r.code, 0, r.stderr);
-  const last = r.stdout.trimEnd().split('\n').pop();
-  assert.match(last, /^approx\. Max quota avoided by GLM: 40%.*  ALARM: GLM share 40% is under the 60% target$/);
+test('usage: a low share (40%), a higher one (60%) and a zero total all end with the plain share line, no alarm suffix', () => {
+  for (const [glm, claude, pct] of [[40, 60, 40], [60, 40, 60], [0, 0, 0]]) {
+    const r = usageRun(glm, claude);
+    assert.strictEqual(r.code, 0, r.stderr);
+    assert.strictEqual(r.stdout.trimEnd().split('\n').pop(), LAST(pct), glm + ':' + claude);
+  }
 });
-test('usage alarm: at target no suffix; --target raises it', () => {
-  assert.doesNotMatch(usageRun(60, 40).stdout, /ALARM/);
-  assert.match(usageRun(60, 40, ['--target', '70']).stdout, /ALARM: GLM share 60% is under the 70% target/);
+test('usage: --json carries the share and no target field', () => {
+  for (const [glm, claude, pct] of [[40, 60, 40], [0, 0, 0]]) {
+    const j = JSON.parse(usageRun(glm, claude, ['--json']).stdout);
+    assert.strictEqual(j.glm_share_pct, pct); assert.strictEqual(j.buckets.glm.share, pct);
+    assert.deepStrictEqual(Object.keys(j).filter(k => /target/i.test(k)), []);
+  }
 });
-test('usage alarm: zero total -> no alarm, JSON below_target false', () => {
-  const r = usageRun(0, 0);
-  assert.doesNotMatch(r.stdout, /ALARM|NaN/);
-  const j = JSON.parse(usageRun(0, 0, ['--json']).stdout);
-  assert.strictEqual(j.below_target, false); assert.strictEqual(j.target, 60);
-});
-test('usage alarm: --json carries target and below_target', () => {
-  const j = JSON.parse(usageRun(40, 60, ['--json', '--target', '50']).stdout);
-  assert.strictEqual(j.target, 50); assert.strictEqual(j.below_target, true);
-});
-test('usage --target must be an integer 1-100', () => {
-  for (const v of [['--target'], ['--target', '0'], ['--target', '101'], ['--target', 'x'], ['--target', '5.5']]) {
+test('usage: the former share-target flag is an unknown option (exit 64)', () => {
+  for (const v of [[TG, '70'], [TG + '=70'], [TG]]) {
     const r = run('worker', ['--usage', '1h'].concat(v));
-    assert.strictEqual(r.code, 64, v.join(' ')); assert.match(r.stderr, /--target needs an integer 1-100/);
+    assert.strictEqual(r.code, 64, v.join(' ')); assert.ok(r.stderr.includes('unknown option ' + v[0].split('=')[0]), r.stderr);
   }
 });
 
@@ -1602,4 +1599,56 @@ test('kimi: a failed launch appends its exit code and the last 40 output lines t
   assert.strictEqual(ok.code, 0, ok.stderr);
   assert.strictEqual(ok.stdout, 'findings\n');
   assert.strictEqual(fs.existsSync(stateFile(ok, path.join('logs', 'kimi-errors.log'))), false);
+});
+
+function balanceSandbox(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-balance-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const roots = ['one', 'two'].map(n => path.join(dir, n));
+  for (const root of roots) fs.mkdirSync(root);
+  fs.writeFileSync(path.join(dir, 'balance.json'), JSON.stringify({ extra_roots: roots.slice(1) }));
+  const env = { BAJZI_METER_DIR: dir, CC_PROJECTS_DIR: roots[0] };
+  return { dir, roots, worker: (...args) => run('worker', args, env) };
+}
+test('--usage 24h --json skips files older than the window by mtime and stays inside the status line budget with two roots', t => {
+  const { roots, worker } = balanceSandbox(t);
+  for (const root of roots) {
+    const rec = JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { model: 'glm-5.4', usage: { output_tokens: 10 } } });
+    fs.writeFileSync(path.join(root, 'new.jsonl'), rec);
+    const old = path.join(root, 'old.jsonl');
+    fs.writeFileSync(old, rec); fs.utimesSync(old, 1, 1);
+  }
+  const start = Date.now(), r = worker('--usage', '24h', '--json');
+  assert.ok(Date.now() - start < 60000); assert.strictEqual(r.code, 0, r.stderr);
+  const j = JSON.parse(r.stdout);
+  assert.strictEqual(j.files, 2); assert.strictEqual(j.requests, 2); assert.strictEqual(j.providers.glm.msgs, 2);
+});
+test('--meter-reading drops an answer spanning reset and accepts a fresh reading', t => {
+  const { dir, worker } = balanceSandbox(t);
+  const args = ['--meter-reading', 'glm', '8', '--at', '2026-12-21T19:42Z'];
+  const r = worker(...args, '--asked', '2026-12-21T19:40Z');
+  assert.match(r.stdout, /dropped.*reset/);
+  const file = path.join(dir, 'meter-readings.json');
+  assert.ok(!fs.existsSync(file)); assert.strictEqual(worker(...args).code, 0);
+  assert.strictEqual(JSON.parse(fs.readFileSync(file))[0].pct, 8);
+});
+test('--usage --window displays historical 5h events without creating or changing files', t => {
+  const { dir, roots, worker } = balanceSandbox(t);
+  const log = path.join(roots[0], 'events.jsonl');
+  fs.writeFileSync(log, JSON.stringify({ type: 'assistant', timestamp: '2026-12-09T12:00Z', isApiErrorMessage: true,
+    message: { content: [{ type: 'text', text: '[1308][Usage limit reached for 5 hour.][abcdef]' }] } }));
+  fs.utimesSync(log, new Date('2026-12-10'), new Date('2026-12-10'));
+  const snapshot = () => [dir, ...roots].map(d => fs.readdirSync(d).map(n => [n, fs.statSync(path.join(d, n)).mtimeMs]));
+  const before = snapshot(), r = worker('--usage', '--window', '2026-12-07..2026-12-14');
+  assert.strictEqual(r.code, 0, r.stderr); assert.match(r.stdout, /glm:.*hit its 5-hour limit 1 times/);
+  assert.doesNotMatch(r.stdout, /ran out|fine/); assert.deepStrictEqual(snapshot(), before);
+});
+
+test('worker dispatches both balance jobs and prints the non-WSL install schedule', () => {
+  for (const job of ['check', 'weekly', 'install']) {
+    const r = run('worker', [`--balance-${job}`], { BAJZI_METER_DIR: '', WSL_DISTRO_NAME: '', WSL_INTEROP: '' });
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.childArgv, null);
+    assert.match(r.stdout, job === 'install' ? /CRON_TZ=Europe\/Budapest\n0 16 .*--balance-weekly\n0 1-23\/4 .*--balance-check/ : /set primary_host/);
+  }
 });

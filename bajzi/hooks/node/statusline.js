@@ -115,10 +115,7 @@ function render(input, opts = {}) {
   let g = null;
   if (level >= 1) {
     g = parts.glmShare({ nowMs, home, env });
-    if (g !== null) {
-      const flag = parts.glmBelowTarget({ home });   // the worker's flag (off for a zero total); an old cache has none -> share < 60
-      out.push(`GLM ${g}%` + (level >= 2 && (flag === null ? g < 60 : flag) ? '!' : ''));
-    }   // minimum-share alarm, L2+ only
+    if (g !== null) out.push(`GLM ${g}%`);   // share only at L1–L3: no target, no marker
   }
   const q = parts.openQueueCount(cwd);
   if (q > 0) out.push('Q' + q);
@@ -131,6 +128,40 @@ function render(input, opts = {}) {
 const obj = v => (v && typeof v === 'object' ? v : {});
 const strOr = v => (typeof v === 'string' && v ? v : undefined);
 const numOr = v => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+
+const METER_INTERVAL_MS = 5 * 60 * 1000;
+
+function appendMeter(input, nowMs, env = process.env) {
+  try {
+    const limits = obj(input.rate_limits);
+    const five = obj(limits.five_hour);
+    const seven = obj(limits.seven_day);
+    const fivePct = numOr(five.used_percentage);
+    const sevenPct = numOr(seven.used_percentage);
+    if (fivePct === undefined && sevenPct === undefined) return;
+    const ts = Math.floor(nowMs / 1000);
+    const sevenReset = numOr(seven.resets_at);
+    if (seven.resets_at != null && !(sevenReset > ts)) return;
+
+    const host = os.hostname();
+    const dir = env.BAJZI_METER_DIR || path.join(os.homedir(), '.claude', 'bajzi');
+    const stamp = path.join(dir, `meter-history.${host}.stamp`);
+    fs.mkdirSync(dir, { recursive: true });
+    try {
+      fs.writeFileSync(stamp, '', { flag: 'wx' });
+    } catch (e) {
+      if (e.code !== 'EEXIST' || nowMs - fs.statSync(stamp).mtimeMs < METER_INTERVAL_MS) return;
+      fs.unlinkSync(stamp);
+      fs.writeFileSync(stamp, '', { flag: 'wx' });
+    }
+    const sample = {
+      ts, sid: strOr(input.session_id) ?? null, host,
+      five_pct: fivePct ?? null, seven_pct: sevenPct ?? null,
+      five_reset: numOr(five.resets_at) ?? null, seven_reset: sevenReset ?? null,
+    };
+    fs.appendFileSync(path.join(dir, 'meter-history.jsonl'), JSON.stringify(sample) + '\n');
+  } catch { /* best effort, including losing the stamp race */ }
+}
 
 // <status dir>/<session_id>.line.json (the status record contract, spec §6.5). Missing data = the
 // key is omitted. Written only when the content changed or LINE_EVERY_S passed since the file's own
@@ -172,7 +203,9 @@ function main() {
     const facts = {};
     writeAll(render(input, { facts }) + '\n');
     // After the line is out: a missing lib or a failed write never costs the status line.
-    writeLine(input, facts, Date.now());
+    const nowMs = Date.now();
+    appendMeter(input, nowMs);
+    writeLine(input, facts, nowMs);
   });
 }
 

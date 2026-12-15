@@ -2,6 +2,10 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.66.0
+- Added: routing balance scans usage and limit events by subscription, tracks Claude meter history and manual readings, estimates pace to reset and combines daily summaries across machines. Four-hour warning checks and a weekly status with an owner card run on the configured primary machine; answers never change routing.
+- Removed: the GLM percentage target, its alarm and the status-line warning marker.
+
 ## 1.65.3
 - Changed: execution roles that ran on GPT Sol high (writing a slice, the build/gate, debugging with a repro, the GLM peak/limit fallback for those rows) run on GPT Astra low; Tier 1 and critical work stays on Astra high, main sessions and task plans stay on Sol high.
 - Changed: code writing is split by difficulty at L1 and L2: mechanical Tier 2/3 changes (docs, renames, config, a located one-file fix, small wiring, test-only edits) stay on GLM Flash first; real programming (new behaviour, multi-file logic, a non-trivial fix) and debugging with a repro go to GPT Astra low first, Astra medium only after a failed attempt, GLM-5.4 off-peak as the fallback. Flash after 2 failed test rounds steps up to Astra low; in the GLM peak the Flash writing row goes to Astra low; /bajzi:implement dispatch follows the split (an unclear slice counts as real programming).

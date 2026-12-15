@@ -121,6 +121,7 @@ A token-efficient working method for Claude Code and Cowork.
 - **Owner questions rule** — `hooks/node/ask-owner.js`, SessionStart. Only when `ORCH_BUS_PANE` is set (a session
   in an external orchestrator's pane with an `ask_owner` tool), adds the rule that routes every owner question and
   manual owner step through that tool. Silent otherwise; fails open.
+- **Daily balance** — `hooks/node/session-start-balance.js`, SessionStart. Once a day per machine, a detached process writes the balance summary and runs due balance jobs; silent if `~/.claude/bajzi/balance.json` is missing.
 - **Routing health** — `hooks/node/session-start-routing.js`, SessionStart. Prints up to 3 `M<n> FAIL`
   lines from the last 24 h of the current project and runs a once-per-version selftest
   (`worker --routing-selftest`). Silent otherwise; fails open.
@@ -171,7 +172,8 @@ and card-approved fallback writers).
   effort max); every fallback condition parks the task there, and a night run stays GLM-only and queues its
   reviews.
 `worker --status` shows the active level; `worker --usage <since> --until <t>` reports the
-Anthropic/GLM weighted-token split; `worker --routing-report` and `worker --routing-selftest` check
+Anthropic/GLM weighted-token split, a measurement only (no level sets a target share);
+`worker --routing-report` and `worker --routing-selftest` check
 routing health. The shim behind these commands is documented in `bin/README.md`.
 
 ## Adding a new tool

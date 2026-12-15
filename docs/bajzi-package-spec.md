@@ -68,7 +68,7 @@ the findings; Tier 3 = the gate only, e.g. docs).
 | Which hooks fail closed (`"onFailure": "block"`) | `bajzi/hooks/hooks.json`: only the PreToolUse `.*` -> `pre-tool.js` entry (timeout 10); `dispatch-guard.sh` stays fail-open (timeout 5) | `node --test bajzi/hooks/node/tests/hooks-onfailure.test.js` (also pins the `pre-tool.js` exit codes); mode.sh 13m pins the dispatch-guard wiring | 1 | §5.3 "Fail-closed wiring". Every normal path of `pre-tool.js` must exit 0 (or 2), else every tool call blocks. Never add the key to a non-guard entry. |
 | Context warn/block thresholds (token limits; 200k warn default) | `bajzi/hooks/node/context-guard.js` `DEFAULT_WARN_TOKENS`/`WARN_EVERY`, `limitFrom` and `ctxLimits` in `bajzi/hooks/node/lib/hook-io.js` (env `ORCH_CTX_LIMIT_TOKENS`, `ORCH_CTX_HARD_TOKENS`, each overridden by the JSON file at env `ORCH_CTX_LIMITS_FILE`, read on every hook call), `bajzi/hooks/node/lib/bridge.js` (`readBridgeInfo`: no age limit, the compact marker; `used_tokens`), `bajzi/hooks/node/statusline.js` `main` (bridge `ts` = the render's start time) and `usedTokens` (runs from `pre-tool.js`/`post-tool.js`) | `node --test bajzi/hooks/node/tests/context-guard.test.js bajzi/hooks/node/tests/bridge.test.js bajzi/hooks/node/tests/statusline.test.js` | 1 | Also stated in §6.6: keep the doc in sync. No age limit: a bridge is unknown only when corrupt, future-dated, pre-compaction, missing or under an unsafe id (`stale_bridge_above_hard_still_denies`, `compact_*`). |
 | What is allowed above the hard token limit, background-launch rules (CTX-SOFT, BG-RESULT-FILE), exit-2 deny | `context-guard.js` `allowedAtHard`, `writeAllowed`, `extraPath`, `handoffSlug`, `bashAllowed`, `BRAIN_CMD`, `skillAllowed`, `launchesBackground`, `decide`; `lib/hook-io.js` `exitBlock`; `pre-tool.js` (propagates exit 2) | same, tests `hard_*`, `below_hard_allows`, `env_missing_allows`, `g1g3_test*`, `brain_note_allowed_at_hard`, `hard_brain_note_template_from_ctx_hard_text_is_allowed`, `subagent_call_at_parent_hard_allowed`; `tool-hooks.test.js` (b) | 1 | Exit 2 + one stderr line, no stdout; a sub-agent (`agent_id`) is never denied. `BRAIN_CMD` is Bash only. A web-fetch launch is exempt from `BG-RESULT-FILE` (above the soft limit it is still refused like every launch): it only reads a page for the session and writes no result file. |
-| Status-line fields/order | `bajzi/hooks/node/statusline.js` `render()`, `bajzi/hooks/node/lib/status-parts.js` | `node --test bajzi/hooks/node/tests/statusline.test.js bajzi/hooks/node/tests/status-parts.test.js` | 2 | Missing data = the field is **omitted**, never an error string (`RF5`). The model field carries `effort.level` as ` (<level>)` when present. `◎ goal N evals Xm` (`goalStatus()`, stdin `transcript_path`, cache `<tmpdir>/bajzi-goal-<session_id>.json`) sits after the task field while a Claude Code `/goal` is active; the rule is CC's own: the last goal record decides, active iff `met === false && failed !== true` (§6.5 field 4a). `5h N%` / `7d N%` (`rate_limits.five_hour` / `.seven_day` `.used_percentage`, rounded) follow the context field (`128k / 400k · Limit: 130k`: used tokens / window, `Limit` only with `ORCH_CTX_LIMIT_TOKENS`, no bar and no percentage, §6.5 field 5; colour green < soft, yellow >= soft, red >= `ORCH_CTX_HARD_TOKENS`; the status record has `ctx_window`, key omitted when unknown, `ctx_pct` unchanged), plain text, omitted when absent or non-numeric. GLM share only rendered at level ≥ 1; at level ≥ 2 a share below 60 gets a `!` suffix (`GLM 42%!`, the minimum-share alarm; the cache format is unchanged). |
+| Status-line fields/order | `bajzi/hooks/node/statusline.js` `render()`, `bajzi/hooks/node/lib/status-parts.js` | `node --test bajzi/hooks/node/tests/statusline.test.js bajzi/hooks/node/tests/status-parts.test.js` | 2 | Missing data = the field is **omitted**, never an error string (`RF5`). The model field carries `effort.level` as ` (<level>)` when present. `◎ goal N evals Xm` (`goalStatus()`, stdin `transcript_path`, cache `<tmpdir>/bajzi-goal-<session_id>.json`) sits after the task field while a Claude Code `/goal` is active; the rule is CC's own: the last goal record decides, active iff `met === false && failed !== true` (§6.5 field 4a). `5h N%` / `7d N%` (`rate_limits.five_hour` / `.seven_day` `.used_percentage`, rounded) follow the context field (`128k / 400k · Limit: 130k`: used tokens / window, `Limit` only with `ORCH_CTX_LIMIT_TOKENS`, no bar and no percentage, §6.5 field 5; colour green < soft, yellow >= soft, red >= `ORCH_CTX_HARD_TOKENS`; the status record has `ctx_window`, key omitted when unknown, `ctx_pct` unchanged), plain text, omitted when absent or non-numeric. GLM share only rendered at level ≥ 1, as a plain `GLM NN%` at every level: no percentage target and no marker (§6.5 field 6). |
 | Session status records for an external workbench (`<id>.event.json`, `<id>.line.json`, `<id>.artifacts.jsonl`, redacted hook samples; the contract is in §6.5) | `bajzi/hooks/node/session-signal.js` `handle` (the state table, idle rule, resume rule, Artifact append), `sample` (`hook-samples.on`), `check` (the `post-tool.js` `CHECKS` row, every tool), `release` (Stop/StopFailure/SessionEnd call `file-lock.js` `releaseAll`, §6.21; never changes the hook's behaviour); `bajzi/hooks/node/lib/session-status.js` `statusDir`/`writeJson`/`appendLine`/`prune`; `bajzi/hooks/node/lib/checkout-registry.js` (the per-checkout registry: `writeRecord`, `pruneDir`, `normPath`, `within`); `bajzi/hooks/node/lib/proc.js` `claudePid` `ident` (the `claude_pid` and `ident` fields of both records, the writers' helpers); `bajzi/hooks/node/statusline.js` `writeLine` (+ `render()`'s `opts.facts`); wired in `bajzi/hooks/hooks.json` (SessionStart, UserPromptSubmit, Notification, Stop, StopFailure, SessionEnd) | `node --test bajzi/hooks/node/tests/session-signal.test.js bajzi/hooks/node/tests/session-status.test.js bajzi/lib/tests/live-sessions.test.js bajzi/hooks/node/tests/statusline.test.js bajzi/hooks/node/tests/tool-hooks.test.js`; `bash bajzi/skills/mode/tests/mode.sh` (13m2) | 1 | Runs in every session: write-only, never stdout/stderr, exit 0 on anything, every entry `timeout: 5`. The contract is shared with external readers: renaming a field or adding a state changes both sides, and `"v"` moves on an incompatible change. Ids outside `SAFE_ID` write nothing; `prune` deletes only the three record kinds (+ stale tmp files), never a foreign file, so a wrong `BAJZI_STATUS_DIR` deletes nothing else. The status line writes its file only after stdout is out (a missing lib or failed write never blanks the line). The one exception is deliberate: SessionStart with `source: compact` deletes the session's `bajzi-ctx-<id>.json` bridge (in the bridge dir, not the status dir) and writes its compact marker, as the first step of that branch; a failure there never changes the hook's result (§6.6, `bridge.js` `clearBridge`). |
 | Secret patterns (protected paths) | `bajzi/hooks/node/lib/secret-rules.js` `matchProtected` `commandReadsProtected`; `manifest.json` `secret_patterns` (runs from `pre-tool.js`) | `node --test bajzi/hooks/node/tests/secret-guard.test.js` | 1 | Globs, brace lists, PowerShell comma arrays and `rtk` wrappers must all stay covered (§6.7). The pipe-into-reader rule must fire only when a downstream pipeline stage (any, not just the next) reads paths from stdin (§6.7). |
 | Kill guard (by-name process kills) | `bajzi/hooks/node/kill-guard.js` `decide` `check` `reasonFor` (reuses `segments` and `baseName` from `bajzi/hooks/node/lib/secret-rules.js` and the shared tokenizer helpers `head` `nestedInner` `substitutions` in `bajzi/hooks/node/lib/shell-scan.js`, of which `kill-guard.js` re-exports `head` and `nestedInner`; runs from `pre-tool.js`) | `node --test bajzi/hooks/node/tests/kill-guard.test.js bajzi/hooks/node/tests/tool-hooks.test.js` | 1 | Every deny shape must stay covered for both Bash and PowerShell; kills by PID and mere mentions must keep passing; matching is on the command word heading each segment, never on substrings of the whole command (§6.7a). No off switch: it runs for every session and sub-agent. |
@@ -125,6 +125,10 @@ the findings; Tier 3 = the gate only, e.g. docs).
 | Merge-ready report (`FC merge-ready <stem>`), see §6.12 "Merge-ready" | `bajzi/lib/merge-ready.js` (`run`), `bajzi/lib/evidence.js` (`load`, `outsideFiles`), `bajzi/lib/findings-cli.js` (`merge-ready`) | `node --test bajzi/lib/tests/merge-ready.test.js bajzi/lib/tests/evidence.test.js bajzi/lib/tests/findings.test.js tools/tests/public-tree.test.js tools/tests/public-docs.test.js` | 2 | Read-only: its only gh calls are the read-only `gh pr checks` / `gh pr view`; it never sets a label or merges; the merge stays with the owner or the other party. |
 | Plan critic (`/bajzi:critic <stem>`, agent `plan-critic`, `FC critic-model`/`critic-slices`/`critic-check`/`critic-ready` exit 5, profile key `claude_ai_connectors` and the `local-settings` action: see §6.10; profile key `plan_critic_model` alias sonnet\|opus\|haiku\|fable, default fable; critic file `runtime/critic/<stem>.md`: header lines `model:` and `started: <ISO-UTC>` (the skill records the time before the first critic dispatch and keeps the first one on the opus fallback; `critic-check` errors on an unparseable `started:`), ranked `## S<n> · <slice> · <confidence>` scenarios, max 3 per slice / 10 per plan, then `## Triage` with `S<n>: accept\|reject`, `auto: true` or `skipped: <reason>`; the gate: `FC slice <stem>-t<N>` and `FC sprint <stem>` exit 5 in an M/L repo without a ready critic file, ids without `-t<N>` and non-harm S repos pass, and the `critic-gate` hook check covers the superpowers execution skills; a **harm plan** (a `tier: 1` slice, or a `harm:` tag of `live deploy data money secrets delete migration auth guards`; `harm: none` = not harm; a missing `harm:` line counts only for plans with `standard: plan-v1`) is gated in every repo size and also needs a Fable verdict, §6.12 "Fable plan gate"; `FC harm\|plan-hash\|verdict-next <stem>`; plan template `bajzi/templates/plan.md` (`standard: plan-v1`) and `FC plan-check <stem>`, see §6.12 "Plan template") | `bajzi/lib/critic.js` (`projectSize`, `criticModel`, `parseCritic`, `criticCheck`, `criticReady`, `harmOf`, `planHash`, `verdictOf`, `verdictNext`), `bajzi/lib/findings-cli.js` (`criticGate`), `bajzi/hooks/node/critic-gate.js`, `bajzi/hooks/node/pre-tool.js`, `bajzi/agents/plan-critic.md`, `bajzi/skills/critic/SKILL.md`, `bajzi/skills/project-setup/profile.js` (`KEYS`; the model list is `critic.js` `MODELS`) | `node --test bajzi/lib/tests/critic.test.js bajzi/hooks/node/tests/critic-gate.test.js bajzi/lib/tests/findings.test.js bajzi/tests/agents/agents.test.js bajzi/skills/project-setup/tests/profile.test.js bajzi/hooks/node/tests/fable-effort.test.js` | 1 | The agent is the one `model: fable` agent (the agent contract allows the alias); every Fable launch runs at effort medium (the agent frontmatter and both critic dispatches in the skill; `fable-effort.test.js` enforces it); a Fable limit on a non-harm plan's critic file falls back to opus in the skill, never a stop; on a harm plan (critic file or verdict) it stops and parks (no opus). The skill refuses before any dispatch (`FC critic-slices <stem>`, exit 2 "cut the slices first") when no `runtime/slices/<stem>-t<N>.md` exists. A `## S<n>` heading in any other shape than `## S<n> · <slice> · <confidence>` is a `critic-check` error naming the id. The gate hook anchors the project at `CLAUDE_PROJECT_DIR`, else the hook cwd. `saver-guard` exempts `bajzi:plan-critic` (read-only) like `bajzi:reviewer`. `FC brief review` adds a `critic:` line when `runtime/critic/<stem>.md` exists; the reviewer then tags a finding that is the same failure as a scenario with `critic: S<n>`; the review skill's sprint-end step runs `FC ledger <stem>` |
 | Sprint ledger (`FC ledger <stem>`, `FC ledger escaped <stem> "<text>"`, `FC ledger report`) | `bajzi/lib/ledger.js`, `bajzi/lib/usage.js` (transcript reading shared with `radar.js`), `bajzi/lib/prices.json`, the `ledger` command in `bajzi/lib/findings-cli.js` | `node --test bajzi/lib/tests/ledger.test.js bajzi/skills/radar/tests/*.test.js` | 2 | `FC ledger <stem>` appends one `type: sprint` JSON line to `runtime/ledger.jsonl` (a repeat for the same stem replaces its line; `escaped` and other lines stay): per slice r1 blocker+major counts split by `class` (no class = other), r2 majors whose id is not in r1 (fix-introduced), r2 majors still `open`, rounds (r1/r2 files present), and the critic raised/accepted/matched/skipped counts (matched = distinct `critic: S<n>` ids on findings). Cost comes from transcript `usage` (`BAJZI_TRANSCRIPTS` or `~/.claude/projects`): assistant lines whose `cwd` is the repo and whose timestamp lies between the window start (below) and now, deduped by `message.id`, subagent transcripts included; exact per agent type (`.meta.json` `agentType`), grouped into phases plan(main session, flagged `approx`)/critic/build/review/fix/other. Prices are per MTok in `prices.json` (`as_of`; cache write = 1.25x input, cache read = model multiplier, 5-minute writes only), copied from the claude-api reference, never from memory; a model absent from it (Haiku 5.5 has two prompt-length rate cards, so it is left out) costs `null` and prints `n/a`, never a guess. No commit, no transcripts or a missing findings file give zeros plus a `note`, the line is still written. A slice without its own `<slice>-r1.md`/`-r2.md` falls back to the sprint's `<stem>-r1.md`/`-r2.md` (counted once, on the first such slice; all such slices share its rounds). When the critic file has a valid `started:` line the window starts at the earlier of that time and the oldest implement commit, whatever any file mtime is; otherwise it starts at the earliest of the plan file mtime (`runtime/plans/<stem>.md` or `docs/superpowers/plans/<stem>.md`), the critic file mtime (`runtime/critic/<stem>.md`) and the oldest implement commit; only when neither file exists does it start at the committer time of that commit's parent. `ledger.jsonl` is read with a leading BOM stripped; a line that is not JSON makes the command exit 2 and write nothing. `ledger report` prints raw rows per sprint first, then `savings (estimate)` = (baseline rounds/slice - actual) x slices x `round_cost_usd`; the baseline is the JSON file named by `ledger_baselines` in `~/.claude/bajzi/config.json`, row = repo folder name else `default`, no key/file/row = `savings: n/a`. The baseline numbers are never in this repo. |
+| Weekly routing status, warning checks and owner cards (§6.22) | `bajzi/lib/balance-status.js`, `bajzi/bin/cc-router.js`, `bajzi/hooks/node/session-start-balance.js` | `node --test bajzi/lib/tests/balance-status.test.js bajzi/bin/tests/cc-router.test.js` | 2 | Primary only; numeric assessment input; never apply suggestions. |
+| Daily balance summaries and machine pulls (§6.22) | `bajzi/lib/balance-sync.js` `due`/`runDaily`/`merge`, `bajzi/hooks/node/session-start-balance.js`, `bajzi/hooks/hooks.json` | `node --test bajzi/lib/tests/balance-sync.test.js` | 1 | Only the configured primary pulls. SSH aliases and extra transcript roots belong in local config only. Never export raw records or relay pulled files. |
+| Provider pace and readings (§6.22) | `bajzi/lib/balance.js`, `bajzi/lib/balance-defaults.json`, `bajzi/bin/cc-router.js` | `node --test bajzi/lib/tests/balance.test.js bajzi/bin/tests/cc-router.test.js` | 2 | Display is read-only; reference excludes cache reads. |
+| Routing-balance scanner (per-provider messages, tokens, users and limit events read from the transcripts: `scan`, `providerOf`, `classifyLimit`, `kindOf`), see §6.22 | `bajzi/lib/balance-scan.js`, `bajzi/lib/usage.js` (`eachLine`, `num`) | `node --test bajzi/lib/tests/balance-scan.test.js` | 2 | Reading only: no LLM call, nothing written, no path in the output. The four token sums stay separate per provider, nothing before `measure_start` is a pace input, and a limit wording never seen is an `unknown`-window event with a warning, never a guess. |
 | `implementer` / `implementer-risk` agent bodies (role, slice input, DONE/BLOCKED output contract) | `bajzi/agents/implementer.md`, `bajzi/agents/implementer-risk.md` (§6.12), slice input format `docs/slice-format.md` | `node --test bajzi/tests/agents/agents.test.js`; live contract: `BAJZI_CONTRACT=1 node --test bajzi/tests/agents/contract-implementer.test.js` (calls `claude -p`, minutes, quota) | 2 | `implementer-risk.md` is `implementer.md` plus one inserted Rules bullet (the Tier-1 failing-test-first rule) and `effort: high` (both agents are `model: sonnet`); `agents.test.js` diffs the two bodies with a common-prefix/common-suffix check and fails on any divergence outside that one inserted block. `docs/slice-format.md` defines `runtime/slices/<id>.md` (`tier`, `files`, `acceptance`, optional `changes`, optional repeatable `lifecycle` (`FC preflight` warns when an M/L tier 1/2 slice has none), `test`), the generated `## Sprint file` and the provider/consumer parallel rule — parsed by `bajzi/lib/findings-cli.js:cmds.slice` for `/bajzi:implement`, which refuses (exit 2) a `files:` entry that is absolute, has a `..` segment, or names `runtime/`, `.githooks/`, `.claude/`, `.git/`, `settings*.json` or `hooks.json` (`mode.sh` 16f6). The contract test writes a Tier-2 slice file into a fixture repo, dispatches `bajzi:implementer` to read and implement it, and asserts: served model sonnet, the `SLICE <id> DONE` line, the fixture's own test command green, and a hidden oracle (outside the repo) confirms the behaviour. |
 | Amy round-3 gate: a round 3 on an Amy authorisation (`amy-gate` check, `FC copy fixer --amy`, ledger, `validate` of `-r3.md`) | `bajzi/hooks/node/amy-gate.js` (`check`), `bajzi/hooks/node/amy-fetch.js` (the bus GET, message and `root`), `bajzi/hooks/node/pre-tool.js` (`CHECKS` entry), `bajzi/lib/findings-cli.js` `cmds.copy`/`cmds.validate`, `bajzi/skills/{fix,review}/SKILL.md` (the round-3 sentence), `docs/findings-format.md` (close policy routing) | `node --test bajzi/hooks/node/tests/amy-gate.test.js bajzi/hooks/node/tests/tool-hooks.test.js bajzi/lib/tests/findings.test.js`; `mode.sh` case 16a6 | 1 | §6.4a. The one check that fails CLOSED. No stamp = behaviour unchanged. |
 | Review/fix loop skills (`/bajzi:implement`, `/bajzi:review`, `/bajzi:fix`, `/bajzi:debt`): round cap, D4 routing to `needs-owner.md`/`debt.md`, D6 cap check, D7 calibrate, dispatch log | `bajzi/skills/{implement,review,fix,debt}/SKILL.md` (the procedure), `/bajzi:review` step 7 (sprint end: the repo's full gate ONCE per sprint in the background after round-1 CLEAN or the round-2 close, never both with a night-run merge gate; then the closing report: six time lines plus `tier-1 r1 majors` per Tier 1 slice; then, when `gh pr view` shows the branch's PR OPEN, the one line `Next for you: type /steward ...` - `/steward` is user-only, `/ship` is never used), `bajzi/skills/lib/dispatch.md` (brief templates, dispatch table, log step, `## External reviewer`: the per-round resolution order and the fallback), the night-session copies of the cap: `bajzi/skills/night-run/run.sh` `prompt_for` + `templates/BRIEF.md.tmpl` section 4.5 ("Maximum 2 review rounds"; one sprint-range review after the last slice, a TEST GAP is reported and never blocking), `bajzi/skills/night-run/SKILL.md` `## Review loop` (a NEW reviewer round after the fix, two rounds, still blocking is PARKED), `bajzi/lib/findings-cli.js` `cmds.effort` (the reviewer's `effort`, passed by `/bajzi:review` step 2: Tier 2/3 medium, Tier 1 or unknown xhigh/high)/`cmds.preflight` (`/bajzi:implement` step 2a: the optional slice field `changes:`, comma-separated renamed/removed literals, an entry `none` is dropped (`changes: none` = no field, like `test: none`); `git grep -l -I -F -w` over tracked files; lists paths outside `files:` that still match; report only, always exit 0 once the slice file parsed)/`cmds.slice` (prints a fifth `acceptance:` line after `test:`; the fixer brief carries it)/`cmds.validate`/`cmds.copy`/`cmds.brief`/`cmds.close`/`cmds.check`/`cmds.drain`/`cmds.calibrate`/`cmds.log`, `toOwner` (the `needs-owner.md` renderer) | `timeout 300 bash bajzi/skills/mode/tests/mode.sh </dev/null` (case 16); `node --test bajzi/lib/tests/findings.test.js` (`cmds.brief` slice, policy, known and fix-diff lines); `node --test bajzi/skills/setup/tests/check.test.js` (the `/bajzi:review` step 7 `/steward` hint; D1: dispatch.md step 3 and the implement template follow the difficulty split) | 1 | The review unit is a sprint (`findings-cli.js sprint <stem>` generates `runtime/slices/<stem>.md`; one review after its last slice) or a lone slice; `/bajzi:review` step 4 runs `gaps` on the validated file (test-gap findings go to `runtime/findings/test-gaps.md`, never to the fixer, debt or owner queues). A provider and a consumer slice with disjoint `files:` may be dispatched from one message, provider committed first; the other slice's paths are not a STOP in `/bajzi:implement`. The routing decisions (which agent, which round, where an open finding goes, cap hit) are made by `findings-cli.js` on files, never by the model; the scope checks, the gate run and the range ends are the skill's steps. The round cap is per slice and also holds across slice ids (`cappedTwin`, §6.4a): `copy fixer` on a round-2 file or on an r1 whose `-r2.md` exists, `brief review <slice> 1` when `-r2.md` exists, and `validate` on a `-r3.md` file with no Amy ledger line for the slice all exit 3 (`STOP`); only the owner deletes an `-r2.md`, and a round 3 starts only by hand or on an Amy authorisation (§6.4a: `copy fixer <slice>-r2.md --amy <id>`, once per slice, built from the open findings only; `validate` of a `-r3.md` passes only with the ledger line; round 4 never exists). `close` writes `needs-owner.md` before it merges `debt.md`, so a refused merge (exit 4) never loses an owner item. `close` needs `<slice>-r1.md`, `-r2.md` and `-r1.report.md` (the fixer's final message, saved by `/bajzi:fix`). The skills' `SKILL-<CLASS>` log line is written only when the dispatch guard did not log the dispatch (an `allow` with its gate closed, or the gate check failed), plus every `deny`; `cmds.log` asks `lib-saver-level.sh:saver_resolve` through bash. A `dispatch-guard R<n>:` refusal is already logged by the hook, so `dispatch.md` step 3 skips `FC log` for it; harness/user refusals are logged as `deny`. An allowed dispatch goes unlogged only when the hook failed open without logging (empty/unparseable payload, missing lib) or the session cwd and repo root resolve the gate differently; accepted (size/count telemetry, not an audit trail), upgrade = pair the skill's line with the hook's. `/bajzi:fix` step 0 routes `needs_decision` findings to the owner in one `ask_owner` batch (unattended: the lowest-risk reversible choice, reported) and writes the answers with `FC directive`; the fix dispatch effort comes from `FC effort <id> fix`; step 3a runs `FC report-check` (exit 2: re-dispatch once, then record `CAVEAT: fixer report had no CAVEAT line` and continue); a non-none caveat goes to `needs-owner.md` plus a non-blocking card (unattended: run report only) and round 2 still runs, never stopping a run. |
@@ -349,6 +353,8 @@ SessionStart (matcher startup|clear|compact|resume)
                                the routing report for this project, plus the once-per-plugin-
                                version self-test verdict; silent otherwise (every source;
                                §6.3 "Routing health line")
+  session-start-balance.js -> detached daily summary and primary-only pull (every source;
+                               §6.22); prints a reminder if primary_host is unset
   session-signal.js        -> <status dir>/<id>.event.json state appears; prunes record files
                                older than 7 days (every source; §6.5 status records)
   install-statusline.js refresh -> silently re-copies an already installed ~/.claude/bajzi status
@@ -540,17 +546,17 @@ March and October clock changes. `cc-router.js` refuses any GLM-bound launch ins
 with **exit 75** (`peakOpen`; refusal block), overridable for one call with
 `CC_GLM_PEAK_OK=1`. The `/bajzi:night-run` PHASE D gate refuses an L2/L3 plan whose launch-to-deadline interval overlaps the window (Invariant 7). Peak rule per level: at L2 a `glm -p` writer refused with exit 75 (or ended by the GLM 5-hour limit, exit 76) goes to the `gpt` launcher first, with no card: `GPT_MODEL=astra GPT_EFFORT=high` only for Tier 1 or critical work, `GPT_MODEL=astra GPT_EFFORT=low` for writing, fixing and debugging (including work that would have run on `glm_model`, GLM-5.4), while reading, search and test runs take the table's reading rung (the exit-75 message says so: at L1 `GPT_MODEL=sol GPT_EFFORT=low`, at L2 Claude Haiku); at L1, and at L3 on a Claude main, the L1 table's GLM PEAK row is the same rule in its own words: the flash reading rows -> GPT sol `low`, the flash writing row -> GPT astra `low`, the G54 rows -> GPT astra `low` (Tier 1: astra `high`), no card. Execution roles (write a slice, build/gate, debugging with a repro) that ran on Sol high run on Astra low - since the difficulty split: real programming Tier 2/3 and debugging with a repro on Astra low first (Astra medium only after a failed attempt, GLM-5.4 off-peak as the fallback), mechanical Tier 2/3 changes (docs, rename, config, a located one-file fix, small wiring, test-only edits) on Flash first (fallback Astra low, and Astra low after 2 failed test rounds); main sessions and task plans stay on Sol high. Only when `gpt` is unreachable or at its limit does the task **park** (Kimi first, never back to GLM during the window): ONE non-blocking owner card per episode, and the saver guard refuses the Claude writer until the owner approves it and `worker --fallback-ok` is run (under autopilot no card: the fallback column runs and the switch is logged in the autopilot decision log; a night run parks and reports). `--fallback-ok` writes `~/.claude/bajzi/fallback-ok.json` with `until` = the window's end (10:00 UTC of that day), else the `reset_at` of `~/.claude/bajzi/glm-limit.json` when it lies in the future; outside both it exits 64. At L1, and at L3 on a Claude main, there is no card and no Claude fallback: the task parks when a GLM and a GPT rung both fail - ONE info card per episode (default = park; "`worker --level 2` lets the L2 Claude fallbacks run") - and the main session never writes code itself, before or after anything: the saver guard refuses every Claude helper at L1/L3 (in the peak window as outside it) and the marker changes nothing there (a night run parks and reports). Inside the window the saver guard keeps every block (its log line says `cause=peak`). `routing-counter.sh` excuses a Claude fallback dispatch for 10 minutes after a logged peak refusal, and logs a card-gated writer dispatch as `fallback=<model>`.
 
-**`worker --usage`** measures whether the saver mode target (**60-70% of weighted tokens on
-GLM**) is actually being hit — a plain switch with no measurement is not saver mode. It scans
-Claude Code's own local transcripts (zero LLM calls), buckets by model prefix (`claude*` →
-anthropic, `glm*`/`deepseek*` → glm), and weights `input*1 + cache_create*1.25 + cache_read*0.1 +
-output*5` (`cc-router.js`, `usageWeighted`) before reporting a share percentage.
+**`worker --usage`** reports how much of the weighted tokens went to GLM — a plain switch with no
+measurement is not saver mode. It scans Claude Code's own local transcripts (zero LLM calls),
+buckets by model prefix (`claude*` → anthropic, `glm*`/`deepseek*` → glm), and weights `input*1 +
+cache_create*1.25 + cache_read*0.1 + output*5` (`cc-router.js`, `usageWeighted`) before reporting a
+share percentage.
 `--by-project` (since defaults to 24h) appends, after the summary, one row per transcript project folder (the `~/.claude/projects/<encoded cwd>` directory name; long names keep their tail) with weighted GLM and Claude tokens, sorted by GLM descending; `--json` adds a `projects` array of `{project, glm, claude}`. A worktree's transcript folder is its own row, separate from its main project. Without the flag the output is unchanged.
-Minimum-share alarm: the target is 60 (override `--target <pct>`, integer 1-100, else exit 64). When the GLM share of
-weighted tokens is below it, the last line (`approx. Max quota avoided by GLM: Y% ...`) ends with
-`  ALARM: GLM share Y% is under the <T>% target`, on that same line so consumers pasting the last two lines carry it;
-at or above target, or with zero total weighted tokens, the output is unchanged. `--json` adds `target` and
-`below_target` (false when the total is zero). The exit code stays 0: there is no hard limit yet.
+**No percentage target.** The share is a measurement only: no level sets a target share and nothing
+alarms on it. The last line (`approx. Max quota avoided by GLM: Y% ...`) is the same at any share, a
+zero total included (0%), and `--json` carries the share (`glm_share_pct`, `buckets.<bucket>.share`)
+and no target field. The former share-target flag is an unknown option (exit 64, like every other
+unknown `--` option).
 
 **Night-run preflight at L1-L3**: `/bajzi:night-run` PHASE A step 8 resolves the level with
 `saver_resolve` (`hooks/lib-saver-level.sh`) and, only at L1-L3, checks before planning that the
@@ -825,7 +831,8 @@ and prints `level L<n> for this session (<id>); other sessions unchanged. Use --
 for the machine default.`; otherwise `~/.claude/worker-mode`, printing that running sessions that
 set their own level keep it; both messages end with ` The level does not switch the provider of a session that is already running: a GLM session starts with glm.`; an unsafe id counts as no id; both writes are atomic: a `wx` temp
 file in the same dir, then rename),
-`--set-orchestrator-model`/`--set-model`/`--set-fast-model`, `--log [n]`, `--usage [since] [--until] [--json]`,
+`--set-orchestrator-model`/`--set-model`/`--set-fast-model`, `--log [n]`, `--usage [since] [--until <t>] [--window A..B] [--by-project] [--json]`,
+`--meter-reading <provider> <pct> [--at <ISO>] [--asked <ISO>]`,
 `--step0 [since] [--json]` (per session: tokens before the first Edit/Write/MultiEdit/NotebookEdit tool call vs total, and a median before-edit share; same `since` forms and `CC_PROJECTS_DIR` override as `--usage`), `--routing-report [--since 24h|7d|<ISO>] [--all-projects] [--out <file>]` and `--routing-selftest` (each runs `bajzi/bin/routing-report.js` as a child, stdio inherited, its exit code passed through; §6.3 "Routing health line"), `--fallback-ok`, `--router-help`. Anything not recognised falls through unchanged to `claude`.
 
 **`worker --fallback-ok`** (the card-gated Claude fallback, §6.1 "Peak window" and §6.16): writes
@@ -1371,7 +1378,13 @@ Ledger forgery can only block more (FC) or let `validate` read an r3 file (read-
 `rate_limits.five_hour.used_percentage`, `rate_limits.seven_day.used_percentage` (the line also
 shows both); `transcript_path` (may be `""`; source of the goal field).
 
-**Line**: `model (effort) · Lx · branch* · task · ◎ goal N evals Xm · <used>k / <window> · Limit: <n>k · 5h NN% · 7d NN% · GLM NN%[!] · Qn · peak ...`
+**Claude meter history**: after emitting the line, append a best-effort JSONL sample when either
+usage percentage is numeric. `ts` and the optional `resets_at` values are Unix seconds; missing
+values are `null`. Reject a supplied seven-day reset unless it is after `ts`, before claiming the
+host stamp. All sessions on the host share a five-minute throttle independent of the GLM lock.
+`BAJZI_METER_DIR` overrides the directory for both files in tests. Errors never change the line.
+
+**Line**: `model (effort) · Lx · branch* · task · ◎ goal N evals Xm · <used>k / <window> · Limit: <n>k · 5h NN% · 7d NN% · GLM NN% · Qn · peak ...`
 (`statusline.js` `SEP = ' · '`). Fields, in order (`render()`):
 1. `model.display_name`, trimmed; omitted if blank. A non-blank string `effort.level` (stdin, present only when the model supports effort; trimmed, any value accepted) is appended as ` (<level>)`; never shown without the model.
 2. `L<level>` (level 2 renders `L2 (Opt.)`) from `resolveLevel()` (`saver-level.js`) — always present.
@@ -1402,12 +1415,9 @@ shows both); `transcript_path` (may be `""`; source of the goal field).
    5b. `7d NN%` — same, from `rate_limits.seven_day.used_percentage`.
 6. `GLM NN%` — **only at level ≥ 1** (`glmShare()`, 5-minute cache, refreshed by a
    **detached** child so the line never waits on `worker --usage`; a 60 s lock file prevents
-   concurrent status lines from all spawning a refresh, `takeLock`; files in §7.2).
-   **Alarm**: at level ≥ 2 the field gets a `!` suffix (`GLM 42%!`) when the share is under the 60 %
-   default target of `worker --usage` (§6.1). The refresh caches the worker's `below_target` next to
-   `pct` in `glm-share.json` and the line uses it, so a zero-usage window (share 0, `below_target`
-   false) shows `GLM 0%` with no `!`; an old cache without the field falls back to `pct < 60`.
-   Level 1 is unchanged. No hard limit: the alarm is display only.
+   concurrent status lines from all spawning a refresh, `takeLock`; files in §7.2). The share only,
+   the same at every level: no percentage target and no marker, whatever the share (a zero-usage
+   window shows `GLM 0%`).
 7. `Qn` — open review-queue item count (`runtime/review-queue/*.md` whose `status:` line within
    the first 1 KB is `open`/`pending`, `openQueueCount()`) — omitted if zero. This
    counts the **file's display status**, not a verified review, so it is a hint, never a verdict.
@@ -3005,6 +3015,142 @@ still leaves its lock until the turn ends.
 **Tests**: `bajzi/hooks/node/tests/file-lock.test.js` (temp git repos incl. `git worktree add`; 8-process races for a
 fresh and a stale lock; the pure path translation; release; the opt-in p95 budget), `session-signal.test.js` (Stop,
 StopFailure, SessionEnd release), `bajzi/bin/tests/cc-router.test.js` (`BAJZI_LOCK_OWNER` reaches the child).
+### 6.22 Routing-balance scanner — technical
+
+`bajzi/lib/balance-scan.js` is the reading core of the routing balance, built to feed the per-provider block of
+`worker --usage`, the daily machine summaries and the weekly status. From Claude Code's own transcripts it says, per
+subscription, what the subscription was used for and when a limit was hit. No LLM call, nothing written, and the output
+carries no path: a project is the folder name of the record's `cwd` (either OS spelling), never the dash-encoded transcript
+folder, which carries the home path and the user name.
+
+**`scan({ roots, since, until, measure_start })`** (async) returns `{ since, until, measure_start, files, missing_roots,
+missing_indices, providers }`. `roots` lists the transcript stores, the default one (`CC_PROJECTS_DIR` or `~/.claude/projects`) first and the
+config's `extra_roots` after it; it must be an array (a missing one is an error, an empty one scans nothing). Every
+`*.jsonl` under the roots is read recursively, sub-agent transcripts included; a file whose mtime is older than `since` is
+not opened. `since` and `until` bound the window (`until` exclusive, null = open) and `measure_start` (null = `since`)
+starts the measured block; each takes a `Date`, a millisecond number or an ISO string, and an invalid one throws. A record
+counts once across all roots (key `requestId`, else `message.id`, else `uuid`). Times out are ISO-UTC. `missing_roots`
+counts roots that are not readable directories; `missing_indices` lists their zero-based positions without exposing paths.
+`providers` always has the keys `claude`, `glm`, `gpt`, `kimi`, `deepseek`, `other`, `unknown`, each
+`{ msgs, tokens, measured, models, users, limit_events, refusals }`:
+- `msgs`, `tokens`: the window's assistant messages and their usage sums in four separate fields (`input`, `output`,
+  `cache_read`, `cache_write`). Nothing is weighted or totalled across providers; `worker --usage` keeps its own weighted
+  share. An API-error record (synthetic model) is no usage record.
+- `measured` (`{ msgs, tokens }`): the same for the records at or after `measure_start`. Pace and reference read this block
+  only: nothing before `measure_start` is a pace input. Limit events are not cut by it.
+- `models`: model id -> messages, most used first.
+- `users`, largest first by `input + output + cache_write`: `{ kind, agent_type, project, msgs, tokens }`.
+- `limit_events`, oldest first: `{ ts, provider, window, reset_at, warn, project }`, `window` = `5h`, `period` or
+  `unknown`. A 5-hour event is listed and never warns; `warn` is true for `period` and `unknown`.
+- `refusals`, oldest first: `{ ts, provider, reason, project }`, `reason` = `rate` (per-request rate) or `plan` (plan
+  access). Counted apart from the window events, always.
+
+**Provider** (`providerOf(model)`, one map for every consumer): `claude*` -> claude, `glm*` -> glm, `gpt*`, `codex,*`,
+`sol`, `astra` -> gpt, `kimi*` and `k3*` -> kimi, `deepseek*` -> deepseek, anything else -> other.
+
+**Limit events** (`classifyLimit(record)` -> null or `{ window, reason, reset_at, provider, code, warn }`). Only an
+assistant record that is an API error is looked at (`isApiErrorMessage`, or `error: rate_limit` as older transcripts mark
+it), so a message that quotes a refusal is never an event, and neither is an error of another kind (unknown model,
+connection, overload, timeout). Wording:
+- z.ai, the bracketed form `[code][text][hash]`: provider glm; its reset time is Beijing time (UTC+8) and comes out as UTC.
+  Code 1308, "Usage limit reached for N hour", is a `5h` window only when N is 5 and the reset lies at most 5 hours ahead
+  of the event; otherwise it is `unknown` and warns. Code 1310 is `period` (no real event seen yet).
+- Kimi, "You've reached your N-hour usage limit": provider kimi; N = 5 is `5h`. There is no reset time to parse.
+- The words weekly or monthly, whatever the provider: `period`.
+- Claude, "Claude AI usage limit" (quoted in prompts so far, no real event): provider claude, `unknown` window.
+- `[Rate limit reached for requests]` is a `rate` refusal; "does not yet include access to" is a `plan` refusal.
+- Any other `rate_limit` error, or any error text with "usage limit" or "quota": an `unknown`-window event with
+  `warn: true`. A wording never seen is shown and never guessed.
+The provider of an event is that of the last real assistant model of the same file before the event; when none precedes
+it (the refusal was the first call: about half of the real events) the wording decides; with neither, the event lands in
+the `unknown` row, shown and never guessed.
+
+**Session kind** (`kindOf({ file, cwd, entrypoint })`) is an estimate read off the transcript (the launchers' env
+markers never reach it), so every display titles the column `KIND_LABEL`, `kind (estimate)`. In this order: a transcript
+under a `subagents` directory is `sub-agent`, its `agent_type` the `agentType` of the sibling `.meta.json` (null without
+one); a cwd under a `night-runs` or `wt` folder is `night-run`; a cwd whose last folder contains `amy`
+(case-insensitive) is `amy`; else
+`interactive-main` for `entrypoint` `cli` and `headless-main` for `sdk-*` (the first record that has an `entrypoint`
+decides); anything else `unknown`. Watcher ticks in the base checkout count as `headless-main`, as do legacy
+watcher rows in pulled summaries. Edit calls do not determine the session kind.
+
+**Tests**: `bajzi/lib/tests/balance-scan.test.js` builds every transcript in a temp dir: the provider map with every model
+id seen; each real limit wording (the z.ai 5-hour one, Kimi's 5-hour one, the per-request rate one, the FlashX plan
+refusal) and a period, a Claude and an unseen wording; the rules "N != 5 or a reset more than 5 hours ahead is never 5h"
+and "an unknown-window limit warns"; every kind rule; and a scan over two stores with a sub-agent and its `meta.json`, a
+message split over two lines, the same session in both stores, a record of the other OS and a `measure_start` split.
+
+**Provider pace.** `bajzi/lib/balance.js` merges local settings over `balance-defaults.json`. `worker --usage`
+adds provider counts, separate token sums, limits and pace (`providers` and `missing_roots` in JSON), retaining
+weighted shares and `--by-project`. `--window A..B` displays [A,B) without writing anything. Both scans skip files
+older than the lower bound by mtime across `CC_PROJECTS_DIR` (default `~/.claude/projects`) and `extra_roots`.
+`BAJZI_METER_DIR` overrides the config, readings and history directory together.
+
+Weekly resets use local calendar time in Europe/Budapest (GLM Monday 20:41, GPT Monday 22:40, Claude Friday
+13:00 unless the meter supplies a reset); Kimi's monthly boundary is the 28th. Claude projects a linear fit of
+current seven-day percentages only after six hours of samples. `worker --meter-reading <provider> <pct>`
+accepts `--at <ISO>` and `--asked <ISO>` and drops answers spanning a reset. Calibration divides input + output +
+cache writes by a rise of at least five points since the previous reading, measurement baseline or new period's
+zero. A valid reference carries across resets. Other providers extrapolate the measured window rate within the
+period, anchored at the latest reading or baseline. `ran out (period)` means **either** a period-wording limit event
+**or** a meter reading at or above `warn_at` (default 90%). Both warn. A projection alone at or above that threshold
+warns without reporting exhaustion. Five-hour limits are counted separately.
+
+Calibration, `--usage` provider blocks and scheduled jobs use the same account totals on the primary: live WSL and
+Windows roots replace the local snapshot; validated remote hourly buckets are added once. These reads never pull.
+The original weighted shares and project breakdown remain local. Missing local roots or a gap in the required VM
+summaries prevent calibration for that interval. The percentage is still saved. The reading retains the missing
+store names; the status names them even if the answer was processed by a check with no card pending. A token-based
+projection needs coverage of its rate window. An offline optional source does not block calibration.
+
+**Daily machine summaries.** `hooks/hooks.json` preloads `hooks/node/session-start-balance.js` with
+Node `--require` in the existing `session-start-routing.js` process on startup, clear, compact and resume
+(5 s, fail-open). Without `balance.json` the launcher is silent and does nothing. Otherwise it checks `balance-sync.js` `due()` before spawning a
+detached Node child with ignored stdio and `unref()`. An unset `primary_host` prints `set primary_host`
+and refuses the job. The child claims the UTC day exclusively per host before any scan or transfer.
+`runDaily()` rewrites yesterday as final and snapshots today up to launch time. Each nonempty UTC hour
+has its own scanner provider blocks, so a reset or reading can split a day at hour granularity. Each
+scan covers the default projects store and `extra_roots` together for request deduplication. Only counts,
+model IDs, estimated kinds, agent types, project basenames from record `cwd`, structured limit events and
+refusals are serialized, not prompts, raw errors, paths, request IDs or encoded transcript directory names.
+
+Only `primary_host` pulls. Set `pull_hosts` (required VM alias, optional laptop alias) and `extra_roots`
+(Windows projects store alongside the primary WSL store) in local `balance.json`; shipped lists are empty.
+Aliases must match `^[A-Za-z0-9._-]+$`; no leading dash, dot-only name or IP. `execFile` runs `scp` without
+a shell, with `-o BatchMode=yes -o ConnectTimeout=10 --`, a 60 s kill timeout, a read-only source
+`<alias>:.claude/bajzi/balance/*.json` and a fresh per-alias landing directory. After transfer, accept at
+most 64 regular files per alias, each at most 1 MiB. Validate JSON, schema, dates and inner hosts before
+caching. Reject the local host and hosts claimed by another alias. Never re-export cached data.
+
+`runDaily()` and read-only `merge()` return `{days, issues, vmDates}`. `vmDates` is the set of UTC dates covered
+by the first configured pull alias with its main root present (final days or today's available snapshot). Each inner host + UTC date appears once;
+re-pulling replaces that day. Rejections and failed pulls are reported. Missing stores, including an
+unconfigured required store, get `no data from <store> since <date>`; an unreachable optional alias is
+noted without failing the job. `BAJZI_METER_DIR` also relocates the balance directory.
+
+**Checks and weekly status.** `bajzi/lib/balance-status.js` runs `worker --balance-check` every four hours
+and `worker --balance-weekly` Monday 16:00 Europe/Budapest. `worker --balance-install` registers two Windows
+Task Scheduler actions via `powershell.exe` → `wsl.exe` from WSL (Windows clock on Budapest rules);
+elsewhere it prints a `CRON_TZ` crontab. Only the exact `primary_host` runs either job; unset prints
+`set primary_host` and returns successfully. SessionStart also detaches overdue jobs on the primary after
+the daily sync, even if sync was already done. An exclusive `balance-run.lock` expires after one hour;
+the assessment child sets `BAJZI_BALANCE_SKIP` to prevent recursion.
+
+Weekly combines live local roots with validated remote hourly summaries, replacing the local snapshot.
+For each subscription it reports usage vs reference, pace, limit events and the top five users in the
+period containing the scheduled instant. A late run closes that period at reset and omits that meter
+question. `claude -p --model sonnet` receives numeric aggregates only, not project names or transcript
+text. It supplies 3–5 sentences and one yes/no suggestion; failure or a 90-second kill timeout leaves
+numbers with `assessment unavailable`. Weekly also atomically trims meter history to 60 days.
+
+One nonblocking weekly question carries the full status and optional named meter percentages with the
+ask time. Checks issue separate info warnings once per provider/reset. Both use stable period and kind
+IDs, `source.label` = `routing-balance`, and same-directory temp + rename into `card_spool_dir/<id>.json`.
+Failed deliveries retain local status, retry on later jobs and print a primary SessionStart notice.
+Jobs read `owner_items_path` by ID only when answered (`answer_option` and/or `answer`); parsed readings
+use the answer time and original `asked` for reset checks. Yes/no is recorded only in the status, never
+applied to routing, mode or config. Weekly and check rewrites preserve decisions, including ones appended after
+the check marker.
 
 ## 7. Shared state files
 
@@ -3033,12 +3179,20 @@ root.
 
 | Path | Writer | Readers | Format | Lifecycle |
 |---|---|---|---|---|
+| `~/.claude/bajzi/balance/<host>-<YYYY-MM-DD>.json` | `balance-sync.js` | primary pull and `merge()` | `{host, date, final, missing, buckets}`; missing root indices and sparse UTC `{hour, providers}` buckets (§6.22) | same-directory temp + rename; next day finalizes yesterday |
+| `~/.claude/bajzi/balance/.sync-<host>/` | `balance-sync.js` | `due()`, `merge()` | exclusive daily `.started` markers, `status.json` with issues and missing-since dates, per-alias validated caches | local only; fresh transfer directories removed after use |
+| `~/.claude/bajzi/routing-status.md` | `balance-status.js` | owner and weekly card | subscription report, assessment and recorded decisions | atomic replacement |
+| `~/.claude/bajzi/balance-state.json` | `balance-status.js` | jobs and SessionStart | week, last check, warning IDs, unanswered question timestamps and pending spool requests | atomic replacement under run lock |
+| `~/.claude/bajzi/balance.json` | local settings | `balance.js` | optional JSON overrides for schedule, zone, measurement baseline, warning threshold, hosts, roots and card paths | read only |
+| `~/.claude/bajzi/meter-readings.json` | `worker --meter-reading` | `balance.js` | array of `{provider, at, asked, pct, reference, missing?}` (epoch ms, tokens per point or null, optional missing stores) | atomic replacement |
+| `~/.claude/bajzi/meter-history.jsonl` | `statusline.js` `appendMeter` | balance reporting | JSONL `{ts, sid, host, five_pct, seven_pct, five_reset, seven_reset}` | weekly 60-day trim; append at most once per host per five minutes (§6.5) |
+| `~/.claude/bajzi/meter-history.<host>.stamp` | `appendMeter` | same | empty, exclusive create (`wx`) | replace when mtime is at least five minutes old |
 | `<tmpdir>/bajzi-ctx-<session_id>.json` (the bridge) | `statusline.js` → `writeBridge` (`bridge.js`: `wx` temp file, then rename); deleted by `clearBridge` (`session-signal.js`, SessionStart `compact`) | `readBridgeInfo` / `readBridge` (`bridge.js`), called by `context-guard.js` | `{"used_pct": 42, "used_tokens": 168000, "ts": <ms>}` (`used_tokens` omitted when unknown; `ts` = the render's start time) | no age limit (§6.6); rejected if > 5 s in the future or at/before the compact marker; otherwise never deleted; `session_id` must match `^[A-Za-z0-9_-]{1,128}$` (`bridge.js`) |
 | `<tmpdir>/bajzi-ctx-<session_id>.compact` (the compact marker) | `bridge.js` `clearBridge` (`wx` temp file, then rename), from `session-signal.js` on SessionStart `source: compact` | `readBridgeInfo` / `readBridge` (`bridge.js`) | `<ms>` as decimal text (the compact time) | overwritten at every compaction of that session; missing, unreadable or non-numeric = no rule; more than 5 s in the future = ignored; never deleted |
 | `<tmpdir>/bajzi-ctx-<session_id>-warned.json` | `context-guard.js` `shouldWarn` (temp + rename) | same function | `{"calls": 3}` | reset to 0 on every warning; never deleted |
 | `<tmpdir>/bajzi-goal-<session_id>.json` | `goalStatus` (`status-parts.js`, SAFE_ID id only, `writeJsonAtomic`, only when changed) | same | `{v:1, path, ino, offset, skip, active, setAt, evals}`, schema-checked on read (bad = fresh state) | reset to fresh (offset 0) when the path differs, `ino` differs or file size < offset |
 | `<tmpdir>/bajzi-git-<sha1(cwd)[0..16]>.json` | `gitInfo` (`status-parts.js`) | same | `{"ts": <ms>, "info": null \| {"branch", "dirty"}}`, schema-checked (`validGitInfo`) | TTL 5000 ms |
-| `~/.claude/bajzi/glm-share.json` | `refreshGlm` (`status-parts.js`), a detached child running `worker --usage 24h --json` (override `BAJZI_WORKER_CMD`) | `glmShare`, only at level ≥ 1 (`statusline.js`) | `{"ts": <ms>, "pct": 64}` | TTL 5 min; a failed refresh keeps the old `pct` |
+| `~/.claude/bajzi/glm-share.json` | `refreshGlm` (`status-parts.js`), a detached child running `worker --usage 24h --json` (override `BAJZI_WORKER_CMD`) | `glmShare`, only at level ≥ 1 (`statusline.js`) | `{"ts": <ms>, "pct": 64}` | TTL 5 min; a failed refresh keeps the old `pct`; a cache written by an older version (one extra flag key) is read by `pct` only and rewritten without the key at the next successful refresh |
 | `~/.claude/bajzi/glm-share.json.lock` | `takeLock` (`status-parts.js`, `wx`) | same | the lock's own ms timestamp | expires after 60 s; deleted by a successful refresh |
 | `~/.claude/bajzi/hook-errors.log` | `logError` (`hook-io.js`) via `runHook`, from every node hook | the user | `<ISO> <hook> <message ≤300 chars, one line>` | cap 262144 bytes: on overflow keeps the last 128 KiB from a line start |
 | `~/.claude/bajzi/sessions/<session_id>.event.json` (`BAJZI_STATUS_DIR` overrides the dir) | `session-signal.js` `handle` (`writeJson`: `wx` temp file, then rename) | an external workbench (§6.11); `handle` itself for the idle and resume rules | the status record contract (§6.5) | written whole per event; pruned at SessionStart when the mtime is > 7 days old |
@@ -3359,8 +3513,8 @@ Current versions (the `release.test.js` row reads the first line below):
 
 | Release unit | Current version | Where the version lives |
 |---|---|---|
-| bajzi plugin release | 1.65.3 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
-| `bajzi-cowork` variant | 1.65.3 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
+| bajzi plugin release | 1.66.0 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
+| `bajzi-cowork` variant | 1.66.0 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
 | `cache-timer`, `nightrun-pane` mods | 0.1.0 | each mod's own `.claude-plugin/plugin.json` and its marketplace entry |
 Skill descriptions stay short: purpose + trigger phrases only; they load into every session's start-up context.
 

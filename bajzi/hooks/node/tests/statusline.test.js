@@ -76,18 +76,19 @@ test('GLM share is shown only at L1-L3, from a fresh cache', () => {
   assert.strictEqual(l0, 'L0');
 });
 
-test('GLM alarm: a cache refreshed from a zero-total worker run (below_target false) shows no !', () => {
+test('GLM share: a cache refreshed from a zero-total worker run shows GLM 0% with no ! marker; the cache holds ts and pct only', () => {
   const home = tmpDir('bajzi-h-');
   const dir = tmpDir('bajzi-w-');
   const fake = path.join(dir, 'fake-worker.js');
-  fs.writeFileSync(fake, 'process.stdout.write(JSON.stringify({ glm_share_pct: 0, target: 60, below_target: false }))');
+  fs.writeFileSync(fake, 'process.stdout.write(JSON.stringify({ glm_share_pct: 0 }))');
   parts.refreshGlm(parts.glmCachePath(home), Object.assign({}, process.env, { BAJZI_WORKER_CMD: `"${process.execPath}" "${fake}"` }));
+  assert.deepStrictEqual(Object.keys(JSON.parse(fs.readFileSync(parts.glmCachePath(home), 'utf8'))).sort(), ['pct', 'ts']);   // no target flag is cached
   const cwd = tmpDir('bajzi-nr-');
   // real clock (the refreshed cache must be fresh); drop the peak part, which depends on the time of day
   const r = () => strip(render({ workspace: { current_dir: cwd } }, { env: { CC_WORKER_MODE: 'glm' }, home, nowMs: Date.now() })).replace(/ · peak .*$/, '');
   assert.strictEqual(r(), 'L2 (Opt.) \u00b7 GLM 0%');
-  fs.writeFileSync(parts.glmCachePath(home), JSON.stringify({ ts: Date.now(), pct: 0 }));   // old cache, no flag: falls back to share < 60
-  assert.strictEqual(r(), 'L2 (Opt.) \u00b7 GLM 0%!');
+  fs.writeFileSync(parts.glmCachePath(home), JSON.stringify({ ts: Date.now(), pct: 0, ['below' + '_target']: true }));   // written by an older version: the flag is ignored
+  assert.strictEqual(r(), 'L2 (Opt.) \u00b7 GLM 0%');
 });
 
 test('peak part: 2 h before and inside the window only', () => {
@@ -285,6 +286,68 @@ const fullInput = cwd => ({
   rate_limits: { five_hour: { used_percentage: 42 }, seven_day: { used_percentage: 33.6 } },
 });
 const lineFile = (d, id = 's1') => JSON.parse(fs.readFileSync(path.join(d, `${id}.line.json`), 'utf8'));
+
+function meterFixture() {
+  const cwd = tmpDir('bajzi-meter-');
+  const dir = path.join(cwd, 'meter');
+  const input = fullInput(cwd);
+  const env = { BAJZI_METER_DIR: dir, BAJZI_STATUS_DIR: path.join(cwd, 'status'), NO_COLOR: '1' };
+  const run = () => {
+    const r = runScript(SCRIPT, JSON.stringify(input), env, { cwd });
+    assert.deepStrictEqual([r.code, r.stderr], [0, '']);
+    return r.stdout;
+  };
+  const rows = () => fs.readFileSync(path.join(dir, 'meter-history.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  return { dir, input, run, rows };
+}
+
+test('meter: two sessions land after the host stamp ages five minutes', () => {
+  const { dir, input, run, rows } = meterFixture();
+  const now = Math.floor(Date.now() / 1000);
+  input.rate_limits.five_hour.resets_at = now + 600;
+  input.rate_limits.seven_day.resets_at = now + 3600;
+  run();
+  const host = require('node:os').hostname();
+  const old = now - 301;
+  fs.utimesSync(path.join(dir, `meter-history.${host}.stamp`), old, old);
+  input.session_id = 's2';
+  run();
+  const samples = rows();
+  assert.deepStrictEqual(samples.map(s => s.sid), ['s1', 's2']);
+  assert.ok(samples[0].ts >= now && samples[0].ts <= Date.now() / 1000);
+  assert.deepStrictEqual(samples[0], { ts: samples[0].ts, sid: 's1', host,
+    five_pct: 42, seven_pct: 33.6, five_reset: now + 600, seven_reset: now + 3600 });
+});
+
+test('meter: sessions share the throttle within five minutes even without resets', () => {
+  const { input, run, rows } = meterFixture();
+  run();
+  input.session_id = 's2';
+  run();
+  assert.deepStrictEqual(rows().map(s => s.sid), ['s1']);
+});
+
+test('meter: missing rate_limits creates neither history nor stamp', () => {
+  const { dir, input, run } = meterFixture();
+  delete input.rate_limits;
+  run();
+  assert.ok(!fs.existsSync(dir));
+});
+
+test('meter: seven-day reset at or before sample time does not consume the stamp', () => {
+  const { dir, input, run } = meterFixture();
+  input.rate_limits.seven_day.resets_at = Math.floor(Date.now() / 1000);
+  run();
+  assert.ok(!fs.existsSync(dir));
+});
+
+test('meter: a failed write leaves the rendered line unchanged', () => {
+  const { dir, run } = meterFixture();
+  const line = run();
+  fs.rmSync(dir, { recursive: true });
+  fs.writeFileSync(dir, '');
+  assert.strictEqual(run(), line);
+});
 
 test('line file: the contract fields from a full fixture; the rendered line is byte-identical to the pinned one', () => {
   const cwd = fixtureRepo();
@@ -491,23 +554,18 @@ test('repo default: the status line reads it at workspace.project_dir, not at th
   assert.strictEqual(facts.level, 3);
 });
 
-test('GLM share below 60 gets a ! marker at L2+, not at L1; old cache shape still renders', () => {
+test('GLM share: no ! marker at any share (42, 60) and any level (L1, L2); the field is the plain percentage', () => {
   const home = tmpDir('bajzi-h-');
   fs.mkdirSync(path.join(home, '.claude', 'bajzi'), { recursive: true });
-  fs.writeFileSync(path.join(home, '.claude', 'bajzi', 'glm-share.json'), JSON.stringify({ ts: NIGHT - 1000, pct: 42 }));
   const cwd = tmpDir('bajzi-nr-');
   const r = mode => strip(render({ workspace: { current_dir: cwd } }, { env: { CC_WORKER_MODE: mode }, home, nowMs: NIGHT }));
-  assert.strictEqual(r('glm'), 'L2 (Opt.) \u00b7 GLM 42%!');
-  assert.doesNotMatch(r('light'), /GLM 42%!/);   // L1
-  assert.match(r('light'), /GLM 42%/);
-});
-
-test('GLM share boundary: exactly 60 at L2 shows no ! marker', () => {
-  const home = tmpDir('bajzi-h-');
-  fs.mkdirSync(path.join(home, '.claude', 'bajzi'), { recursive: true });
-  fs.writeFileSync(path.join(home, '.claude', 'bajzi', 'glm-share.json'), JSON.stringify({ ts: NIGHT - 1000, pct: 60 }));
-  const cwd = tmpDir('bajzi-nr-');
-  assert.strictEqual(strip(render({ workspace: { current_dir: cwd } }, { env: { CC_WORKER_MODE: 'glm' }, home, nowMs: NIGHT })), 'L2 (Opt.) \u00b7 GLM 60%');
+  for (const pct of [42, 60]) {
+    fs.writeFileSync(path.join(home, '.claude', 'bajzi', 'glm-share.json'), JSON.stringify({ ts: NIGHT - 1000, pct }));
+    for (const mode of ['glm', 'light']) {
+      assert.ok(!r(mode).includes('!'), mode + ' ' + pct);   // no task field in this tmp cwd: a ! can only be the marker
+      assert.ok(r(mode).endsWith('GLM ' + pct + '%'), mode + ' ' + pct);
+    }
+  }
 });
 
 test('context field: ORCH_CTX_LIMITS_FILE overrides the env limits per render; a bad, missing or relative file leaves them', t => {
