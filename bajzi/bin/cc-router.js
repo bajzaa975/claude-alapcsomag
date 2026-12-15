@@ -494,6 +494,8 @@ function workerAdmin() {
     const raw = readConf(true); raw[KEY] = args[1]; writeConf(raw); const c = readConf();   // write only the set key; defaults stay code-side
     console.log('glm_orchestrator_model = ' + c.glm_orchestrator_model + '   glm_model = ' + c.glm_model + '   glm_fast_model = ' + c.glm_fast_model); return true;
   }
+  if (a0 === 'balance-install') { require('../lib/balance-status').install(); return true; }
+  if (a0 === 'balance-check' || a0 === 'balance-weekly') return require('../lib/balance-status').run(a0.slice(8));
   if (a0 === 'meter-reading') return cmdReading(args.slice(1));
   if (a0 === 'usage') return cmdUsage(args.slice(1));
   if (a0 === 'routing-report' || a0 === 'routing-selftest') {
@@ -537,7 +539,7 @@ function workerAdmin() {
     return true;
   }
   if (a0 === 'router-help') {
-    console.log('worker --status | --mode | --level 0|1|2|3 [--global] | --set claude|light|glm|tight [--global] | --fallback-ok | --set-orchestrator-model <id> | --set-orchestrator-effort low|medium|high|xhigh|max | --set-effort low|medium|high|xhigh|max | --set-model <id> | --set-fast-model <id> | --set-kimi-model <id> | --reviewer [opus|kimi|glm|gpt] [--global] | --log [n] | --usage [since] [--until <t>] [--window A..B] [--by-project] [--json] | --meter-reading <provider> <pct> [--at <ISO>] [--asked <ISO>] | --step0 [since] [--json] | --routing-report [--since|--all-projects|--out <file>] | --routing-selftest\nworker --claude <claude args>: at tight (L3) a Claude main session instead of the gpt one; elsewhere the flag does nothing\nanything else is passed to Claude Code unchanged, e.g.  worker -p "..." --model sonnet   (--fallback-ok: approve the Claude fallback until the GLM peak window or the 5-hour limit ends; exit 64 outside both)'); return true;
+    console.log('worker --status | --mode | --level 0|1|2|3 [--global] | --set claude|light|glm|tight [--global] | --fallback-ok | --set-orchestrator-model <id> | --set-orchestrator-effort low|medium|high|xhigh|max | --set-effort low|medium|high|xhigh|max | --set-model <id> | --set-fast-model <id> | --set-kimi-model <id> | --reviewer [opus|kimi|glm|gpt] [--global] | --log [n] | --usage [since] [--until <t>] [--window A..B] [--by-project] [--json] | --balance-check | --balance-weekly | --balance-install | --meter-reading <provider> <pct> [--at <ISO>] [--asked <ISO>] | --step0 [since] [--json] | --routing-report [--since|--all-projects|--out <file>] | --routing-selftest\nworker --claude <claude args>: at tight (L3) a Claude main session instead of the gpt one; elsewhere the flag does nothing\nanything else is passed to Claude Code unchanged, e.g.  worker -p "..." --model sonnet   (--fallback-ok: approve the Claude fallback until the GLM peak window or the 5-hour limit ends; exit 64 outside both)'); return true;
   }
   return false;
 }

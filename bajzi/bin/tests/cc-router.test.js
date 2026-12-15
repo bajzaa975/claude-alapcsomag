@@ -22,7 +22,7 @@ function run(entry, args, extraEnv = {}, opts = {}) {   // opts.cwd: the router'
     HOME: path.join(dir, 'home'), USERPROFILE: path.join(dir, 'home'),   // fake home: ~/.claude/zai-keys and cc-router.env never come from the real one
   });
   // The test process may run inside Claude Code: its session id must never reach the router unless a test sets it.
-  for (const k of ['CC_WORKER_MODE', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'BAJZI_HOME', 'BAJZI_SESSION_LEVEL', 'BAJZI_LOCK_OWNER',
+  for (const k of ['CC_WORKER_MODE', 'CC_GPT_BUILDER', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'BAJZI_HOME', 'BAJZI_SESSION_LEVEL', 'BAJZI_LOCK_OWNER',
     'GLM_MODEL', 'GLM_FAST_MODEL', 'GLM_ORCHESTRATOR_MODEL', 'GLM_ORCHESTRATOR_EFFORT', 'GLM_EFFORT', 'KIMI_API_KEY', 'KIMI_MODEL', 'KIMI_BASE_URL', 'BAJZI_ZAI_KEY_NAME',
     'GPT_ROUTER_KEY', 'GPT_MODEL', 'GPT_EFFORT', 'GPT_BASE_URL', 'GPT_ROUTER_CONFIG', 'ORCH_AMY_PROJECT']) delete env[k];
   for (const [k, v] of Object.entries(extraEnv)) {
@@ -1642,4 +1642,13 @@ test('--usage --window displays historical 5h events without creating or changin
   const before = snapshot(), r = worker('--usage', '--window', '2026-12-07..2026-12-14');
   assert.strictEqual(r.code, 0, r.stderr); assert.match(r.stdout, /glm:.*hit its 5-hour limit 1 times/);
   assert.doesNotMatch(r.stdout, /ran out|fine/); assert.deepStrictEqual(snapshot(), before);
+});
+
+test('worker dispatches both balance jobs and prints the non-WSL install schedule', () => {
+  for (const job of ['check', 'weekly', 'install']) {
+    const r = run('worker', [`--balance-${job}`], { BAJZI_METER_DIR: '', WSL_DISTRO_NAME: '', WSL_INTEROP: '' });
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.childArgv, null);
+    assert.match(r.stdout, job === 'install' ? /CRON_TZ=Europe\/Budapest\n0 16 .*--balance-weekly\n0 1-23\/4 .*--balance-check/ : /set primary_host/);
+  }
 });
