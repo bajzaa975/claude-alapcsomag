@@ -2306,7 +2306,8 @@ as above: changing the policy file in the reviewed range is major.
   decision, `- <id> · <location> · <rating> · <if_unfixed> · <reason> · your call`; rating is the
   severity, `<new> (was <old>)` after a D4 escalation, or `original: <x> · blind: <y>` from
   `--calibrate`. An identical line is never appended twice, so re-running `close` is harmless; a
-  file whose last line has no newline gets one before the append.
+  file whose last line has no newline gets one before the append. The session asks the owner about
+  each line as a normal `ask_owner` question (`docs/findings-format.md`); nothing is routed to Amy.
 - `test-gaps.md` (`findings-cli.js:toGaps`, `gaps`; `drain` sends fresh test gaps there too): title `# Test
   gaps`, one appended line per gap, `- <slice>/<id> · <location> · <finding> · <test>`, idempotent
   per `<slice>/<id>`. Both lists share `appendUnique`. The owner clears it; the closing report lists it.
