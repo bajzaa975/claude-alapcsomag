@@ -4,7 +4,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { scan } = require('./balance-scan');
 const defaults = require('./balance-defaults.json');
-const DAY = 86400000, MIN_CLAUDE_SPAN_MS = 6 * 3600000;
+const HOUR = 3600000, DAY = 24 * HOUR, MIN_CLAUDE_SPAN_MS = 6 * HOUR;
 const dir = () => process.env.BAJZI_METER_DIR || path.join(os.homedir(), '.claude', 'bajzi');
 const file = name => path.join(dir(), name);
 function read(name, fallback) {
@@ -63,7 +63,53 @@ function baseline(cfg, p, start) {
   const at = Date.parse(cfg.measure_start);
   return at > start ? { at, pct: cfg.start_readings[p] ?? 0 } : { at: start, pct: 0 };
 }
-async function recordReading(provider, pct, at = Date.now(), asked = at) {
+// A job shares its validated cache snapshot across answers and reports. Standalone
+// commands read the same cache, never initiating a pull or using a secondary's local totals.
+async function account(cfg, now) {
+  if (cfg.primary_host && cfg.primary_host === os.hostname()) return require('./balance-sync').merge({ now });
+}
+function missingStores(cfg, data, merged, since, until) {
+  const missing = data.missing_indices.map(i => ['WSL', 'Windows'][i] || `extra_roots[${i - 1}]`);
+  if (!cfg.extra_roots.length) missing.push('Windows');
+  for (let t = Math.floor(since / DAY) * DAY; t < until; t += DAY) {
+    const date = new Date(t).toISOString().slice(0, 10);
+    if (!merged?.vmDates.has(date)) { missing.push(`VM since ${date}`); break; }
+  }
+  return missing;
+}
+// Live roots replace the primary snapshot. Remote usage is hourly; event timestamps are exact.
+async function accountScan(cfg, merged, since, until) {
+  const start = Date.parse(cfg.measure_start);
+  const data = await scan({ roots: roots(cfg), since, until, measure_start: start });
+  for (const day of merged?.days || []) {
+    if (day.host === cfg.primary_host) continue;
+    for (const { hour, providers } of day.buckets) {
+      const at = Date.parse(hour);
+      if (at >= until || at + HOUR <= since) continue;
+      for (const [p, r] of Object.entries(providers)) {
+        const b = data.providers[p];
+        for (const key of ['limit_events', 'refusals']) {
+          b[key].push(...r[key].filter(e => Date.parse(e.ts) >= since && Date.parse(e.ts) < until));
+        }
+        // The first measured hour is already split at measure_start by the remote scanner.
+        if (at + HOUR > start && (at >= since || since <= start)) {
+          b.measured.msgs += r.measured.msgs;
+          for (const key of Object.keys(b.tokens)) b.measured.tokens[key] += r.measured.tokens[key];
+        }
+        if (at < since) continue;
+        b.msgs += r.msgs;
+        for (const key of Object.keys(b.tokens)) b.tokens[key] += r.tokens[key];
+        b.users.push(...r.users);
+        for (const [model, n] of Object.entries(r.models)) {
+          const count = Object.hasOwn(b.models, model) ? b.models[model] : 0;
+          Object.defineProperty(b.models, model, { value: count + n, enumerable: true, configurable: true });
+        }
+      }
+    }
+  }
+  return data;
+}
+async function recordReading(provider, pct, at = Date.now(), asked = at, merged) {
   const cfg = config();
   if (!Object.hasOwn(cfg.schedule, provider) || !Number.isFinite(pct) || pct < 0 || pct > 100 ||
       !Number.isFinite(at) || !Number.isFinite(asked) || asked > at) throw new Error('invalid provider, percentage or reading time');
@@ -75,19 +121,22 @@ async function recordReading(provider, pct, at = Date.now(), asked = at) {
   if (at < base.at || last?.at >= at) throw new Error('reading predates measurement or is not newer than the last reading');
   const prev = last?.at >= base.at ? last : base;
   const delta = pct - prev.pct;
-  let reference = null;
+  let reference = null, missing = [];
   if (delta >= 5) {
-    const data = await scan({ roots: roots(cfg), since: prev.at, until: at });
-    if (data.missing_roots) throw new Error('missing transcript root; cannot calibrate reference');
-    reference = size(data.providers[provider].measured.tokens) / delta || null;
+    merged ??= await account(cfg, at);
+    const data = await accountScan(cfg, merged, prev.at, at);
+    missing = missingStores(cfg, data, merged, prev.at, at);
+    if (!missing.length) reference = size(data.providers[provider].measured.tokens) / delta || null;
   }
-  rows.push({ provider, at, pct, asked, reference });
+  const row = { provider, at, pct, asked, reference };
+  if (missing.length) row.missing = missing;
+  rows.push(row);
   fs.mkdirSync(dir(), { recursive: true });
   const tmp = file(`meter-readings.${process.pid}.tmp`);
   fs.writeFileSync(tmp, JSON.stringify(rows, null, 2) + '\n');
   fs.renameSync(tmp, file('meter-readings.json'));
   return `${provider} ${pct}% saved: ` + (reference ? `${reference} tokens per point` :
-    delta < 5 ? 'reading too small for a reference yet' : 'no reference yet');
+    delta < 5 ? 'reading too small for a reference yet' : missing.length ? `no reference; missing ${missing.join(', ')}` : 'no reference yet');
 }
 
 // Least squares on elapsed milliseconds, centered to avoid cancellation at epoch scale.
@@ -99,10 +148,11 @@ function fit(samples) {
   for (const s of samples) { xy += (s.at - at) * (s.pct - pct); xx += (s.at - at) ** 2; }
   return { at, pct, rate: Math.max(0, xy / xx) };
 }
-async function report({ since, until, cfg = config() }) {
+async function report({ since, until, cfg = config(), merged }) {
   const now = until == null ? Date.now() : +new Date(until);
   since = +new Date(since);
-  const data = await scan({ roots: roots(cfg), since, until: now, measure_start: cfg.measure_start });
+  merged ??= await account(cfg, now);
+  const data = await accountScan(cfg, merged, since, now);
   const samples = history(now), rows = readings().filter(r => r.at <= now && r.at >= Date.parse(cfg.measure_start));
   for (const p of Object.keys(cfg.schedule)) {
     const block = data.providers[p], claude = p === 'claude';
@@ -112,22 +162,23 @@ async function report({ since, until, cfg = config() }) {
     const points = samples.filter(s => s.at >= base.at && Number.isFinite(s.pct) && (!s.reset || s.reset === end));
     const last = own.filter(r => r.at >= base.at).at(-1);
     const meter = claude && points.length && (!last || points.at(-1).at >= last.at) ? points.at(-1) : last;
+    const from = Math.max(since, base.at);
+    const missing = missingStores(cfg, data, merged, from, now);
     const reference = own.filter(r => r.reference > 0).at(-1)?.reference;
     let line = claude ? fit(points) : null;
-    if (!claude && reference && now > base.at) {
+    if (!claude && reference && !missing.length && from < now) {
       // A short display window must not force a second, whole-period transcript walk.
-      const from = Math.max(since, base.at);
-      if (from < now) {
-        const measured = from === Math.max(since, Date.parse(cfg.measure_start)) ? block : (await scan({ roots: roots(cfg), since: from, until: now })).providers[p];
-        const rate = size(measured.measured.tokens) / reference / (now - from);
-        line = { ...(last || base), rate };
-      }
+      const measured = from === Math.max(since, Date.parse(cfg.measure_start)) ? block : (await accountScan(cfg, merged, from, now)).providers[p];
+      const rate = size(measured.measured.tokens) / reference / (now - from);
+      line = { ...(last || base), rate };
     }
     const projected = line ? line.pct + line.rate * (end - line.at) : null;
     const day = line?.rate > 0 ? Math.max(1, Math.ceil((line.at - start + (100 - line.pct) / line.rate) / DAY)) : null;
     const ranOut = block.limit_events.some(e => e.window === 'period') || meter?.pct >= cfg.warn_at;
     block.pace = { reset: new Date(end).toISOString(), meter: meter?.pct ?? null, reference: reference ?? null,
       projected, day, ran_out: ranOut, warn: ranOut || (projected !== null && projected >= cfg.warn_at) };
+    const gaps = [...new Set([...missing, ...(last?.missing || [])])];
+    if (gaps.length) block.pace.missing = gaps;
   }
   return data;
 }
@@ -144,6 +195,7 @@ function format(data) {
     if (a?.ran_out) parts.push('ran out (period)');
     if (a?.meter != null) parts.push(`meter ${a.meter}%`);
     if (a) parts.push(a.projected == null ? 'no reference yet' : `pace ${a.projected.toFixed(1)}% at reset`);
+    if (a?.missing) parts.push(`missing ${a.missing.join(', ')}`);
     if (a?.day) parts.push(`runs out on day ${a.day}`);
     if (a?.warn) parts.push('WARNING');
     lines.push(parts.join('; '));

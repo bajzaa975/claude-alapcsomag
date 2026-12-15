@@ -77,7 +77,8 @@ function stores(t) {
   const story = path.join(night, 'wt', 'story-1');
   const edit = [{ type: 'text', text: 'editing' }, { type: 'tool_use', id: 'toolu_1', name: 'Edit', input: { file_path: 'x' } }];
   put(b, '-night-runs-demo-project-wt-story-1/d1.jsonl', [user(0, story, 'sdk-cli'), msg('deepseek-v4-1-flash', 1, [70, 7, 0, 0], { cwd: story, entrypoint: 'sdk-cli', content: edit })]);
-  put(b, '-night-runs-demo-project/w1.jsonl', [user(0, night, 'sdk-cli'), msg('glm-5.3', 15, [20, 2, 0, 0], { cwd: night, entrypoint: 'sdk-cli' })]); // headless, no edit: the watcher
+  const base = path.join('code', 'demo-project');
+  put(b, '-code-demo-project/w1.jsonl', [user(0, base, 'sdk-cli'), msg('glm-5.3', 15, [20, 2, 0, 0], { cwd: base, entrypoint: 'sdk-cli' })]);
   const old = put(b, `${F}/old.jsonl`, [main('claude-opus-5-5', 60, [1, 1, 1, 1])]);
   const stale = new Date(T0 - 10 * 86400e3);                                            // not touched since before the window: skipped
   fs.utimesSync(old, stale, stale);
@@ -156,23 +157,22 @@ test('a quoted refusal and an API error of another kind are no limit event', () 
   for (const bad of [null, undefined, {}, { type: 'assistant' }]) assert.strictEqual(classifyLimit(bad), null);
 });
 
-test('kindOf: sub-agent, night-run, watcher, amy, interactive and headless main, unknown', () => {
+test('kindOf: sub-agent, night-run, amy, interactive and headless main, unknown', () => {
   const file = path.join('proj', 's1', 'x.jsonl');
   const sub = path.join('proj', 's1', 'subagents', 'agent-1.jsonl');
   const night = path.join('night-runs', 'demo', 'wt', 'story-1');
   const top = path.join('night-runs', 'demo');
-  assert.strictEqual(kindOf({ file: sub, cwd: path.join('orch', 'co-amy'), entrypoint: 'cli', edits: true }), 'sub-agent');   // the path wins over the cwd
-  assert.strictEqual(kindOf({ file, cwd: night, entrypoint: 'sdk-cli', edits: true }), 'night-run');
-  assert.strictEqual(kindOf({ file, cwd: night, entrypoint: 'cli', edits: false }), 'night-run');
-  assert.strictEqual(kindOf({ file, cwd: top, entrypoint: 'sdk-cli', edits: false }), 'watcher');
-  assert.strictEqual(kindOf({ file, cwd: top, entrypoint: 'sdk-ts', edits: false }), 'watcher');
-  assert.strictEqual(kindOf({ file, cwd: top, entrypoint: 'sdk-cli', edits: true }), 'night-run');
-  assert.strictEqual(kindOf({ file, cwd: path.join('orch', 'co-AMY-v2-item2'), entrypoint: 'sdk-cli', edits: true }), 'amy');
-  assert.strictEqual(kindOf({ file, cwd: path.win32.join('C:\\Users', 'demo-user', 'code', 'co-amy'), entrypoint: 'cli', edits: false }), 'amy');
-  assert.strictEqual(kindOf({ file, cwd: path.join('code', 'toolkit'), entrypoint: 'cli', edits: false }), 'interactive-main');
-  assert.strictEqual(kindOf({ file, cwd: path.join('code', 'toolkit'), entrypoint: 'sdk-cli', edits: true }), 'headless-main');
-  for (const entrypoint of ['cli-js', 'ide', '', undefined]) assert.strictEqual(kindOf({ file, cwd: path.join('code', 'toolkit'), entrypoint, edits: false }), 'unknown', String(entrypoint));
-  assert.strictEqual(kindOf({ file, cwd: undefined, entrypoint: 'cli', edits: false }), 'interactive-main');
+  assert.strictEqual(kindOf({ file: sub, cwd: path.join('orch', 'co-amy'), entrypoint: 'cli' }), 'sub-agent');   // the path wins over the cwd
+  assert.strictEqual(kindOf({ file, cwd: night, entrypoint: 'sdk-cli' }), 'night-run');
+  assert.strictEqual(kindOf({ file, cwd: night, entrypoint: 'cli' }), 'night-run');
+  assert.strictEqual(kindOf({ file, cwd: path.join('code', 'demo'), entrypoint: 'sdk-ts' }), 'headless-main');
+  assert.strictEqual(kindOf({ file, cwd: top, entrypoint: 'sdk-cli' }), 'night-run');
+  assert.strictEqual(kindOf({ file, cwd: path.join('orch', 'co-AMY-v2-item2'), entrypoint: 'sdk-cli' }), 'amy');
+  assert.strictEqual(kindOf({ file, cwd: path.win32.join('C:\\Users', 'demo-user', 'code', 'co-amy'), entrypoint: 'cli' }), 'amy');
+  assert.strictEqual(kindOf({ file, cwd: path.join('code', 'toolkit'), entrypoint: 'cli' }), 'interactive-main');
+  assert.strictEqual(kindOf({ file, cwd: path.join('code', 'toolkit'), entrypoint: 'sdk-cli' }), 'headless-main');
+  for (const entrypoint of ['cli-js', 'ide', '', undefined]) assert.strictEqual(kindOf({ file, cwd: path.join('code', 'toolkit'), entrypoint }), 'unknown', String(entrypoint));
+  assert.strictEqual(kindOf({ file, cwd: undefined, entrypoint: 'cli' }), 'interactive-main');
   assert.strictEqual(KIND_LABEL, 'kind (estimate)');
 });
 
@@ -188,11 +188,11 @@ test('scan: messages, tokens and users per provider over two stores; one record 
     models: { 'claude-haiku-5-5': 1, 'claude-opus-5-5': 1, 'claude-sonnet-5-5': 1 },
     users: [{ kind: 'interactive-main', agent_type: null, project: 'toolkit', msgs: 3, tokens: tk(180, 18, 1800, 36) }],
     limit_events: [], refusals: [] });
-  // main session, sub-agent (agent type from meta.json), the watcher and a headless session; users largest first
+  // main session, sub-agent (agent type from meta.json), two headless main sessions; users largest first
   assert.deepStrictEqual(res.providers.glm.users, [
     { kind: 'interactive-main', agent_type: null, project: 'toolkit', msgs: 2, tokens: tk(3000, 300, 0, 0) },
     { kind: 'sub-agent', agent_type: 'Explore', project: 'toolkit', msgs: 2, tokens: tk(1000, 100, 0, 0) },
-    { kind: 'watcher', agent_type: null, project: 'demo-project', msgs: 1, tokens: tk(20, 2, 0, 0) },
+    { kind: 'headless-main', agent_type: null, project: 'demo-project', msgs: 1, tokens: tk(20, 2, 0, 0) },
     { kind: 'headless-main', agent_type: null, project: 'toolkit', msgs: 1, tokens: tk(10, 1, 0, 0) }]);
   assert.deepStrictEqual([res.providers.glm.msgs, res.providers.glm.tokens, res.providers.glm.models], [6, tk(4030, 403, 0, 0), { 'glm-5.3-flash': 3, 'glm-5.4': 2, 'glm-5.3': 1 }]);
   // a record of the other OS: the folder name of its cwd, either separator

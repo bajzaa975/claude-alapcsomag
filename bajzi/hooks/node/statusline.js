@@ -115,7 +115,7 @@ function render(input, opts = {}) {
   let g = null;
   if (level >= 1) {
     g = parts.glmShare({ nowMs, home, env });
-    if (g !== null) out.push(`GLM ${g}%`);   // the share only, at every level: no target, no marker
+    if (g !== null) out.push(`GLM ${g}%`);   // share only at L1–L3: no target, no marker
   }
   const q = parts.openQueueCount(cwd);
   if (q > 0) out.push('Q' + q);

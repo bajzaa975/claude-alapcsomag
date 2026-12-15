@@ -38,13 +38,14 @@ function project(s) {
   check(typeof s === 'string' && s.length > 0 && s.length <= 255 && !/[\\/\x00-\x1f\x7f]/.test(s));
   return s;
 }
-const kinds = ['sub-agent', 'watcher', 'night-run', 'amy', 'interactive-main', 'headless-main', 'unknown'];
+const kinds = ['sub-agent', 'night-run', 'amy', 'interactive-main', 'headless-main', 'unknown'];
 function block(p, b, hour) {
   check(b.models && typeof b.models === 'object' && !Array.isArray(b.models));
   const models = Object.entries(b.models).map(([m, n]) => [id(m) ? m : '(none)', count(n)]);
   const users = b.users.map(u => {
-    check(kinds.includes(u.kind));
-    return { kind: u.kind, agent_type: id(u.agent_type) ? u.agent_type : null, project: project(u.project), ...usage(u) };
+    const kind = u.kind === 'watcher' ? 'headless-main' : u.kind; // cached older summaries
+    check(kinds.includes(kind));
+    return { kind, agent_type: id(u.agent_type) ? u.agent_type : null, project: project(u.project), ...usage(u) };
   });
   function event(e) {
     const t = Date.parse(e.ts);
@@ -190,7 +191,13 @@ async function collect(host, today, cfg, exec) {
   }
   if (exec) atomic(status, { date: today, issues, missing: Object.fromEntries(missing) });
   for (const [label, since] of missing) issues.push(`no data from ${label} since ${since}`);
-  return { days: [...days.values()].sort((a, b) => a.date.localeCompare(b.date) || a.host.localeCompare(b.host)), issues };
+  // Coverage is by configured source, not inner hostname. An optional pull cannot fill a VM gap.
+  const vmDates = new Set();
+  for (const day of days.values()) {
+    if (owners.has(day.host.toLowerCase()) && owners.get(day.host.toLowerCase()) === aliases[0] &&
+        !day.missing.includes(0) && (day.final || (day.date === today && !missing.has(aliases[0])))) vmDates.add(day.date);
+  }
+  return { vmDates, days: [...days.values()].sort((a, b) => a.date.localeCompare(b.date) || a.host.localeCompare(b.host)), issues };
 }
 
 function ready(cfg, host) {

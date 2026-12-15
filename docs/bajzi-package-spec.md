@@ -3024,13 +3024,13 @@ carries no path: a project is the folder name of the record's `cwd` (either OS s
 folder, which carries the home path and the user name.
 
 **`scan({ roots, since, until, measure_start })`** (async) returns `{ since, until, measure_start, files, missing_roots,
-providers }`. `roots` lists the transcript stores, the default one (`CC_PROJECTS_DIR` or `~/.claude/projects`) first and the
+missing_indices, providers }`. `roots` lists the transcript stores, the default one (`CC_PROJECTS_DIR` or `~/.claude/projects`) first and the
 config's `extra_roots` after it; it must be an array (a missing one is an error, an empty one scans nothing). Every
 `*.jsonl` under the roots is read recursively, sub-agent transcripts included; a file whose mtime is older than `since` is
 not opened. `since` and `until` bound the window (`until` exclusive, null = open) and `measure_start` (null = `since`)
 starts the measured block; each takes a `Date`, a millisecond number or an ISO string, and an invalid one throws. A record
 counts once across all roots (key `requestId`, else `message.id`, else `uuid`). Times out are ISO-UTC. `missing_roots`
-counts the roots that are not a readable directory: a store that is not mounted is seen, never read as "no transcripts".
+counts roots that are not readable directories; `missing_indices` lists their zero-based positions without exposing paths.
 `providers` always has the keys `claude`, `glm`, `gpt`, `kimi`, `deepseek`, `other`, `unknown`, each
 `{ msgs, tokens, measured, models, users, limit_events, refusals }`:
 - `msgs`, `tokens`: the window's assistant messages and their usage sums in four separate fields (`input`, `output`,
@@ -3065,13 +3065,14 @@ The provider of an event is that of the last real assistant model of the same fi
 it (the refusal was the first call: about half of the real events) the wording decides; with neither, the event lands in
 the `unknown` row, shown and never guessed.
 
-**Session kind** (`kindOf({ file, cwd, entrypoint, edits })`) is an estimate read off the transcript (the launchers' env
+**Session kind** (`kindOf({ file, cwd, entrypoint })`) is an estimate read off the transcript (the launchers' env
 markers never reach it), so every display titles the column `KIND_LABEL`, `kind (estimate)`. In this order: a transcript
 under a `subagents` directory is `sub-agent`, its `agent_type` the `agentType` of the sibling `.meta.json` (null without
-one); a cwd under a `night-runs` or `wt` folder is `night-run`, or `watcher` when that session is headless and made no
-Edit / Write / MultiEdit / NotebookEdit call; a cwd whose last folder contains `amy` (case-insensitive) is `amy`; else
+one); a cwd under a `night-runs` or `wt` folder is `night-run`; a cwd whose last folder contains `amy`
+(case-insensitive) is `amy`; else
 `interactive-main` for `entrypoint` `cli` and `headless-main` for `sdk-*` (the first record that has an `entrypoint`
-decides); anything else `unknown`.
+decides); anything else `unknown`. Watcher ticks in the base checkout count as `headless-main`, as do legacy
+watcher rows in pulled summaries. Edit calls do not determine the session kind.
 
 **Tests**: `bajzi/lib/tests/balance-scan.test.js` builds every transcript in a temp dir: the provider map with every model
 id seen; each real limit wording (the z.ai 5-hour one, Kimi's 5-hour one, the per-request rate one, the FlashX plan
@@ -3091,8 +3092,16 @@ current seven-day percentages only after six hours of samples. `worker --meter-r
 accepts `--at <ISO>` and `--asked <ISO>` and drops answers spanning a reset. Calibration divides input + output +
 cache writes by a rise of at least five points since the previous reading, measurement baseline or new period's
 zero. A valid reference carries across resets. Other providers extrapolate the measured window rate within the
-period, anchored at the latest reading or baseline. Projected or metered usage at `warn_at` (default 90%) or a
-period event warns; only actual meter or period evidence indicates exhaustion. Five-hour limits are counted separately.
+period, anchored at the latest reading or baseline. `ran out (period)` means **either** a period-wording limit event
+**or** a meter reading at or above `warn_at` (default 90%). Both warn. A projection alone at or above that threshold
+warns without reporting exhaustion. Five-hour limits are counted separately.
+
+Calibration, `--usage` provider blocks and scheduled jobs use the same account totals on the primary: live WSL and
+Windows roots replace the local snapshot; validated remote hourly buckets are added once. These reads never pull.
+The original weighted shares and project breakdown remain local. Missing local roots or a gap in the required VM
+summaries prevent calibration for that interval. The percentage is still saved. The reading retains the missing
+store names; the status names them even if the answer was processed by a check with no card pending. A token-based
+projection needs coverage of its rate window. An offline optional source does not block calibration.
 
 **Daily machine summaries.** `hooks/hooks.json` preloads `hooks/node/session-start-balance.js` with
 Node `--require` in the existing `session-start-routing.js` process on startup, clear, compact and resume
@@ -3113,7 +3122,8 @@ a shell, with `-o BatchMode=yes -o ConnectTimeout=10 --`, a 60 s kill timeout, a
 most 64 regular files per alias, each at most 1 MiB. Validate JSON, schema, dates and inner hosts before
 caching. Reject the local host and hosts claimed by another alias. Never re-export cached data.
 
-`runDaily()` and read-only `merge()` return `{days, issues}`. Each inner host + UTC date appears once;
+`runDaily()` and read-only `merge()` return `{days, issues, vmDates}`. `vmDates` is the set of UTC dates covered
+by the first configured pull alias with its main root present (final days or today's available snapshot). Each inner host + UTC date appears once;
 re-pulling replaces that day. Rejections and failed pulls are reported. Missing stores, including an
 unconfigured required store, get `no data from <store> since <date>`; an unreachable optional alias is
 noted without failing the job. `BAJZI_METER_DIR` also relocates the balance directory.
@@ -3139,7 +3149,8 @@ IDs, `source.label` = `routing-balance`, and same-directory temp + rename into `
 Failed deliveries retain local status, retry on later jobs and print a primary SessionStart notice.
 Jobs read `owner_items_path` by ID only when answered (`answer_option` and/or `answer`); parsed readings
 use the answer time and original `asked` for reset checks. Yes/no is recorded only in the status, never
-applied to routing, mode or config.
+applied to routing, mode or config. Weekly and check rewrites preserve decisions, including ones appended after
+the check marker.
 
 ## 7. Shared state files
 
@@ -3173,7 +3184,7 @@ root.
 | `~/.claude/bajzi/routing-status.md` | `balance-status.js` | owner and weekly card | subscription report, assessment and recorded decisions | atomic replacement |
 | `~/.claude/bajzi/balance-state.json` | `balance-status.js` | jobs and SessionStart | week, last check, warning IDs, unanswered question timestamps and pending spool requests | atomic replacement under run lock |
 | `~/.claude/bajzi/balance.json` | local settings | `balance.js` | optional JSON overrides for schedule, zone, measurement baseline, warning threshold, hosts, roots and card paths | read only |
-| `~/.claude/bajzi/meter-readings.json` | `worker --meter-reading` | `balance.js` | array of `{provider, at, asked, pct, reference}` (epoch ms, tokens per point or null) | atomic replacement |
+| `~/.claude/bajzi/meter-readings.json` | `worker --meter-reading` | `balance.js` | array of `{provider, at, asked, pct, reference, missing?}` (epoch ms, tokens per point or null, optional missing stores) | atomic replacement |
 | `~/.claude/bajzi/meter-history.jsonl` | `statusline.js` `appendMeter` | balance reporting | JSONL `{ts, sid, host, five_pct, seven_pct, five_reset, seven_reset}` | weekly 60-day trim; append at most once per host per five minutes (§6.5) |
 | `~/.claude/bajzi/meter-history.<host>.stamp` | `appendMeter` | same | empty, exclusive create (`wx`) | replace when mtime is at least five minutes old |
 | `<tmpdir>/bajzi-ctx-<session_id>.json` (the bridge) | `statusline.js` → `writeBridge` (`bridge.js`: `wx` temp file, then rename); deleted by `clearBridge` (`session-signal.js`, SessionStart `compact`) | `readBridgeInfo` / `readBridge` (`bridge.js`), called by `context-guard.js` | `{"used_pct": 42, "used_tokens": 168000, "ts": <ms>}` (`used_tokens` omitted when unknown; `ts` = the render's start time) | no age limit (§6.6); rejected if > 5 s in the future or at/before the compact marker; otherwise never deleted; `session_id` must match `^[A-Za-z0-9_-]{1,128}$` (`bridge.js`) |

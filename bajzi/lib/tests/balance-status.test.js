@@ -3,6 +3,7 @@ const { test } = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
 const cp = require('node:child_process');
 const { run, due, install } = require('../balance-status');
+const balance = require('../balance'), sync = require('../balance-sync');
 const host = 'fixture', now = Date.parse('2026-12-21T15:00Z'), hour = 3600000;
 const hook = require.resolve('../../hooks/node/session-start-balance');
 const stdout = 'Usage is low. Pace is stable. No limits seen. Keep routing unchanged?';
@@ -89,6 +90,7 @@ test('a reading answered before the reset but processed after it is kept, with t
   fs.writeFileSync(log, [1, 3].map(h => JSON.stringify({ type: 'assistant', timestamp: new Date(now + h * hour).toISOString(),
     message: { model: 'glm-5.4', usage: { input_tokens: 100 } } })).join('\n'));
   fs.utimesSync(log, new Date(now + 3 * hour), new Date(now + 3 * hour));
+  await stores({ cfg, f, write });
   await run('weekly', opts);
   const [{ id }] = cards();
   write('items', { [id]: { status: 'answered', answer_option: 'A', answer: 'glm 11%, gpt unknown', answered_at: new Date(now + 2 * hour) } });
@@ -96,7 +98,7 @@ test('a reading answered before the reset but processed after it is kept, with t
   assert.deepEqual(JSON.parse(read('meter-readings.json')), [{ provider: 'glm', at: now + 2 * hour, asked: now, pct: 11, reference: 10 }]);
   assert.match(read('routing-status.md'), /: Yes/);
   assert.deepEqual(JSON.parse(read('balance.json')), cfg);
-  assert.deepEqual(fs.readdirSync(dir).sort(), ['balance-state.json', 'balance.json', 'cards', 'items', 'meter-readings.json', 'projects', 'routing-status.md']);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['balance', 'balance-state.json', 'balance.json', 'cards', 'extra', 'items', 'meter-readings.json', 'projects', 'routing-status.md']);
 });
 test("a weekly run after the provider's reset reports the closed period and asks for no reading for that provider", async t => {
   const { opts, cards } = fixture(t);
@@ -128,4 +130,80 @@ test('warning cards are deduped per provider and reset even after spool import',
   await run('check', { ...opts, now: now + hour }); assert.deepEqual(cards(), []);
   write('meter-history.jsonl', { ts: (now + 7 * 24 * hour) / 1000, seven_pct: 95 });
   await run('check', { ...opts, now: now + 7 * 24 * hour }); assert.notEqual(cards()[0].id, c.id);
+});
+
+async function stores({ cfg, f, write }, input = 0) {
+  fs.mkdirSync(f('extra'));
+  Object.assign(cfg, { extra_roots: [f('extra')], pull_hosts: ['source', 'optional'], measure_start: new Date(now - hour).toISOString() });
+  write('balance.json', cfg);
+  await sync.runDaily({ host, now: now + 4 * hour, exec(cmd, args, options, done) {
+    if (args.at(-2).startsWith('optional:')) return done(Error('offline'));
+    const usage = { msgs: 1, tokens: { input, output: 0, cache_read: 900, cache_write: 0 } };
+    const glm = { ...usage, measured: usage, users: [], models: {}, limit_events: [], refusals: [] };
+    const buckets = input ? [0, 3].map(h => ({ hour: new Date(now + h * hour).toISOString(), providers: { glm } })) : [];
+    fs.writeFileSync(path.join(args.at(-1), 'day.json'), JSON.stringify({ host: 'remote', date: '2026-12-21', final: false, missing: [], buckets }));
+    done();
+  } });
+}
+test('calibration and pace use both live roots and the required pull exactly once, even with an offline optional store', async t => {
+  const fx = fixture(t), { f, opts, read, write, cards } = fx;
+  t.mock.method(os, 'hostname', () => host);
+  await stores(fx, 200);
+  for (const [root, n] of [['projects', 40], ['extra', 60]]) {
+    const log = `${root}/test.jsonl`;
+    write(log, { type: 'assistant', timestamp: new Date(now), message: { model: 'glm-5.4', usage: { input_tokens: n } } });
+    fs.utimesSync(f(log), new Date(now), new Date(now));
+  }
+  await run('weekly', opts);
+  write('items', { [cards()[0].id]: { status: 'answered', answer: 'glm 11%', answered_at: now + hour } });
+  await run('weekly', { ...opts, now: now + hour });
+  assert.equal(JSON.parse(read('meter-readings.json'))[0].reference, 30);
+  assert.match(read('routing-status.md'), /Measured: 300; reference: 10.0 points\nPace: 29.4% at reset/);
+  const data = await balance.report({ since: now - hour, until: now + hour });
+  assert.equal(data.providers.glm.pace.projected.toFixed(1), '29.4');
+  await balance.recordReading('glm', 21, now + 4 * hour);
+  assert.equal(JSON.parse(read('meter-readings.json'))[1].reference, 20);
+});
+test('the first partial measurement hour contributes to calibration and pace alike', async t => {
+  const fx = fixture(t), { write, cfg, read } = fx;
+  t.mock.method(os, 'hostname', () => host);
+  await stores(fx, 200);
+  write('balance.json', { ...cfg, measure_start: new Date(now + hour / 2) });
+  await balance.recordReading('glm', 11, now + hour);
+  assert.equal(JSON.parse(read('meter-readings.json'))[0].reference, 20);
+  const data = await balance.report({ since: now, until: now + hour });
+  assert.equal(data.providers.glm.pace.projected.toFixed(1), '84.7');
+});
+test('a missing Windows root keeps the answered percentage without a reference and names the store', async t => {
+  const fx = fixture(t), { f, opts, read, write, cards } = fx;
+  await stores(fx, 200);
+  await run('weekly', opts);
+  fs.rmdirSync(f('extra'));
+  write('items', { [cards()[0].id]: { status: 'answered', answer: 'glm 11%', answered_at: now + hour } });
+  await run('check', { ...opts, now: now + hour });
+  const [row] = JSON.parse(read('meter-readings.json'));
+  assert.equal(row.pct, 11); assert.equal(row.reference, null);
+  assert.match(read('routing-status.md'), /Windows/);
+});
+test('a missing required day prevents calibration even when today has a pull', async t => {
+  const fx = fixture(t), { opts, read, write, cards, cfg } = fx;
+  await stores(fx, 200);
+  write('balance.json', { ...cfg, measure_start: new Date(now - 24 * hour) });
+  await run('weekly', opts);
+  write('items', { [cards()[0].id]: { status: 'answered', answer: 'glm 11%', answered_at: now + hour } });
+  await run('weekly', { ...opts, now: now + hour });
+  assert.equal(JSON.parse(read('meter-readings.json'))[0].reference, null);
+  assert.match(read('routing-status.md'), /(?:VM|source).*2026-12-20/);
+});
+test('a decision survives repeated rewrites of an existing pending check section', async t => {
+  const { f, opts, write, read, cards } = fixture(t);
+  await run('weekly', opts);
+  const [{ id }] = cards();
+  fs.rmSync(f('cards'), { recursive: true });
+  write('meter-history.jsonl', { ts: now / 1000, seven_pct: 90 });
+  await run('check', opts);
+  assert.match(read('routing-status.md'), /<!-- check -->[\s\S]*ran out \(period\)/);
+  write('items', { [id]: { status: 'answered', answer_option: 'B' } });
+  for (const h of [1, 2]) await run('check', { ...opts, now: now + h * hour });
+  assert.equal(read('routing-status.md').split(`${id}: No`).length, 2);
 });

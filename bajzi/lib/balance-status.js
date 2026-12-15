@@ -15,6 +15,7 @@ function atomic(f, text) {
   fs.writeFileSync(tmp, text, { flag: 'wx', mode: 0o600 });
   try { fs.renameSync(tmp, f); } finally { fs.rmSync(tmp, { force: true }); }
 }
+const decisions = text => text.split('\n').filter(l => /^balance-all-\d+-weekly: (Yes|No)$/.test(l));
 function state() { return JSON.parse(read(stateFile(), '{"warnings":{},"questions":{},"pending":{}}')); }
 function week(now) {
   return balance.period('weekly', now, { zone, schedule: { weekly: { weekday: 1, time: '16:00' } } }).start;
@@ -55,43 +56,18 @@ function history(now, trim) {
   }
   return rows;
 }
-// Live local scans replace (never add to) the local daily snapshot. Remote
-// token counters have hourly resolution; event timestamps are exact.
-async function snapshot(cfg, host, now, anchor, weekly, { days, issues }) {
-  const remote = days.filter(d => d.host !== host).flatMap(d => d.buckets);
+async function snapshot(cfg, now, anchor, weekly, merged) {
   const samples = history(now, weekly), blocks = {}, ask = [], numbers = {};
-  const lines = ['# Routing balance — ' + iso(now), ...issues];
+  const lines = ['# Routing balance — ' + iso(now), ...merged.issues];
   for (const p of Object.keys(cfg.schedule)) {
     const reset = p === 'claude' && samples.filter(r => r.ts * 1000 <= anchor && r.seven_reset * 1000 > anchor).at(-1)?.seven_reset * 1000;
     const { start, end } = balance.period(p, anchor, cfg, reset);
     const closed = now >= end, until = closed ? end - 1 : now;
     if (!closed && p !== 'claude') ask.push(p);
     // Only compute pace for this period, avoiding unrelated provider rescans.
-    const data = await balance.report({ since: start, until, cfg: { ...cfg, schedule: { [p]: cfg.schedule[p] } } });
+    const data = await balance.report({ since: start, until, merged, cfg: { ...cfg, schedule: { [p]: cfg.schedule[p] } } });
     const b = blocks[p] = data.providers[p], a = b.pace;
-    const local = size(b.measured.tokens);
-    for (const { hour, providers } of remote) {
-      const r = providers[p];
-      if (!r) continue;
-      b.limit_events.push(...r.limit_events.filter(e => Date.parse(e.ts) >= start && Date.parse(e.ts) < until));
-      if (Date.parse(hour) < start || Date.parse(hour) >= until) continue;
-      for (const k in b.tokens) {
-        b.tokens[k] += r.tokens[k]; b.measured.tokens[k] += r.measured.tokens[k];
-      }
-      b.msgs += r.msgs;
-      b.users.push(...r.users);
-    }
     const used = size(b.measured.tokens);
-    if (p !== 'claude' && a.reference && used > local && a.projected != null) {
-      const base = Math.max(start, Date.parse(cfg.measure_start));
-      const last = JSON.parse(read(file('meter-readings.json'), '[]')).filter(r => r.provider === p && r.at >= base && r.at <= until).at(-1);
-      const pct = last?.pct ?? (base > start ? cfg.start_readings[p] || 0 : 0);
-      const rate = used / a.reference / (until - base);
-      a.projected = pct + rate * (end - (last?.at ?? base));
-      a.day = Math.max(1, Math.ceil(((last?.at ?? base) - start + (100 - pct) / rate) / DAY));
-    }
-    if (b.limit_events.some(e => e.window === 'period')) a.ran_out = true;
-    a.warn = a.ran_out || a.projected >= cfg.warn_at;
     const users = new Map();
     for (const u of b.users) {
       const name = [u.project, u.kind, u.agent_type].filter(Boolean).join('/');
@@ -142,7 +118,7 @@ function flush(cfg, s) {
     } catch { /* retry on next job; SessionStart surfaces pending cards */ }
   }
 }
-async function answers(cfg, s, now) {
+async function answers(cfg, s, now, merged) {
   if (!cfg.owner_items_path) return;
   let items;
   try { const data = JSON.parse(read(cfg.owner_items_path, '{}')); items = data.items || data; } catch { return; }
@@ -155,7 +131,7 @@ async function answers(cfg, s, now) {
     const at = typeof stamp === 'number' ? (stamp < 1e12 ? stamp * 1000 : stamp) : Date.parse(stamp);
     for (const [, p, value] of answer.toLowerCase().matchAll(/\b(glm|gpt|kimi)\b\s*[:=]?\s*(\d+(?:\.\d+)?)\s*%?/g)) {
       if (!q.ask.includes(p)) continue;
-      try { console.log(await balance.recordReading(p, +value, Number.isFinite(at) ? at : now, q.asked)); }
+      try { console.log(await balance.recordReading(p, +value, Number.isFinite(at) ? at : now, q.asked, merged)); }
       catch (e) { console.log(e.message); }
     }
     const choice = answer.match(/^(yes|no|a|b)\b/i)?.[1];
@@ -178,12 +154,12 @@ async function run(job, { host = os.hostname(), now = Date.now(), runner = execu
     const merged = await sync.merge({ host, now });
     if (!merged) return;
     const s = state(), weekly = job === 'weekly', anchor = weekly ? week(now) : now;
-    await answers(cfg, s, now);
-    const report = await snapshot(cfg, host, now, anchor, weekly, merged);
+    await answers(cfg, s, now, merged);
+    const report = await snapshot(cfg, now, anchor, weekly, merged);
     if (weekly) {
       const id = `balance-all-${anchor}-weekly`;
       const assessment = await assess(report.numbers, runner);
-      const prior = read(status()).split('\n').filter(l => /^balance-all-\d+-weekly: (Yes|No)$/.test(l));
+      const prior = decisions(read(status()));
       const text = [report.text, '', assessment, ...prior, ''].join('\n');
       atomic(status(), text);
       if (s.week !== anchor) {
@@ -202,7 +178,10 @@ async function run(job, { host = os.hostname(), now = Date.now(), runner = execu
       s.checked = now;
     }
     flush(cfg, s);
-    if (!weekly && Object.keys(s.pending).length) atomic(status(), read(status()).split('\n<!-- check -->')[0] + '\n<!-- check -->\n' + report.text);
+    if (!weekly && (Object.keys(s.pending).length || Object.values(report.blocks).some(b => b.pace.missing))) {
+      const [weeklyText, checkText = ''] = read(status()).split('\n<!-- check -->');
+      atomic(status(), [weeklyText, ...decisions(checkText), '<!-- check -->', report.text].join('\n'));
+    }
     atomic(stateFile(), JSON.stringify(s));
   } finally { fs.rmSync(lock, { force: true }); }
 }

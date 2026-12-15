@@ -8,6 +8,15 @@ function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'balance-'));
   const projects = path.join(dir, 'projects');
   fs.mkdirSync(projects);
+  const extra = path.join(dir, 'extra');
+  fs.mkdirSync(extra);
+  t.mock.method(os, 'hostname', () => 'primary');
+  fs.writeFileSync(path.join(dir, 'balance.json'), JSON.stringify({ primary_host: 'primary', extra_roots: [extra], pull_hosts: ['source'] }));
+  const cache = path.join(dir, 'balance', '.sync-primary', Buffer.from('source').toString('hex'));
+  fs.mkdirSync(cache, { recursive: true });
+  for (const date of ['2026-12-14', '2026-12-15', '2026-12-21']) {
+    fs.writeFileSync(path.join(cache, date + '.json'), JSON.stringify({ host: 'remote', date, final: true, missing: [], buckets: [] }));
+  }
   for (const [k, v] of Object.entries({ BAJZI_METER_DIR: dir, CC_PROJECTS_DIR: projects })) {
     const old = process.env[k]; process.env[k] = v;
     t.after(() => { if (old === undefined) delete process.env[k]; else process.env[k] = old; });

@@ -12,7 +12,6 @@ const U = require('./usage');
 const PROVIDERS = ['claude', 'glm', 'gpt', 'kimi', 'deepseek', 'other', 'unknown'];   // output order; unknown = a limit event with no provider evidence
 const SYNTHETIC = '<synthetic>';
 const KIND_LABEL = 'kind (estimate)';   // the column title wherever a kind is shown: read off the transcript, never a hook fact
-const EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const KEYS = ['input', 'output', 'cache_read', 'cache_write'];
 const HOUR = 3600e3;
 const tokens = () => ({ input: 0, output: 0, cache_read: 0, cache_write: 0 });
@@ -22,7 +21,12 @@ const size = (t) => t.input + t.output + t.cache_write;   // ranks the users ins
 const iso = (t) => new Date(t).toISOString();
 // A time as a Date, a millisecond number or a string (ISO); NaN when it is none of these.
 const ms = (v) => (v instanceof Date ? v.getTime() : typeof v === 'number' ? v : Date.parse(v));
-const isDir = (d) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } };
+function isDir(d) {
+  try {
+    fs.accessSync(d, fs.constants.R_OK | fs.constants.X_OK);
+    return fs.statSync(d).isDirectory();
+  } catch { return false; }
+}
 const mtime = async (p) => { try { return (await fsp.stat(p)).mtimeMs; } catch { return null; } };
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 
@@ -73,12 +77,12 @@ function classifyLimit(o) {
 
 // Session kind from what the transcript itself shows: an estimate, the launchers' env markers never reach it.
 //   file        the transcript path; under a `subagents` directory = a sub-agent
-//   cwd         the session's cwd; entrypoint = its first record that has one; edits = it called an edit tool
-function kindOf({ file, cwd, entrypoint, edits }) {
+//   cwd         the session's cwd; entrypoint = its first record that has one
+function kindOf({ file, cwd, entrypoint }) {
   if (path.basename(path.dirname(file)) === 'subagents') return 'sub-agent';
   const c = String(cwd || '').replace(/\\/g, '/').replace(/\/+$/, '') + '/';
   const headless = /^sdk-/.test(entrypoint || '');
-  if (/(^|\/)(night-runs|wt)\//.test(c)) return headless && !edits ? 'watcher' : 'night-run';
+  if (/(^|\/)(night-runs|wt)\//.test(c)) return 'night-run';
   if (/amy/i.test(c.split('/').filter(Boolean).pop() || '')) return 'amy';
   if (entrypoint === 'cli') return 'interactive-main';
   return headless ? 'headless-main' : 'unknown';
@@ -120,7 +124,7 @@ function addEvent(res, ev, lastModel, o, ts) {
 
 // One transcript: usage, limit events and the signals of its session kind, in file order.
 async function scanFile(file, win, seen, res) {
-  let entrypoint, cwd, edits = false, lastModel = null;
+  let entrypoint, cwd, lastModel = null;
   try {
     await U.eachLine(file, (l) => {
       let o; try { o = JSON.parse(l); } catch { return; }
@@ -129,7 +133,6 @@ async function scanFile(file, win, seen, res) {
       if (!cwd && typeof o.cwd === 'string') cwd = o.cwd;
       const m = o.type === 'assistant' ? o.message : null;
       if (!m || typeof m !== 'object') return;
-      if (!edits && Array.isArray(m.content)) edits = m.content.some((c) => c && c.type === 'tool_use' && EDITS.has(c.name));
       if (typeof m.model === 'string' && m.model && m.model !== SYNTHETIC && !o.isApiErrorMessage) lastModel = m.model;
       const ts = Date.parse(o.timestamp);
       if (!(ts >= win.since) || (win.until !== null && !(ts < win.until))) return;   // an unparsable timestamp is out of the window
@@ -149,8 +152,8 @@ async function scanFile(file, win, seen, res) {
       if (ts >= win.start) { P.measured.msgs++; add(P.measured.tokens, t); }
     });
   } catch { /* unreadable or vanished transcript: skipped */ }
-  // The kind is known only now (edits need the whole file): the file's rows become user rows.
-  const kind = kindOf({ file, cwd, entrypoint, edits });
+  // Group usage by session kind.
+  const kind = kindOf({ file, cwd, entrypoint });
   const agentType = kind === 'sub-agent' ? (readJson(file.replace(/\.jsonl$/, '.meta.json')) || {}).agentType : null;
   const agent_type = typeof agentType === 'string' && agentType ? agentType : null;
   for (const P of Object.values(res.providers)) {
@@ -164,7 +167,7 @@ async function scanFile(file, win, seen, res) {
 }
 
 // Reads the transcript stores `roots` (the default one first, the config's extra roots after it) for the window
-// [since, until) and returns { since, until, measure_start, files, missing_roots, providers }. Records before
+// [since, until) and returns { since, until, measure_start, files, missing_roots, missing_indices, providers }. Records before
 // measure_start are outside `measured`, the only token block pace and reference may read; limit events are not cut by
 // it. Times in, times out: ISO-UTC, `until` null for an open window.
 async function scan({ roots, since, until = null, measure_start = null } = {}) {
@@ -174,10 +177,10 @@ async function scan({ roots, since, until = null, measure_start = null } = {}) {
     throw new Error('scan: since, until and measure_start must be times (Date, milliseconds or an ISO string)');
   }
   const seen = new Set();
-  const res = { since: iso(win.since), until: win.until === null ? null : iso(win.until), measure_start: iso(win.start), files: 0, missing_roots: 0,
+  const res = { since: iso(win.since), until: win.until === null ? null : iso(win.until), measure_start: iso(win.start), files: 0, missing_roots: 0, missing_indices: [],
     providers: Object.fromEntries(PROVIDERS.map((p) => [p, empty()])) };
-  for (const root of roots) {
-    if (!isDir(root)) { res.missing_roots++; continue; }   // a store that is not mounted is seen, never silently empty
+  for (const [i, root] of roots.entries()) {
+    if (!isDir(root)) { res.missing_indices.push(i); res.missing_roots++; continue; }   // a store that is not mounted is seen, never silently empty
     for (const f of await transcripts(root, win.since)) { res.files++; await scanFile(f, win, seen, res); }
   }
   for (const P of Object.values(res.providers)) {
