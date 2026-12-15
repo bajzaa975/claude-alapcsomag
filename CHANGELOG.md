@@ -2,7 +2,7 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
-## Unreleased
+## 1.66.0
 - Added: routing balance scans usage and limit events by subscription, tracks Claude meter history and manual readings, estimates pace to reset and combines daily summaries across machines. Four-hour warning checks and a weekly status with an owner card run on the configured primary machine; answers never change routing.
 - Removed: the GLM percentage target, its alarm and the status-line warning marker.
 
