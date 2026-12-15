@@ -121,6 +121,7 @@ A token-efficient working method for Claude Code and Cowork.
 - **Owner questions rule** — `hooks/node/ask-owner.js`, SessionStart. Only when `ORCH_BUS_PANE` is set (a session
   in an external orchestrator's pane with an `ask_owner` tool), adds the rule that routes every owner question and
   manual owner step through that tool. Silent otherwise; fails open.
+- **Daily balance** — `hooks/node/session-start-balance.js`, SessionStart. Once a day per machine, a detached process writes the balance summary and runs due balance jobs; silent if `~/.claude/bajzi/balance.json` is missing.
 - **Routing health** — `hooks/node/session-start-routing.js`, SessionStart. Prints up to 3 `M<n> FAIL`
   lines from the last 24 h of the current project and runs a once-per-version selftest
   (`worker --routing-selftest`). Silent otherwise; fails open.

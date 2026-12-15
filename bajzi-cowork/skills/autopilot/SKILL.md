@@ -62,7 +62,8 @@ Rules:
    accepts every recommendation, `yes except <n>: <answer>` overrides single rows.
    Give a terse extract of the same in the chat.
    - If `~/.claude/worker-mode` is `glm` and `worker` is on PATH, run `worker --usage
-     <session start ISO>` and include its last two lines under a "Token usage (GLM vs
+     <session start ISO>` and include its last two lines (the Anthropic/GLM split and the GLM
+     share: a measurement only, no target) under a "Token usage (GLM vs
      Anthropic)" heading; skip silently if the command is missing.
    - After writing the report run `node <this skill's dir>/autopilot-state.js off`.
 7. **ROUND 3 (follow-up slice):** this is autopilot's own, owner-pre-authorised step, not a workaround.
