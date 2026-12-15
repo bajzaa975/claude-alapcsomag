@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.67.0
+- Changed: after a plugin update, the next session automatically refreshes the installed router and launchers. You no longer need to rerun `install.sh`. Each replaced file keeps one `.bak` copy.
+
 ## 1.66.1
 - Fixed: weekly routing status accepts 2–8 sentences and one closing question, explains unavailable assessments and clarifies zero measured usage. Pace lines distinguish a missing projection from a missing reference. Merged model counts remain writable.
 
