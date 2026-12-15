@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/node/session-start-routing.js\"",
+            "command": "node --require \"${CLAUDE_PLUGIN_ROOT}/hooks/node/session-start-balance.js\" \"${CLAUDE_PLUGIN_ROOT}/hooks/node/session-start-routing.js\"",
             "timeout": 5
           }
         ]
