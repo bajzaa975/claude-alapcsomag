@@ -143,7 +143,7 @@ test('BRIEF §5 auth sentence cites NIGHT-RULES sections that ARE forbidden stor
 test('multi-day: launch.sh and the watcher relaunch line pin --date next to an absolute deadline', () => {
   const out = LAUNCH.split('{{DEADLINE}}').join('2026-10-07 05:30').split('{{RUN_DATE}}').join('2026-10-04');
   has(out, '--deadline "2026-10-07 05:30" --date "2026-10-04"');
-  has(SKILL, '--deadline "<DEADLINE>" --date "<RUN_DATE>"');
+  has(read('render', 'relaunch.txt'), '--deadline "<DEADLINE>" --date "<RUN_DATE>"');
 });
 
 test('multi-day relaunch: SUPERVISE-PROMPT drops the bare HH:MM claim; PHASE D says how relaunch works after midnight', () => {

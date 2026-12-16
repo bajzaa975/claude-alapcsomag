@@ -70,8 +70,10 @@ wait. Skip archive tags on origin. Continue an existing story worktree, reuse
 its local branch if present, otherwise create it from local `{{BASE_BRANCH}}`.
 Reviewers use `git diff {{BASE_BRANCH}}...HEAD` in the story worktree.
 
-Only when the story is BOTH review-green AND its tests green: if behind, rebase
-the story branch onto local `{{BASE_BRANCH}}`. Re-run the tests after a rebase;
+Only when the story is BOTH review-green AND its tests green: if behind, run
+`/usr/bin/git -C {{NIGHT_DIR}}/wt/<id> merge {{BASE_BRANCH}}`. On conflict run
+`/usr/bin/git -C {{NIGHT_DIR}}/wt/<id> merge --abort` and end `open` with
+`reason=merge-forbidden`. Re-run the tests after a merge;
 red means do not merge. Then run this as its own Bash call, substituting the
 story branch name:
 `/usr/bin/git -C {{BASE}} fetch . <story-branch>:{{BASE_BRANCH}}`

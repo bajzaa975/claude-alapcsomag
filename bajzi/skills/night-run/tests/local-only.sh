@@ -58,7 +58,8 @@ check $? 'no gh or remote Git commands or tracking refs'
 
 prompt(){ prompt_for S1 slug criteria /night/BRIEF-S1.md 1800000000 1799999900 600; }
 out=$(prompt)
-[[ $out == *"/usr/bin/git -C $BASE fetch . feat/nrt-S1-slug:main"* && $out == *'merge-base --is-ancestor feat/nrt-S1-slug main'* && $out != *'gh pr'* && $out != *'origin/'* ]]
+[[ $out == *"/usr/bin/git -C $NIGHT_DIR/wt/S1 merge main"* && $out == *"merge --abort"*'reason=merge-forbidden'*'re-run the tests'* && $out != *rebase* &&
+   $out == *"/usr/bin/git -C $BASE fetch . feat/nrt-S1-slug:main"* && $out == *'merge-base --is-ancestor feat/nrt-S1-slug main'* && $out != *'gh pr'* && $out != *'origin/'* ]]
 check $? 'local prompt specifies the fast-forward and verification without remote commands'
 # SHA-256 of the original GitHub prompt, including its final newline, at fixed times in UTC.
 digest=$(PROJECT=fixture REPO=org/project REQUIRED_CHECK=CI BRANCH_PREFIX=test NIGHT_DIR=/night BASE=/base CI_WAIT_MINUTES=45 GIT_USER_NAME=Test GIT_USER_EMAIL=test@example.invalid LOCAL_ONLY=0 prompt | sha256sum)

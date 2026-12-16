@@ -460,7 +460,7 @@ triage_check(){
   # awk, not sed: the event and the facts hold newlines and arbitrary characters.
   local prompt
   prompt=$(awk -v ev="new terminal rows in state.txt:
-$new" -v fa="$facts" '{ gsub(/\{\{EVENT\}\}/, ev); gsub(/\{\{FACTS\}\}/, fa); print }' "$TRIAGE_BRIEF")
+$new" -v fa="$facts" '{ gsub(/\{\{EVENT\}\}|@NIGHT_EVENT@/, ev); gsub(/\{\{FACTS\}\}|@NIGHT_FACTS@/, fa); print }' "$TRIAGE_BRIEF")
   say "TRIAGE tick: $(printf '%s' "$new" | tr '\n' ';')"
   # Never unsandboxed: cwd = BASE and the project's settings (its deny list) passed explicitly, both
   # checked before claude starts; then tick_scan (tick-lib.sh) checks the init record. Fail closed throughout.

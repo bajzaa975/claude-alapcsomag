@@ -241,6 +241,8 @@ only where the `owner/name` value is wanted. There is no third spelling.
    Then fill in every `<...>` with a value you RESOLVED, and say where each came from, and
    write `NIGHT_DIR` and `BASE` as literal absolute paths, `$HOME` expanded (PHASE C copies
    both into rules that match raw text, so a `$HOME` left in the file would match nothing):
+   For `LOCAL_ONLY=1` use the configured local checkout and local base branch; `REPO` and
+   `REQUIRED_CHECK` may be `-`. Skip remote discovery and remote follow-ups. Otherwise take
    `REPO` and `BASE_BRANCH` from `gh repo view --json nameWithOwner,defaultBranchRef`;
    `NIGHT_DIR` from the template's own convention; `BASE` from the existing checkout of
    `REPO` on this machine — find it, do not guess it:
@@ -312,7 +314,11 @@ only where the `owner/name` value is wanted. There is no third spelling.
    never delete it yourself. **`RUNNER ALIVE`** — a run for this project is live: STOP. This
    is also exactly the case step 1 cannot see on its own when the runner was started as
    `NIGHT_CONFIG=… bash ./run.sh`.
-3. **Git.** Quote the path exactly as written — the allowlist's scoped `-C` rules match the
+3. **Git.** For `LOCAL_ONLY=1` skip both fetches below and use `refs/heads/<BASE_BRANCH>`
+   instead of `origin/<BASE_BRANCH>` for checkout and rev-parse. Require the same clean
+   tracked tree and record the local branch SHA. Skip remote checks throughout the plan;
+   use the local base for the smoke worktree too. For `LOCAL_ONLY=0` follow the remote steps.
+   Quote the path exactly as written — the allowlist's scoped `-C` rules match the
    raw command text, and a bare or differently quoted path falls through to the classifier:
 
    ```bash
@@ -357,7 +363,8 @@ only where the `owner/name` value is wanted. There is no third spelling.
    and is never a deployed tree or a `REPO` coordinate.)
 4. **Disk.** `df -BG --output=avail "<BASE>" | tail -1` must be at or above `DISK_FLOOR_GB`
    from `config.env` — a build cache can fill the runner host's root.
-5. **Is the base branch red?** The latest `REQUIRED_CHECK` run on the base branch:
+5. **Is the base branch red?** For `LOCAL_ONLY=1` skip this entire step: no `gh run list`,
+   no REQUIRED_CHECK gate. Otherwise check the latest `REQUIRED_CHECK` run on the base branch:
    `gh run list -R <REPO> --branch <BASE_BRANCH> --limit 3 --json name,conclusion,event`.
    Red = the top blocker; do not queue filler work around a red base.
 
@@ -622,37 +629,77 @@ story slot a real backlog item needed. Do not scan for them.
   `date -d` there; on a UTC host a `2026-10-07 05:30` deadline is 05:30 UTC, whatever the
   owner's own zone): launch time plus the queued estimate, or, when that does not fit one
   night, a multi-day deadline that covers it. The owner confirms or changes it at the
-  PHASE D gate. Write `WATCH_MAX_RESTARTS` into `config.env` for this run length,
+  PHASE D gate. The renderer writes `WATCH_MAX_RESTARTS` into `config.env` for this run length,
   `max(2, ceil(run_hours / 12))` with `run_hours` = deadline minus launch time in hours, as
   `WATCH_MAX_RESTARTS="<n>"   # max(2, ceil(run_hours / 12)), run_hours=<h>` —
   replacing an existing uncommented `WATCH_MAX_RESTARTS=` line, never adding a second (an
-  8-hour night gives 2; a ~3-day run gives 6). Do it before `SUPERVISE-PROMPT.md` is
+  8-hour night gives 2; a ~3-day run gives 6). This runs before `SUPERVISE-PROMPT.md` is
   rendered below, which reads it.
 
-PHASE A step 0 already created the run directory and `config.env`; re-assert the directory
-here (`mkdir -p` is idempotent) so this phase still works when step 0's output is out of
-sight. NOTHING ELSE creates it. `config.env` says `NIGHT_DIR` "must
-already exist", and `launch.sh` (PHASE E) opens `logs/console.log` for the runner's output
-in the launching shell (your Bash tool call), so `logs/` should be there before it runs (`launch.sh` also runs
-`mkdir -p`, belt and braces):
+**Write the judgment inputs, then run the shared renderer.** Never render a template by hand.
+PHASE A must have passed, including the fresh BASE checkout. Work under `<NIGHT_DIR>` from
+`config.env`; create `render-inputs/` if absent. Rewrite these files for this plan:
+
+- `queue.txt`, one line per story in exactly the format the runner parses (`#` starts a
+  comment): `<id>|<slug>|<needs>|<note>`.
+  `<slug>`: lowercase, hyphenated, <= 5 words (it becomes `<BRANCH_NAMESPACE>/<BRANCH_PREFIX>-<id>-<slug>`, namespace default `feat`).
+  `<needs>`: `-` for none, otherwise the NUMBER of a PR that must be MERGED first. For `LOCAL_ONLY=1` use the prerequisite story id instead.
+  `<note>`: the acceptance criteria, one line — the reviewer is given this verbatim, so it
+  may NEVER be empty and never `-` (that is the needs column's "none" value, not this
+  one's; run.sh rejects such a line at parse time as `BLOCKED-criteria` and the story never
+  runs). Pipes inside the note are fine here — `IFS='|' read -r id slug needs note` lets the
+  note absorb every remaining pipe intact; they are a problem only in the table below.
+  **Name mapping, deliberate, do not "correct" either side:** the 4th FIELD of `queue.txt` is
+  called `<note>` because that is the name `run.sh` parses it under
+  (`IFS='|' read -r id slug needs note`, and its block message calls it "the 4th column"), but
+  in the rendered `{{QUEUE_TABLE}}` that same field is the column headed **`criteria`** —
+  which is the header the brief's eight "acceptance-criteria cell" / "criteria column"
+  references resolve against. `queue.txt` keeps `note`; the markdown header says `criteria`.
+- `render-inputs/addon-rules.md`: the collected `addon-brief` bodies verbatim in `ADDON_SKILLS`
+  order, separated by one blank line. Remove any earlier file when none: `(no add-on rules)`.
+- `render-inputs/settings-judgment.json`: write a JSON object with `nightrules_sha256` (the
+  lowercase SHA-256 of the exact `docs/NIGHT-RULES.md` bytes on PHASE A's night/base branch),
+  `deny` (a nonempty array of final permission strings) and `allow` (an array, possibly empty).
+  Read sections 1, 3 and 7 again now. Translate the paths and PR exclusions below. Include
+  the docker choice according to section 7 (the post-render step enforces the same choice)
+  and every add-on allow from PHASE A's `addon-allow.txt`, verbatim. Never put template
+  markers in the judgment. The renderer always unions `render/baseline-deny.json` into deny.
+  Only a caller with byte-identical template section 3 may omit the file entirely.
+
+- ONE `Edit(<glob>)` deny line per forbidden path in `docs/NIGHT-RULES.md` section 3, and
+  one `Read(<glob>)` deny line per secret file. This translation is section 3's ONLY
+  enforcement channel — sections 1, 5 and 6 are wired into the brief, section 3 is prose
+  until you turn it into rules. Env files are denied by explicit name (`.env`, `.env.local`,
+  `.env.*.local`, `.env.production*`, `.env.development*`, `.env.test*`, `.env.staging*`),
+  never `.env.*`, which also denies the tracked `.env.example`. Never write a `[!x]` class:
+  measured on Claude Code 2.1.288, `.env.[!e]*` denied `.env.example` and allowed `.env.local`.
+- The deployed-tree lines: the real path, or delete them. In a file rule a single leading
+  `/` is resolved relative to `<BASE>` and therefore matches NOTHING; write `~/...` for
+  home paths and a DOUBLED `//...` for anything else.
+- `<PR number the run must never merge>` from NIGHT-RULES section 1, or delete the line.
+- Do not copy `<addon-allow: ...>`: the renderer writes `addon-allow.txt` from `allow`,
+  appending its rules last, after docker normalization. A deny always beats an add-on allow.
+
+Run this on EVERY plan, with the absolute deadline and the date of the night being planned:
 
 ```bash
-mkdir -p ~/night-runs/<project>/logs
+bash "${CLAUDE_PLUGIN_ROOT%/}/skills/night-run/render.sh" --config "<NIGHT_DIR>/config.env" --deadline "<DEADLINE>" --date "<RUN_DATE>"
 ```
 
-Everything below that reads a file of BASE (`docs/NIGHT-RULES.md` for `{{NIGHT_RULES}}`, the
-section-3 and section-7 rulings, the rules check) reads the `night/base-<stamp>` branch PHASE A
-step 3 created from a fresh `origin/<BASE_BRANCH>`, never the tree BASE happened to hold. If
-that step did not run or was a BLOCKER, render nothing from BASE.
+Any nonzero exit is a BLOCKER: do not launch or use earlier files. Exit 3 requires interactive
+judgment again, never just a digest edit. On success check the printed docker choice against
+section 7 and use `rules rc=0` and `supset rc=0` at PHASE D. The following describes what
+`render.sh` does, not steps for the model to repeat. It refreshes BASE as in PHASE A step 3,
+writes `render-base.sha` and stages the complete render before publishing it.
 
-**Saver level L2/L3: a GLM night.** Re-use the level PHASE A step 8 resolved with
+**Saver level L2/L3: a GLM night.** The renderer resolves the same level PHASE A step 8 resolved with
 `saver_resolve` (`SAVER_LEVEL`). At L2/L3 (`glm`/`tight`, the level PHASE A step 8 resolved) every
 story must run on GLM, or `run.sh` starts `claude` and the whole night bills Anthropic (a night at
 L2 launched with plain `claude` shows only Anthropic requests and no GLM ones in `worker --usage`,
 a GLM share of 0%; the share is a measurement only, nothing alarms on it).
-Edit `<NIGHT_DIR>/config.env` before anything reads it below, setting four keys at EVERY level, so
+It edits `<NIGHT_DIR>/config.env` before anything reads it below, setting four keys at EVERY level, so
 a night at L0/L1 never inherits the GLM values an earlier L2/L3 plan left in the persistent file.
-For each key replace its uncommented line when there is one, or append one when there is none
+For each key it must replace its uncommented line when there is one, or append one when there is none
 (config.env.tmpl carries `CLAUDE_BIN`, `WATCH_TRIAGE` and `SUPERVISE` only commented out); never a
 second line for a key, so a re-render is idempotent. L2/L3 values:
 
@@ -677,26 +724,10 @@ the L2/L3 render added, put back each `# was-` line that is not `none` as the ow
 The BRIEF.md render below takes the GLM delegation variant at L2/L3 and the Claude-tier variant at
 L0/L1.
 
-At L2/L3 the settings must also make the no-merge rule mechanical, because the runner's own story
-prompt still orders a squash-merge once review-green and CI-green. After the settings post-render
-step below, run this once per render (it is idempotent):
+At L2/L3 only, after the rules check and before `supervise.settings.json`, `render/glm_deny.py`
+must strip every `gh pr merge` allow rule and deny `"Bash(gh pr merge:*)", "Bash(*gh pr merge*)"`.
 
-```bash
-python3 - ~/night-runs/<project>/settings.local.json <<'GLMDENY'
-import json, sys
-f = sys.argv[1]
-s = json.load(open(f, encoding="utf-8"))
-p = s["permissions"]
-p["allow"] = [r for r in p["allow"] if "gh pr merge" not in r]
-p["deny"] += [r for r in ("Bash(gh pr merge:*)", "Bash(*gh pr merge*)") if r not in p["deny"]]
-json.dump(s, open(f, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
-GLMDENY
-```
-
-That is: strip every `gh pr merge` allow rule and deny `"Bash(gh pr merge:*)", "Bash(*gh pr merge*)"`. Run it
-before `supervise.settings.json` is written; at L0/L1 do not run it.
-
-Then write into `~/night-runs/<project>/`:
+**Generated outputs and checks:**
 
 - `launch.sh`, rendered from `templates/launch.sh.tmpl` into `<NIGHT_DIR>/launch.sh` on EVERY
   plan, overwriting an old one: a launch.sh left over from an earlier night points at that
@@ -713,15 +744,6 @@ Then write into `~/night-runs/<project>/`:
   RUN_SH="${CLAUDE_PLUGIN_ROOT%/}/skills/night-run/run.sh"
   case "$RUN_SH" in /*) :;; *) echo "BLOCKER: RUN_SH is not absolute: '$RUN_SH'";; esac
   [ -f "$RUN_SH" ] || echo "BLOCKER: run.sh not found: $RUN_SH"
-  python3 - "${CLAUDE_PLUGIN_ROOT%/}/skills/night-run/templates/launch.sh.tmpl" "<NIGHT_DIR>/launch.sh" \
-    "$RUN_SH" "<PROJECT>" "<BASE>" "<NIGHT_DIR>" "<DEADLINE>" "<RUN_DATE>" <<'PY'
-  import sys
-  tmpl, out, run_sh, project, base, night, deadline, run_date = sys.argv[1:9]
-  src = open(tmpl).read()
-  for k, v in (('RUN_SH', run_sh), ('PROJECT', project), ('BASE', base), ('NIGHT_DIR', night), ('DEADLINE', deadline), ('RUN_DATE', run_date)):
-      src = src.replace('{{%s}}' % k, v)   # str.replace: both sides literal
-  open(out, 'w', newline='\n').write(src)
-  PY
   ```
 
   Check it, and refuse a launch.sh that fails any line (every line is a PHASE D gate item,
@@ -739,48 +761,15 @@ Then write into `~/night-runs/<project>/`:
 
   A launch.sh whose RUN_SH does not exist, or differs from the current plugin root, is
   re-rendered, never edited by hand and never handed to the owner.
-- `queue.txt`, one line per story in exactly the format the runner parses (`#` starts a
-  comment): `<id>|<slug>|<needs>|<note>`.
-  `<slug>`: lowercase, hyphenated, <= 5 words (it becomes `<BRANCH_NAMESPACE>/<BRANCH_PREFIX>-<id>-<slug>`, namespace default `feat`).
-  `<needs>`: `-` for none, otherwise the NUMBER of a PR that must be MERGED first.
-  `<note>`: the acceptance criteria, one line — the reviewer is given this verbatim, so it
-  may NEVER be empty and never `-` (that is the needs column's "none" value, not this
-  one's; run.sh rejects such a line at parse time as `BLOCKED-criteria` and the story never
-  runs). Pipes inside the note are fine here — `IFS='|' read -r id slug needs note` lets the
-  note absorb every remaining pipe intact; they are a problem only in the table below.
-  **Name mapping, deliberate, do not "correct" either side:** the 4th FIELD of `queue.txt` is
-  called `<note>` because that is the name `run.sh` parses it under
-  (`IFS='|' read -r id slug needs note`, and its block message calls it "the 4th column"), but
-  in the rendered `{{QUEUE_TABLE}}` that same field is the column headed **`criteria`** —
-  which is the header the brief's eight "acceptance-criteria cell" / "criteria column"
-  references resolve against. `queue.txt` keeps `note`; the markdown header says `criteria`.
 - `WATCHER-BRIEF.md`, rendered from `templates/WATCHER-BRIEF.md.tmpl` into the night dir: substitute
   `{{PROJECT}}` (config), `{{RUNNER}}` = `run.sh`, `{{RUN_DIR}}` = the night dir, `{{RUN_LOG}}` =
   `<night dir>/logs/runner.log`, `{{TERMINAL_LINE_REGEX}}` = `^\S+ (merged|open|parked|blocked|DEFERRED-\S+) `,
   `{{PROMPT_TEMPLATE}}` = `run.sh prompt_for` (say so; it is not a file), `{{LAUNCH_LINE}}` = the runner-only
-  command (`for v in $(compgen -e); do case "$v" in ANTHROPIC_*|CC_ROUTER_*|CC_WORKER_MODE|CLAUDE_CODE_SUBAGENT_MODEL|CLAUDECODE|CLAUDE_CODE_SESSION_ID|CLAUDE_CODE_BRIDGE_SESSION_ID|CLAUDE_CODE_MESSAGING_SOCKET|CLAUDE_CODE_MESSAGING_TOKEN|CLAUDE_CODE_CHILD_SESSION|CLAUDE_CODE_SESSION_ATTENDED|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_EXECPATH|CLAUDE_PID|CLAUDE_EFFORT|BAJZI_SESSION_LEVEL|BAJZI_SPLIT|BAJZI_SANDBOX) unset "$v";; esac; done; CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=3600000 setsid nohup bash "<RUN_SH>" --config "<NIGHT_DIR>/config.env" --deadline "<DEADLINE>" --date "<RUN_DATE>" </dev/null >> "<NIGHT_DIR>/logs/console.log" 2>&1 &`, the same RUN_SH
-  as launch.sh and the same env scrub, character for character: a triage or supervisor tick is a Claude session, and the relaunched runner must not inherit its identity; never `launch.sh`, which is the PHASE E launch command and re-installs settings), `{{LEVEL}}` = 0, `{{STATE_FILE}}` = `<night dir>/night-watch-state.md`, `{{SUMMARY_FILE}}` =
-  `<night dir>/lessons/<RUN_DATE>/night-watch-summary.md` (`<RUN_DATE>` = launch.sh's `{{RUN_DATE}}`; one file per night, so
-  radar sees every night's Lessons; the watcher's Write creates the directory), `{{ESCALATION_MODEL}}` = entry [0] of the reviewer allow-list,
-  `{{ALLOWLIST}}` = the four lines below verbatim. Leave `{{EVENT}}` and `{{FACTS}}` in place: the
-  watchdog fills them per tick.
-  ```
-  - at L0: edit the session prompt template for the NEXT stories (log the diff), relaunch the runner from
-    the launch line minus finished stories, `claude -p --resume <id>` a session that exited cleanly without
-    its RESULT line (one time, 10 min cap), kill a session older than 45 min that is provably stuck.
-  - at L2/L3: read-only plus messaging; a guard-file edit would park the sprint.
-  - always: when the tree has tracked changes and no story session is running, FIRST, list the paths in
-    both `git diff --cached --name-only` and `git diff --name-only` (staged content the worktree no longer
-    holds); if any, leave the tree as it is and ESCALATE naming them. Else run `mkdir -p
-    runtime/handoff` (`--output` never creates folders), then save them with `git diff HEAD --binary
-    --output=runtime/handoff/night-watch-orphan-<YYYYMMDD-HHMMSS>.patch`; restore the tree
-    (`git restore --source=HEAD --staged --worktree -- :/`) only when the facts line says `live sessions in base: 0`
-    AND, right before restoring, `node <plugin root>/lib/live-sessions.js <BASE> --exclude-file <night dir>/tick-sids`
-    exits 0 (the facts name the plugin root and the tick sids file; never restore on exit 2), and only after
-    the patch is non-empty and `git apply --check -R <patch>` passes; otherwise save the patch as above, leave the tree as it is, and ESCALATE naming the live sessions; log the recover command `git apply --index <patch>`; if any step fails,
-    leave the tree as it is and ESCALATE; never stash, reset, checkout, push or touch main.
-  - never: runner scripts, hooks, settings, `.git/**`, review-queue ledger, a session under 45 min.
-  ```
+  command in `render/relaunch.txt`, with the same scrub loop and pinned date as launch.sh,
+  never launch.sh itself. `{{LEVEL}}` = 0. `{{STATE_FILE}}` = `<NIGHT_DIR>/night-watch-state.md`,
+  `{{SUMMARY_FILE}}` = `<NIGHT_DIR>/lessons/<RUN_DATE>/night-watch-summary.md`.
+  `{{ESCALATION_MODEL}}` is entry [0] of the reviewer allow-list. `{{ALLOWLIST}}` comes from
+  `render/allowlist.md`. The watcher fills `@NIGHT_EVENT@` and `@NIGHT_FACTS@` per tick.
 - `SUPERVISE-PROMPT.md`, rendered from `templates/SUPERVISE-PROMPT.md.tmpl` into
   `<NIGHT_DIR>/SUPERVISE-PROMPT.md` on EVERY plan (the 30-minute supervisor, PHASE E, reads it per
   tick). Literal `str.replace`, like `launch.sh`: `{{PROJECT}}`, `{{NIGHT_DIR}}`, `{{BASE}}`,
@@ -794,7 +783,7 @@ Then write into `~/night-runs/<project>/`:
   (`SUPERVISE MISCONFIGURED ... missing or unrendered`), so the supervisor would do nothing all night.
 - `BRIEF.md`, rendered from `templates/BRIEF.md.tmpl` in three steps, in this order.
 
-  **1. Substitute these EIGHTEEN placeholders, and only these eighteen.**
+  **1. Literal substitution.** `{{LOCAL_ONLY_RULES}}` comes from the matching LOCAL_ONLY variant.
   `{{PROJECT}} {{REPO}} {{BASE}} {{BASE_BRANCH}} {{BRANCH_PREFIX}} {{NIGHT_DIR}} {{MODEL}}
   {{REQUIRED_CHECK}} {{PER_STORY_TIMEOUT}} {{BRANCH_NAMESPACE}}` come from the same-named `config.env` fields
   (`BRANCH_NAMESPACE` is optional: `feat` when unset);
@@ -811,33 +800,11 @@ Then write into `~/night-runs/<project>/`:
   (the indent of continuation lines inside the block is part of it); copy it verbatim,
   and substitute these two FIRST, so the `{{MODEL}}` inside them is filled by the same pass;
   `{{QUEUE_TABLE}}` is the ordered queue as a markdown table whose header row is exactly
-  `| id | size | needs | criteria |` —
+  `| id | size | needs | criteria |` (the queue carries no sizes, so unsized = M) —
   **escape every `|` inside a cell as `\|`**. Criteria routinely contain pipes
   (`sort -u | wc -l`, a literal `a|b`), and one unescaped pipe splits the row: such a
   row renders SIX cells instead of four, with the criteria cell ending mid-word at
   ``Export must emit `a`` — and a reviewer grading that fragment returns a genuine pass.
-
-  **HOW to substitute — `{{NIGHT_RULES}}` is a whole FILE BODY, not a word** (and so is
-  `{{ADDON_RULES}}`: same method, same literal replace). A
-  `sed 's|…|…|'` cannot carry it: the body has NEWLINES (sed's replacement text is one
-  line), and a `&` or a `\1` anywhere in the rules re-inserts the match instead of itself —
-  `run.sh` carries a `sed_repl` escaper for exactly this class of bug. Render the whole file
-  with LITERAL string replacement instead, which has no metacharacters at all:
-
-  ```bash
-  python3 - ~/night-runs/<project>/BRIEF.md <BASE>/docs/NIGHT-RULES.md <<'PY'
-  import sys
-  brief, rules = sys.argv[1], sys.argv[2]
-  body = open(rules).read()                   # verbatim: newlines, &, backslashes and all
-  src  = open(brief).read()
-  assert src.count('{{NIGHT_RULES}}') == 1, 'expected exactly one {{NIGHT_RULES}}'
-  src = src.replace('{{NIGHT_RULES}}', body)  # str.replace: BOTH sides literal
-  # ... {{ADDON_RULES}} the same way (the joined addon-brief blocks, or '(no add-on rules)'),
-  # then the other fourteen single-line values exactly the same way, e.g.
-  # src = src.replace('{{PROJECT}}', project)
-  open(brief, 'w').write(src)
-  PY
-  ```
 
   **These FIVE are RUNNER-OWNED: DO NOT SUBSTITUTE THEM, and never invent values.**
   `{{STORY_DEADLINE_EPOCH}} {{STORY_FINALIZE_EPOCH}} {{CI_WAIT_MINUTES}} {{GIT_USER_NAME}}
@@ -850,53 +817,11 @@ Then write into `~/night-runs/<project>/`:
   (default 45) and from nowhere else: the runner never reads `docs/NIGHT-RULES.md`, so a
   CI-wait number written there is silently ignored.
 
-  **2. Strip the renderer-only comment block.** The template opens with an HTML
-  comment addressed to you, which tells the reader "THE SKILL STRIPS THIS ENTIRE COMMENT AT
-  RENDER TIME" — a sentence that is false unless you actually do it, at the top of a file
-  the session is ordered to obey literally. The block starts on line 1 and ends on its own
-  `-->` line; `1,/re/d` stops at the FIRST match, so this is non-greedy by construction:
+  **2. Strip the opening comment.** Require `<!--` on line 1, then `sed -i '1,/^-->[[:space:]]*$/d'`.
+  **3. Gate by token.** Any `{{...}}` other than the five runner tokens blocks publication.
 
-  ```bash
-  head -1 ~/night-runs/<project>/BRIEF.md            # must print exactly: <!--
-  sed -i '1,/^-->[[:space:]]*$/d' ~/night-runs/<project>/BRIEF.md
-  head -3 ~/night-runs/<project>/BRIEF.md            # must now start with "# <project> night run"
-  ```
-
-  If `head -1` is not `<!--`, the template changed: STOP and report it, do not improvise a
-  different strip.
-
-  **3. GATE on leftover placeholders — this check lives HERE and nowhere else.** The story
-  session must not do it (a session cannot tell a render bug from its own instructions, and
-  a self-check it can satisfy by quitting ends every night in 30 seconds), and run.sh only
-  makes it fatal for its own per-story render. Nothing is launched until this prints
-  nothing:
-
-  ```bash
-  /usr/bin/grep -o '{{[A-Za-z_0-9]\+}}' ~/night-runs/<project>/BRIEF.md | sort -u \
-    | /usr/bin/grep -vx '{{\(STORY_DEADLINE_EPOCH\|STORY_FINALIZE_EPOCH\|CI_WAIT_MINUTES\|GIT_USER_NAME\|GIT_USER_EMAIL\)}}'
-  ```
-
-  Match by TOKEN (`grep -o`), never by line: a line that carries a real leftover next to a
-  runner-owned one would be filtered away whole. The character class includes digits on
-  purpose. To locate a token the gate printed: `/usr/bin/grep -n '{{NAME}}' .../BRIEF.md`.
-
-  Any line of output is a RENDER BUG: fix it and re-render. Do not proceed to PHASE D, do
-  not hand the file to the owner, and never "explain" a leftover token in the gate summary.
-  The five runner-owned names are the only exemption. A surviving `{{NIGHT_RULES}}` is
-  almost always a BROKEN SUBSTITUTION, not a bad scaffold: `NIGHT-RULES.md.tmpl` spells that
-  name WITHOUT its braces on purpose, so a freshly scaffolded project file CANNOT carry the
-  token. Re-do step 1 with the literal-replace method above — a `sed` that met the body's
-  newlines or an `&` is the usual cause. Check the project's own file only after that, and
-  only because an OLD hand-edited one may still carry it:
-  `/usr/bin/grep -n '{{NIGHT_RULES}}' <BASE>/docs/NIGHT-RULES.md` — a hit there does
-  re-inject a live placeholder, and must be deleted from the project's file.
-
-`config.env` is NOT rendered here — PHASE A step 0 created and validated it, because steps
-3-5 and the eighteen placeholders above read it. If it is still missing at this point, step 0
-was skipped: go back and do it, do not improvise values. Render only
-`settings.local.json`, from `templates/settings.local.json.tmpl`, for PHASE E to install.
-The JSON template is NOT copy-ready and its own `_comment_placeholders` says what it needs:
-
+- `settings.local.json` from `templates/settings.local.json.tmpl` for PHASE E to install.
+  The renderer substitutes these in the permissions, not the explanatory comments:
 - `<BASE_BRANCH>` and `<BRANCH_PREFIX>` from `config.env`, `<BRANCH_NAMESPACE>` from its optional
   `BRANCH_NAMESPACE` (`feat` when unset), `<project>` from `PROJECT`, and
   `<NIGHT_DIR>` / `<BASE_DIR>` from `config.env`'s `NIGHT_DIR` and `BASE` — ABSOLUTE, no
@@ -906,26 +831,16 @@ The JSON template is NOT copy-ready and its own `_comment_placeholders` says wha
 - `<CI_TAIL_SH>` = exactly the value `{{CI_TAIL_SH}}` renders to in `BRIEF.md` (the absolute
   `ci-tail.sh` path). The ci-tail allow names that one script, quoted as the brief writes it; its
   only `*` is the run-id argument, so `bash -c ... ci-tail.sh` or another `*ci-tail.sh` never matches.
-- ONE `Edit(<glob>)` deny line per forbidden path in `docs/NIGHT-RULES.md` section 3, and
-  one `Read(<glob>)` deny line per secret file. This translation is section 3's ONLY
-  enforcement channel — sections 1, 5 and 6 are wired into the brief, section 3 is prose
-  until you turn it into rules. Env files are denied by explicit name (`.env`, `.env.local`,
-  `.env.*.local`, `.env.production*`, `.env.development*`, `.env.test*`, `.env.staging*`),
-  never `.env.*`, which also denies the tracked `.env.example`. Never write a `[!x]` class:
-  measured on Claude Code 2.1.288, `.env.[!e]*` denied `.env.example` and allowed `.env.local`.
-- The deployed-tree lines: the real path, or delete them. In a file rule a single leading
-  `/` is resolved relative to `<BASE>` and therefore matches NOTHING; write `~/...` for
-  home paths and a DOUBLED `//...` for anything else.
-- `<PR number the run must never merge>` from NIGHT-RULES section 1, or delete the line.
-- `<addon-allow: ...>` (the last `allow` line): delete it. The add-on rules are not rendered
-  here: the post-render step below appends every rule of `<NIGHT_DIR>/addon-allow.txt`
-  (PHASE A step 9) to `permissions.allow` LAST, after its docker step, so that step can never
-  strip them, on a re-run either. They go into `permissions.allow` only and never remove, edit
-  or reorder a deny. A deny always beats an add-on allow; the rules check refuses only the
-  listed shapes and cannot judge how wide a rule is in general; therefore PHASE D shows every
-  add-on rule verbatim and the user decides. The shapes are listed under "Add-on skills".
+  The local-only allow applies only with `LOCAL_ONLY=1`; the local merge, abort and diff
+  rules are exact per story id. The post-render step and rules check use `render/nr_rules.py`.
 
-Then run the post-render step. It does four mechanical things in place, after the section-3
+- `<addon-allow: ...>` (the last `allow` line) is removed. The renderer appends every rule of
+  `<NIGHT_DIR>/addon-allow.txt` (PHASE A step 9) to `permissions.allow` LAST, after its docker step.
+  They go into `permissions.allow` only and never remove, edit or reorder a deny. A deny always beats
+  an add-on allow; the rules check refuses only the listed shapes and cannot judge how wide a rule is
+  in general; therefore PHASE D shows every add-on rule verbatim and the user decides.
+
+Then run the post-render step (automatic in `render.sh`). It does four mechanical things in place, after the section-3
 lines are in: (1) Story worktrees: a repo-relative `Edit(<glob>)`/`Read(<glob>)` deny
 resolves against the session cwd (`BASE`), but stories work in `<NIGHT_DIR>/wt/<id>`, so
 every repo-relative one (its glob does not start with `~` or `/`; a leading `./` is dropped)
@@ -961,102 +876,7 @@ arguments before the add-on file, and an id outside run.sh's rule (`[A-Za-z0-9._
 added later has no rules and falls through to the auto-mode classifier. (4) Last,
 every rule of `<NIGHT_DIR>/addon-allow.txt` not yet in `permissions.allow` is appended to it,
 AFTER the docker step, which strips every allow naming docker and would otherwise strip an
-add-on rule such as `Bash(mytool --no-docker *)`. Both snippets import the shared helpers from
-`nr_rules.py`, written first:
-
-```bash
-cat > ~/night-runs/<project>/nr_rules.py <<'NRLIB'
-# Shared by the PHASE C post-render step and the rules check, so the two cannot drift apart.
-import re
-BLANKET = ("Bash(*docker *)", "Bash(*docker-compose*)")   # the template's docker denies, kept for `docker: denied`
-def repo_relative(r):  # Edit(<glob>)/Read(<glob>) not starting with ~ or / -> (kind, glob without a leading ./), else None
-    m = re.fullmatch(r"(Edit|Read)\(([^~/].*)\)", r)
-    return m and (m[1], m[2][2:] if m[2].startswith("./") else m[2])
-def mirror(kind, night, g):  # the story-worktree mirror; a slash-less glob matches at any depth, so it keeps that via **/
-    return "%s(/%s/wt/*/%s%s)" % (kind, night, "" if "/" in g.rstrip("/") else "**/", g)
-NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
-def never_stop(line):  # section 7 "Never stop or restart" line -> (names, items with no valid name)
-    names, bad = [], []
-    for item in re.split(r",(?=(?:[^`]*`[^`]*`)*[^`]*$)(?![^()]*\))", line):  # no split inside a (note) or `span`
-        item = item.strip()
-        core = re.sub(r"\([^()]*\)", " ", item)     # a (note) is dropped first, backticks inside it included
-        ticks = re.findall(r"`([^`]*)`", core)
-        rest = re.sub(r"`[^`]*`", " ", core).strip(" `.,;:!?")
-        if ticks:   # every backticked token is a name; outside them only separators may stand
-            ws = [w for t in ticks for w in re.split(r"[\s,/]+", t) if w]
-            ok = not re.sub(r"(?i)\b(?:and|or)\b|[\s/&+.,;:!?]", "", rest)
-        else:       # a plain item is exactly one name, else it is unparseable rather than guessed
-            ws = rest.split()
-            ok = len(ws) == 1
-        if not item or ok and [w.lower() for w in ws] == ["none"]:
-            continue
-        if ok and ws and all(NAME.fullmatch(w) for w in ws):
-            names += ws
-        else:
-            bad.append(item)
-    return names, bad
-def docker(md):  # NIGHT-RULES section 7 -> (prefix, allows, denies, never-stop names, unparseable items) when allowed; else None
-    try:
-        sec = re.split(r"(?m)^## 7\.", open(md, encoding="utf-8").read(), maxsplit=1)[1].split("\n## ", 1)[0]
-    except (OSError, IndexError):
-        return None
-    m = re.search(r"docker:\s*`?allowed,\s*container prefix\s+`?([A-Za-z0-9][A-Za-z0-9_.-]*)", sec)
-    if not m:
-        return None
-    p, n = m[1], re.search(r"(?m)^\s*-\s*Never stop or restart:(.*)$", sec)
-    names, bad = never_stop(n[1] if n else "")
-    allow = ["Bash(docker ps*)", "Bash(docker logs %s-*)" % p, "Bash(docker exec %s-*)" % p,
-             "Bash(docker restart %s-*)" % p, "Bash(docker run --rm --name night-*)", "Bash(docker rm -f night-*)",
-             "Bash(docker compose -p night-* *)", "Bash(docker build *)", "Bash(docker pull *)"]
-    deny = ["Bash(*docker*%s*)" % x for x in names] + [
-        "Bash(*docker*-v *)", "Bash(*docker*--volume*)", "Bash(*docker*--mount*)", "Bash(*docker*--privileged*)",
-        "Bash(*docker*docker.sock*)", "Bash(*docker*prune*)"]
-    return p, allow, deny, names, bad
-def addon_rules(path):  # <NIGHT_DIR>/addon-allow.txt -> its add-on rules: every non-blank line not starting with '#', in file order
-    return [r for r in (l.strip() for l in open(path, encoding="utf-8")) if r and not r.startswith("#")]
-WT_VERBS = ("fetch origin", "status --porcelain", "add -A", "diff origin/{base}...HEAD",   # the exact forms the brief and run.sh prompt issue against a story worktree
-            '-c user.name="$GIT_AUTHOR_NAME" -c user.email="$GIT_AUTHOR_EMAIL" commit *',
-            "push -u origin HEAD", "push origin HEAD", "push -u origin {ns}/{px}-*", "push origin {ns}/{px}-*",
-            "merge origin/{base}")
-def queue_ids(path):  # <NIGHT_DIR>/queue.txt -> its story ids, run.sh's parse: first '|' field trimmed, blanks and '#' lines skipped
-    ids = []
-    for line in open(path, encoding="utf-8"):
-        i = line.rstrip("\n").split("|", 1)[0].strip()
-        if not i or i.startswith("#") or i in ids:
-            continue
-        if not re.fullmatch(r"[A-Za-z0-9._-]+", i) or i[0] in "-.":   # run.sh's id rule: never skipped, never rendered
-            raise SystemExit("QUEUE ID INVALID: %r in %s (run.sh rejects it: [A-Za-z0-9._-], not starting with '-' or '.'); fix queue.txt" % (i, path))
-        ids.append(i)
-    return ids
-def wt_rules(night, ids, base, ns, px):  # the EXACT story-worktree allows: per id, per verb, the quoted then the bare spelling
-    return ["Bash(/usr/bin/git -C %s %s)" % (p % (night, i), v.format(base=base, ns=ns, px=px))
-            for i in ids for v in WT_VERBS for p in ('"%s/wt/%s"', "%s/wt/%s")]
-NRLIB
-python3 - ~/night-runs/<project>/settings.local.json <NIGHT_DIR> <BASE>/docs/NIGHT-RULES.md <BASE_BRANCH> <BRANCH_NAMESPACE> <BRANCH_PREFIX> <NIGHT_DIR>/addon-allow.txt <<'POST'
-import json, os, sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[1])))
-from nr_rules import BLANKET, addon_rules, docker, mirror, queue_ids, repo_relative, wt_rules
-f, night, md = sys.argv[1], sys.argv[2].rstrip("/"), sys.argv[3]
-s = json.load(open(f, encoding="utf-8"))
-p = s["permissions"]
-for r in list(p["deny"]):
-    rr = repo_relative(r)
-    if rr and mirror(rr[0], night, rr[1]) not in p["deny"]:
-        p["deny"].append(mirror(rr[0], night, rr[1]))
-p["allow"] = [r for r in p["allow"] if night + "/wt/" not in r and "docker" not in r]   # strip every story-worktree allow and every earlier docker choice ...
-p["deny"] = [r for r in p["deny"] if not r.startswith("Bash(*docker")]
-dk = docker(md)                                                    # ... then add the current one
-p["allow"] += dk[1] if dk else []
-p["allow"] += wt_rules(night, queue_ids(night + "/queue.txt"), *sys.argv[4:7])   # ... then ONE exact set per queued id, after the docker step so an id or path naming docker survives it
-p["deny"] += dk[2] if dk else list(BLANKET)
-add = sys.argv[7] if len(sys.argv) > 7 else ""                    # the add-on allow rules go in LAST,
-for r in addon_rules(add) if add and os.path.exists(add) else []:
-    if r not in p["allow"]:                                        # after the docker step, so it never strips them
-        p["allow"].append(r)
-json.dump(s, open(f, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
-print("docker:", "allowed, prefix " + dk[0] if dk else "denied", "| deny", len(p["deny"]), "| allow", len(p["allow"]))
-POST
-```
+add-on rule such as `Bash(mytool --no-docker *)`.
 
 Read its `docker:` line back against section 7: `denied` while the owner wrote `allowed` means
 the line is not in the `docker: allowed, container prefix <prefix>` form — fix the file, re-run.
@@ -1065,119 +885,6 @@ Under `allowed`, every backticked token on the never-stop line is a name (`` `a`
 optional `(note)`. An item that yields no valid name (an unfilled `<name>` placeholder,
 `(see wiki)`) or is several plain words (`main postgres db`, `a / b`) renders no deny and
 fails the rules check with `NEVER-STOP NAME UNPARSEABLE: <item>`: fix it (or write `none`).
-Then prove the render, with the `~` expanded:
-
-```bash
-python3 -c "import json,sys;json.load(open(sys.argv[1]))" ~/night-runs/<project>/settings.local.json && echo JSON_OK
-python3 - ~/night-runs/<project>/settings.local.json <BASE> <NIGHT_DIR> <BASE>/docs/NIGHT-RULES.md <BASE_BRANCH> <BRANCH_NAMESPACE> <BRANCH_PREFIX> <<'PY'
-import json, os, re, sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[1])))
-from nr_rules import BLANKET, addon_rules, docker, mirror, queue_ids, repo_relative, wt_rules
-perms = json.load(open(sys.argv[1]))["permissions"]
-base, night = sys.argv[2].rstrip("/"), sys.argv[3].rstrip("/")   # config.env BASE / NIGHT_DIR, absolute
-rules = perms.get("allow", []) + perms.get("deny", []) + perms.get("ask", [])
-bad = [r for r in rules if re.search(r"<[A-Za-z]", r)]
-for r in bad:
-    print("UNRENDERED RULE:", r)
-try:   # PHASE A step 9 always writes it, possibly empty
-    addon = addon_rules(night + "/addon-allow.txt")
-except OSError:
-    addon = None
-    print("ADDON ALLOW FILE MISSING:", night + "/addon-allow.txt")
-gone = [r for r in addon or [] if r not in perms.get("allow", [])]
-for r in gone:
-    print("ADDON ALLOW MISSING:", r)
-def too_wide(r):  # only the listed whole-tool shapes ("Add-on skills"); it cannot judge a rule's width in general
-    if r.startswith("mcp__"):   # mcp__srv or mcp__srv__* is the whole server, mcp__srv__tool one tool
-        t = r.split("__", 2)[2:]
-        return not t or not t[0].strip("*")
-    m = re.fullmatch(r"[^(]*\((.*)\)", r, re.S)
-    a = m[1].strip() if m else ""   # a bare tool name, an empty or a '*'-led argument, or one anchor + only '*' and '/'
-    return a.startswith("*") or not re.sub(r"^(?://|/|~/|~|\./|\.)", "", a).strip("*/")
-wide = [r for r in addon or [] if r not in bad and too_wide(r)]
-for r in wide:
-    print("ADDON ALLOW TOO WIDE:", r)
-def rx(g):  # gitignore-style: ** crosses '/'; *, ? and [a-z] / [!a-z] do not
-    def tok(x):
-        if len(x) > 2 and x[0] == "[":
-            neg = x[1] in "!^"
-            return "[" + ("^/" if neg else "") + x[1 + neg:-1].replace("\\", "\\\\") + "]"
-        return {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}.get(x) or re.escape(x)
-    return re.compile("".join(tok(x) for x in re.findall(r"\*\*/|\*\*|[*?]|\[[!^]?[^\]/]+\]|[^*?]", g)) + r"\Z")
-def path(g):  # '~/' = $HOME, '//' = absolute root, else BASE-relative ('./x' = 'x'); no inner '/' = any depth
-    g = g.rstrip("/") or g
-    if g.startswith("~/"):
-        return os.path.expanduser(g)
-    if g.startswith("//"):
-        return g[1:]
-    g = g[2:] if g.startswith("./") else g
-    return base + ("/" if "/" in g else "/**/") + g.lstrip("/")
-def up(p):  # the probe and every directory above it: a deny on a directory covers everything beneath it
-    while p:
-        yield p
-        p = p.rpartition("/")[0]
-probes = [base + "/runtime/" + f for f in ("AUTOPILOT-REPORT.md", "DECISIONS.md", "handoff/night-S1.md",
-                                           "handoff/night-latest.md")] + [night + "/wt/S1/file", night + "/wt/S1/src/index.ts"]
-hits = [r for r in perms.get("deny", [])
-        if (m := re.fullmatch(r"(?:Edit|Write)\((.*)\)", r))
-        and any(rx(path(m[1])).match(a) for p in probes for a in up(p))]
-for r in hits:
-    print("DENY COVERS RUN TREE:", r)
-deny, allow = perms.get("deny", []), perms.get("allow", [])
-def denied(kind, p):  # a <kind> deny covers the path p or a directory above it
-    return any((m := re.fullmatch(kind + r"\((.*)\)", r)) and any(rx(path(m[1])).match(a) for a in up(p)) for r in deny)
-wt = []   # every repo-relative Edit/Read deny needs its story-worktree mirror, and a wildcard-free one must deny there
-for r in deny:
-    rr = repo_relative(r)
-    if not rr:
-        continue
-    kind, g = rr
-    if mirror(kind, night, g) not in deny:
-        wt.append(r)
-        print("MISSING WT MIRROR:", r)
-    g = g.rstrip("/")
-    if not re.search(r"[*?[]", g):   # a slash-less one matches at any depth, so a nested path is probed too
-        for q in [night + "/wt/S1/" + g] + ([] if "/" in g else [night + "/wt/S1/apps/x/" + g]):
-            if not denied(kind, q):
-                wt.append(r)
-                print("WT PATH NOT DENIED: %s -> %s" % (r, q))
-wild = [r for r in allow if "/wt/*" in r]   # a '*' in the worktree path position crosses '/', spaces and tabs
-for r in wild:
-    print("WT WILDCARD ALLOW:", r)
-story = []   # every queued story id needs all of its exact allows (the same helper the post-render step writes them with)
-for i in queue_ids(night + "/queue.txt"):
-    miss = [r for r in wt_rules(night, [i], *sys.argv[5:8]) if r not in allow]
-    if miss:
-        story.append(i)
-        print("MISSING STORY RULE: %s (%d rules, first: %s)" % (i, len(miss), miss[0]))
-def bash_denied(c):  # a Bash(...) deny matches command c: anchored, every '*' crosses spaces, ':*' = ' *', the rest literal
-    for r in deny:
-        if m := re.fullmatch(r"Bash\((.*)\)", r):
-            b = m[1][:-2] + " *" if m[1].endswith(":*") else m[1]
-            if re.fullmatch(".*".join(map(re.escape, b.split("*"))), c, re.S):
-                return True
-    return False
-dk = docker(sys.argv[4] if len(sys.argv) > 4 else "")
-unparsed = dk[4] if dk else []
-for u in unparsed:
-    print("NEVER-STOP NAME UNPARSEABLE:", u)
-if dk:
-    dock = ["docker allowed in section 7, blanket deny still rendered: " + r for r in deny if r in BLANKET]
-    dock += ["docker allowed in section 7, rule missing: " + r for r in dk[1] + dk[2] if r not in allow + deny]
-    dock += ["docker allowed in section 7, never-stop name not denied: " + c for n in dk[3]
-             for c in ("docker rm -f night-x " + n, "docker restart %s-a %s" % (dk[0], n)) if not bash_denied(c)]
-else:
-    dock = ["docker denied in section 7, docker allow rendered: " + r for r in allow if r.startswith("Bash(docker ")]
-    dock += ["docker denied in section 7, blanket deny missing: " + r for r in BLANKET if r not in deny]
-    dock += ["docker denied in section 7, deny left from allowed: " + r for r in deny
-             if r.startswith("Bash(*docker") and r not in BLANKET]
-for d in dock:
-    print("DOCKER RULE MISMATCH:", d)
-sys.exit(1 if bad or addon is None or gone or wide or hits or wt or wild or story or dock or unparsed else 0)
-PY
-echo "rules rc=$?"   # 0 = every rule rendered, every add-on rule of addon-allow.txt in permissions.allow and of no refused shape, no Edit/Write deny covers the run's own trees, every repo-relative Edit/Read deny is mirrored into wt/*, docker matches section 7, every never-stop name parsed and denied; anything else = the lines above
-```
-
 `<BASE>` and `<NIGHT_DIR>` are config.env's `BASE` and `NIGHT_DIR`, absolute (the same values
 that scope the `git -C` allow rules). The second check exists because the run's own sessions
 must be able to write in `<BASE>/runtime/` (`AUTOPILOT-REPORT.md`, `DECISIONS.md`, `handoff/night-*.md`) and in
@@ -1189,8 +896,8 @@ story code fails the same way. The third check fails with `MISSING WT MIRROR: <r
 repo-relative `Edit`/`Read` deny the post-render step did not mirror, and with
 `WT PATH NOT DENIED: <rule> -> <NIGHT_DIR>/wt/S1/<glob>` when a wildcard-free one does not
 actually deny that worktree path, or for a slash-less one the nested
-`<NIGHT_DIR>/wt/S1/apps/x/<glob>` (re-run the post-render step). The fourth takes
-`<BASE>/docs/NIGHT-RULES.md` as its last argument and fails with
+`<NIGHT_DIR>/wt/S1/apps/x/<glob>` (re-run the post-render step). The fourth reads
+`docs/NIGHT-RULES.md` from the fresh base and fails with
 `DOCKER RULE MISMATCH: <why>` when section 7 says `allowed` but a blanket docker deny is still
 rendered, a scoped allow / never-stop / mount deny is missing, or a probe
 `docker rm -f night-x <name>` / `docker restart <prefix>-a <name>` is not denied for a parsed
@@ -1213,8 +920,7 @@ cannot drift: it fails with `WT WILDCARD ALLOW: <rule>` for any allow containing
 step), and, via the helper, with `QUEUE ID INVALID` for an id run.sh would reject; it takes
 `<BASE_BRANCH>`, `<BRANCH_NAMESPACE>` and `<BRANCH_PREFIX>` as the three arguments after the
 NIGHT-RULES file.
-All three heredocs are proved by
-`bajzi/skills/night-run/tests/deny-run-tree.sh`, which extracts and runs them.
+`tests/deny-run-tree.sh` runs the shipped post-render and rules-check programs.
 
 **The check is scoped to the RULES, never to the whole file, and that is load-bearing.** A
 whole-file `grep '<[A-Za-z]'` is UNSATISFIABLE: on a PERFECT render it still returns 6 hits,
@@ -1240,30 +946,13 @@ non-zero, with the reason); `supervise.sh` re-runs it at EVERY tick from the cop
 (`<BASE>/.claude/settings.local.json`) and refuses the tick when it fails (`SUPERVISE MISCONFIGURED
 supset: <reason>`), so this PHASE C run is the gate's check, not the supervisor's only source.
 
-```bash
-node "${CLAUDE_PLUGIN_ROOT%/}/skills/night-run/supset.js" ~/night-runs/<project>/settings.local.json <NIGHT_DIR> <NIGHT_DIR>/supervise.settings.json
-echo "supset rc=$?"   # 0 = exactly the one state deny removed; anything else = the template's state rule changed: fix, re-render
-```
-
-`deny-run-tree.sh` runs `supset.js` on the rendered template too. Re-run it after every settings re-render.
-
-**Re-render rule — a plan never outlives the base it was rendered from.** If a NIGHT-RULES
-change, or any PR the plan depends on (a `needs` PR, a rules or CI fix), is MERGED while you
-are planning, the render is stale. Before the PHASE D gate: fetch again, fast-forward BASE's
-`night/base-<stamp>` branch (confirm `git -C "<BASE>" branch --show-current` starts with
-`night/base-`, else BLOCKER) and rewrite `<NIGHT_DIR>/render-base.sha`:
-
-```bash
-/usr/bin/git -C "<BASE>" fetch origin <BASE_BRANCH>
-/usr/bin/git -C "<BASE>" merge --ff-only "origin/<BASE_BRANCH>"
-/usr/bin/git -C "<BASE>" rev-parse "origin/<BASE_BRANCH>" > "<NIGHT_DIR>/render-base.sha"
-```
-
-A failing `--ff-only` is a BLOCKER (never reset or rebase BASE). Then RE-RENDER everything that
-read BASE or the plugin: `BRIEF.md` (all three steps, `{{NIGHT_RULES}}` first), the
-post-render step and rules check of `settings.local.json`, then `supervise.settings.json`, and
-`launch.sh` (with the check above). Re-read the queue against the changed rules too. A re-render that is skipped sends
-the owner to bed with the old rules.
+**Re-render rule — a plan never outlives the base it was rendered from.** If rules change or
+any dependency is MERGED while you are planning, confirm BASE's branch starts with `night/base-`
+(else BLOCKER). Re-read the queue and regenerate the judgment inputs against the fresh base
+as above. Run `render.sh` again to RE-RENDER everything that read BASE or the plugin: `BRIEF.md`,
+both prompts, settings with all checks, supervisor settings and `launch.sh` (with the check above).
+The renderer fetches again (local branch only at `LOCAL_ONLY=1`) and cuts a fresh branch or
+fast-forwards the current minute's branch; never reset or rebase BASE.
 
 ## PHASE D — Approval gate
 
@@ -1274,7 +963,7 @@ for hours while the owner sleeps, so the gate is not optional. Show:
 1. the ordered queue — each item with its size and ONE line of why it is in;
 2. what the run may merge unattended per the NIGHT-RULES merge policy, plus the reminder
    that **every item passes the Opus review-and-fix loop and must be review-green AND
-   CI-green before anything is merged**;
+   CI-green before anything is merged** (local nights require green tests instead of CI);
 3. what was deferred, and why — every deferral for a NIGHT-RULES restriction or a pending
    outside answer quotes the owner's recorded answer from the PHASE B table. The gate
    REFUSES a plan that defers a story for a NIGHT-RULES restriction or a pending outside
@@ -1296,7 +985,11 @@ for hours while the owner sleeps, so the gate is not optional. Show:
 6. one line that `launch.sh` was rendered in this plan and its check printed nothing (the
    PHASE C `launch.sh` check, run again now): `RUN_SH` exists and equals the current plugin
    root's `skills/night-run/run.sh`; quote the path;
-7. one line `Rendered from origin/<BASE_BRANCH> @ <SHA>` with the SHA from
+7. With `LOCAL_ONLY=1`, show `Rendered from local <BASE_BRANCH> @ <SHA>` and compare
+   `render-base.sha` with `/usr/bin/git -C "<BASE>" rev-parse "refs/heads/<BASE_BRANCH>"`
+   immediately before the gate. No `ls-remote`. A difference or lookup failure is a BLOCKER:
+   follow the re-render rule. Otherwise show
+   one line `Rendered from origin/<BASE_BRANCH> @ <SHA>` with the SHA from
    `<NIGHT_DIR>/render-base.sha`, and the BASE branch `night/base-<stamp>` it sits on. Run a
    fresh `/usr/bin/git -C "<BASE>" ls-remote origin "refs/heads/<BASE_BRANCH>"` right before
    showing the screen: when it prints a SHA other than the rendered one, the gate REFUSES
@@ -1422,7 +1115,7 @@ killing the launching session's process group, so a `nohup`-only runner dies wit
 The check is the argv test from PHASE A, scoped to this project — a plain `pgrep -af` pattern
 would count the checking shell itself and print four or five numbers for one runner.
 
-Fill `{{DEADLINE}}` yourself when you render `launch.sh` (PHASE C): it is the deadline the
+Pass `--deadline` to `render.sh` (PHASE C): it is the deadline the
 PHASE D gate settled, as an absolute `YYYY-MM-DD HH:MM` in the run machine's local time —
 the launch time plus the estimate you actually queued, or the multi-day deadline the owner
 chose. Say the arithmetic out loud at the gate ("queued 5.5 h, launching ~2026-10-05 23:00 →

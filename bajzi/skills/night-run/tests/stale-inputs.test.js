@@ -66,6 +66,7 @@ test('launch.sh.tmpl rendered with dummy values: no placeholder left and `bash -
   assert.strictEqual(r.status, 0, `bash -n: ${r.stderr}`);
 });
 
+const renderer = read('render', 'main.py');
 test('SKILL.md PHASE C: launch.sh is rendered on every plan, RUN_SH resolved from the current plugin root', () => {
   const c = flat(phase('## PHASE C', '## PHASE D'));
   has(c, '`launch.sh`, rendered from `templates/launch.sh.tmpl` into `<NIGHT_DIR>/launch.sh` on EVERY plan, overwriting an old one');
@@ -92,8 +93,13 @@ test('SKILL.md PHASE A: fresh fetch, clean tracked tree, then a NEW night/base b
   const fetch = SKILL.indexOf('fetch origin <BASE_BRANCH>');
   const branch = SKILL.indexOf('checkout --no-track -b "night/base-$STAMP"');
   const status = SKILL.indexOf('status --porcelain --untracked-files=no');
-  const nightRules = SKILL.indexOf("src = src.replace('{{NIGHT_RULES}}', body)");
-  const rulesCheck = SKILL.indexOf('<BASE>/docs/NIGHT-RULES.md <<');
+  const nightRules = SKILL.indexOf('`{{NIGHT_RULES}}` is the full body');
+  const rulesCheck = SKILL.indexOf('`render/nr_rules.py`');
+  const main = renderer.slice(renderer.indexOf('def main():'));
+  assert.ok(main.indexOf('fresh_base(c)') >= 0 && main.indexOf('render_prompts(') > main.indexOf('fresh_base(c)') &&
+    main.indexOf('render_settings(') > main.indexOf('render_prompts('));
+  has(renderer, "src = src.replace('{{NIGHT_RULES}}', rules.decode())");
+  has(renderer, "HERE / 'check.py'");
   assert.ok(fetch >= 0 && status > fetch && branch > status, 'fetch, then the clean check, then the branch');
   assert.ok(nightRules > branch && rulesCheck > branch, 'the NIGHT_RULES render and the rules check come after the branch');
 });
@@ -102,7 +108,9 @@ test('SKILL.md PHASE C: a merge during planning forces fetch, fast-forward and a
   const c = flat(phase('## PHASE C', '## PHASE D'));
   has(c, 'a plan never outlives the base it was rendered from');
   has(c, 'MERGED while you are planning');
-  has(c, '/usr/bin/git -C "<BASE>" merge --ff-only "origin/<BASE_BRANCH>"');
+  has(c, 'Run `render.sh` again');
+  has(renderer, "run(*git, 'merge', '--ff-only', sha)");
+  has(renderer, "run(*git, 'fetch', 'origin'");
   has(c, 'starts with `night/base-`');
   has(c, 'RE-RENDER everything that read BASE or the plugin: `BRIEF.md`');
   has(c, '`launch.sh` (with the check above)');
@@ -227,16 +235,18 @@ test('PHASE A deletes earlier night/base-* branches in the step that creates the
 
 test("launch.sh pins the run's own --date: SKILL.md PHASE C renders {{RUN_DATE}} into it", () => {
   const c = flat(phase('## PHASE C', '## PHASE D'));
-  has(c, "('DEADLINE', deadline), ('RUN_DATE', run_date)");
-  has(c, 'tmpl, out, run_sh, project, base, night, deadline, run_date = sys.argv[1:9]');
-  has(c, '"<DEADLINE>" "<RUN_DATE>"');
+  const launch = read('render', 'launch.py');
+  has(launch, "('DEADLINE', deadline), ('RUN_DATE', run_date)");
+  has(launch, 'tmpl, out, run_sh, project, base, night, deadline, run_date = sys.argv[1:9]');
+  has(c, '--deadline "<DEADLINE>" --date "<RUN_DATE>"');
+  has(read('render', 'main.py'), "c['BASE'], night, c['DEADLINE'], c['RUN_DATE']");
 });
 
 test('WATCHER-BRIEF LAUNCH_LINE is the runner-only command, not launch.sh', () => {
-  const s = flat(SKILL);
-  has(s, '`{{LAUNCH_LINE}}` = the runner-only command (`');
-  assert.ok(!s.includes('`{{LAUNCH_LINE}}` = the PHASE E launch'), 'launch.sh as LAUNCH_LINE');
-  const line = s.split('`{{LAUNCH_LINE}}` = the runner-only command (`')[1].split('`')[0];
+  const s = read('render', 'main.py');
+  has(s, "line = (HERE / 'relaunch.txt').read_text()");
+  has(s, 'LAUNCH_LINE=line');
+  const line = read('render', 'relaunch.txt').trim();
   for (const p of ['CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=3600000', 'setsid nohup bash', '--config', '--deadline', '--date "<RUN_DATE>"',
     '</dev/null', '>> "<NIGHT_DIR>/logs/console.log" 2>&1']) has(line, p);
   assert.ok(line.endsWith(' &'), 'detaches with trailing &');
@@ -255,7 +265,7 @@ test('SUPERVISE-PROMPT relaunches with the same runner-only LAUNCH_LINE as WATCH
   has(relaunch, '`{{LAUNCH_LINE}}`');
   assert.ok(!sup.includes('bash {{NIGHT_DIR}}/launch.sh'), 'supervisor relaunch through launch.sh');
   // Rendered with the one LAUNCH_LINE value PHASE C defines, both prompts carry the identical line.
-  const line = flat(SKILL).split('`{{LAUNCH_LINE}}` = the runner-only command (`')[1].split('`')[0];
+  const line = read('render', 'relaunch.txt').trim();
   const r = (t) => t.split('{{LAUNCH_LINE}}').join(line);
   has(flat(r(sup)).split('- **Relaunch**')[1].split('ONLY when ALL hold')[0], line);
   has(r(watch), line);
@@ -530,10 +540,9 @@ test('BRIEF merge step: base check then standalone exact merge; run.sh prompt re
 
 // ---- story-worktree allows are exact per queued id (nr_rules.py + the PHASE C post-render step, extracted) ----
 const os = require('node:os');
-const grab = (re, what) => { const m = SKILL.match(re); assert.ok(m, `SKILL.md has the ${what} heredoc`); return m[1]; };
-const NRLIB = grab(/cat > [^\n]*nr_rules\.py <<'NRLIB'\n([\s\S]*?)\nNRLIB\n/, 'nr_rules.py');
-const POST = grab(/\npython3 - [^\n]*<<'POST'\n([\s\S]*?)\nPOST\n/, 'post-render');
-const CHECK = grab(/\npython3 - [^\n]*settings\.local\.json <BASE>[^\n]*<<'PY'\n([\s\S]*?)\nPY\n/, 'rules-check');
+const NRLIB = read('render', 'nr_rules.py');
+const POST = read('render', 'post.py');
+const CHECK = read('render', 'check.py');
 const BR = ['main', 'feat', 'night'];                                        // BASE_BRANCH, BRANCH_NAMESPACE, BRANCH_PREFIX
 const AUTH = '-c user.name="$GIT_AUTHOR_NAME" -c user.email="$GIT_AUTHOR_EMAIL" commit *';
 const VERBS = ['fetch origin', 'status --porcelain', 'add -A', 'diff origin/main...HEAD', AUTH, 'push -u origin HEAD', 'push origin HEAD',

@@ -1,0 +1,10 @@
+[
+  "Edit(.github/**)",
+  "Edit(path/to/secrets/**)",
+  "Read(path/to/secrets/**)",
+  "Edit(**/.env)",
+  "Read(**/.env)",
+  "Edit(**/.env.local)",
+  "Read(**/.env.local)",
+  "Edit(~/another-product-tree/**)"
+]

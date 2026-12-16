@@ -3,10 +3,10 @@
 # that covers the run's OWN trees (e.g. `Edit(~/app-*/**)` matches the
 # base worktree ~/app-night, so story sessions could not write
 # runtime/AUTOPILOT-REPORT.md or runtime/handoff/). It runs the very snippet
-# SKILL.md ships (extracted, not copied) on the shipped template, rendered with
+# the renderer ships on the shipped template, rendered with
 # a sample BASE / NIGHT_DIR. No claude runs and nothing outside $NR_SCRATCH is
 # touched; the rendered JSON and check output go to a scratch dir it recreates.
-# It also runs the PHASE C post-render step (extracted the same way)
+# It also runs the PHASE C post-render step
 # and proves: repo-relative Edit/Read denies are mirrored into <NIGHT_DIR>/wt/*/
 # (MISSING WT MIRROR / WT PATH NOT DENIED when not), wt/S1/src/index.ts stays
 # editable, .env.example is never denied while .env/.env.local are, the
@@ -49,21 +49,19 @@ SC
   PYTHONPATH=$(nat "$T"); export PYTHONPATH
 fi
 
-# The rules-check snippet: the heredoc body under the `python3 - <settings> ...` line.
-sed -n "/^python3 - .*settings\.local\.json.*<<'PY'/,/^PY\$/p" "$SKILL" | sed '1d;$d' >"$T/check.py"
+# Run the actual shipped PHASE C helpers in the isolated fixture.
+cp "$NR_SKILL_DIR"/render/{check,post,nr_rules}.py "$T/" || exit 1
 for msg in 'UNRENDERED RULE' 'DENY COVERS RUN TREE' 'MISSING WT MIRROR' 'WT PATH NOT DENIED' 'DOCKER RULE MISMATCH' \
            'NEVER-STOP NAME UNPARSEABLE' 'ADDON ALLOW TOO WIDE' 'ADDON ALLOW MISSING' 'ADDON ALLOW FILE MISSING' 'WT WILDCARD ALLOW' 'MISSING STORY RULE'; do
   grep -q "$msg" "$T/check.py" || { echo "check.py lacks: $msg"; false; }
 done
-check $? "SKILL.md PHASE C rules-check snippet found, with all eleven messages"
-# The post-render step (worktree mirrors + section-7 docker choice): the heredoc under `<<'POST'`.
-sed -n "/^python3 - .*<<'POST'\$/,/^POST\$/p" "$SKILL" | sed '1d;$d' >"$T/post.py"
-[ -s "$T/post.py" ]; check $? "SKILL.md PHASE C post-render snippet found"
-# The helpers both snippets import (docker choice, mirror shape): the heredoc under `cat > ...nr_rules.py <<'NRLIB'`.
-sed -n "/^cat > .*nr_rules\.py <<'NRLIB'\$/,/^NRLIB\$/p" "$SKILL" | sed '1d;$d' >"$T/nr_rules.py"
+check $? "Renderer PHASE C rules-check snippet found, with all eleven messages"
+# The post-render step (worktree mirrors + section-7 docker choice).
+[ -s "$T/post.py" ]; check $? "Renderer PHASE C post-render snippet found"
+# Both programs must use the same shipped helpers.
 [ -s "$T/nr_rules.py" ] && grep -q 'from nr_rules import' "$T/post.py" && grep -q 'from nr_rules import' "$T/check.py" \
   && ! grep -qE 'def (docker|mirror)|container prefix' "$T/post.py" "$T/check.py"
-check $? "SKILL.md shared nr_rules.py heredoc found; post and check import it and copy no parser"
+check $? "Shared nr_rules.py found; post and check import it and copy no parser"
 
 # NIGHT-RULES fixtures: section 3 holds the rules the section-3 tests add, section 7 the docker choice.
 rules(){ # <file> <section-7 docker line, or '' for none> [section-7 never-stop names, default none]
@@ -509,9 +507,9 @@ printf '# queue\n\nS1|s1|-|n\nS-1|s-1|-|n\n' >"$NIGHT/queue.txt"
 # that one rule through supset.js.
 SUPSET_JS=$(nat "$NR_SKILL_DIR/supset.js")
 sup(){ MSYS_NO_PATHCONV=1 HOME=$HOME USERPROFILE=$HOME node "$SUPSET_JS" "$@"; }
-grep -q '^node "${CLAUDE_PLUGIN_ROOT%/}/skills/night-run/supset.js" [^ ]*/settings\.local\.json <NIGHT_DIR> <NIGHT_DIR>/supervise\.settings\.json$' "$SKILL" \
-  && grep -qF 'echo "supset rc=$?"' "$SKILL" && ! grep -q "<<'SUPSET'" "$SKILL"
-check $? "SKILL.md PHASE C writes the supervisor settings with supset.js (no SUPSET heredoc copy)"
+grep -qF "run('node', SKILL / 'supset.js', out, night, stage / 'supervise.settings.json')" "$NR_SKILL_DIR/render/main.py" \
+  && grep -qF 'supset rc=0' "$NR_SKILL_DIR/render/main.py" && ! grep -q "<<'SUPSET'" "$SKILL"
+check $? "PHASE C writes the supervisor settings with supset.js (no SUPSET heredoc copy)"
 OTHER='Edit(~/night-runs/other/state*.txt)'
 render sup.json "$OTHER"
 (cd "$T" && sup sup.json "$NIGHT" supout.json >sup.out 2>&1); check $? "supset.js exits 0 on the rendered night settings"

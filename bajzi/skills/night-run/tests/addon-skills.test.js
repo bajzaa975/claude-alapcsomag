@@ -93,7 +93,7 @@ test('PHASE C: "(no add-on rules)" when empty; add-on allows only appended, afte
   has(c, 'exactly `(no add-on rules)` when there is none');
   has(c, 'They go into `permissions.allow` only and never remove, edit or reorder a deny');
   has(c, 'appends every rule of `<NIGHT_DIR>/addon-allow.txt` (PHASE A step 9) to `permissions.allow` LAST, after its docker step');
-  has(c, 'print("ADDON ALLOW TOO WIDE:", r)');
+  has(read('render', 'check.py'), 'print("ADDON ALLOW TOO WIDE:", r)');
   has(ADDON, 'It refuses an add-on rule with `ADDON ALLOW TOO WIDE: <rule>` in these shapes only');
 });
 

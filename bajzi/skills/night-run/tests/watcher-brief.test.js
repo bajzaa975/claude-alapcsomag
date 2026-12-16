@@ -191,13 +191,10 @@ test('permission-rule additions belong to the 30-minute supervisor, not the tria
   has(TEXT, 'Permission-rule (allowlist) additions are handled by the 30-minute supervisor (supervise.sh), not by the triage tick: log the denial and leave settings alone.');
 });
 
-test('SKILL.md ALLOWLIST block: four bullets, orphan patch (no stash), no command hits a settings deny', () => {
-  const skill = fs.readFileSync(path.join(__dirname, '..', 'SKILL.md'), 'utf8');
-  const at = skill.indexOf('`{{ALLOWLIST}}` = the four lines below verbatim');
-  assert.ok(at >= 0, 'ALLOWLIST definition present');
-  const open = skill.indexOf('```\n', at);
-  const close = skill.indexOf('```', open + 4);
-  const block = skill.slice(open + 4, close);
+test('render ALLOWLIST block: four bullets, orphan patch (no stash), no command hits a settings deny', () => {
+  const shipped = (file) => fs.readFileSync(path.join(__dirname, '..', 'render', file), 'utf8');
+  has(shipped('main.py'), "ALLOWLIST=(HERE / 'allowlist.md').read_text()");
+  const block = shipped('allowlist.md');
   const bullets = block.split(/^\s*- /m).slice(1).map(flat);
   assert.strictEqual(bullets.length, 4, 'exactly four bullets');
   const always = bullets.find((b) => b.startsWith('always:'));

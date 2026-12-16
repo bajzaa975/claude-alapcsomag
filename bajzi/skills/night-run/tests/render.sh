@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# Real refs and shipped renderer, no network, no model calls.
+set -euo pipefail
+skill=$(cd "$(dirname "$0")/.." && pwd)
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+export HOME=$t BAJZI_HOME=$t TZ=UTC BAJZI_SESSION_LEVEL=claude
+unset CC_WORKER_MODE ANTHROPIC_BASE_URL
+mkdir -p "$HOME/.claude/bajzi"
+printf '{"reviewer_models":["claude-fixture"]}\n' >"$HOME/.claude/bajzi/config.json"
+count=0
+ok(){ printf 'ok %s\n' "$1"; ((++count)); }
+fixture(){
+  BASE=$t/base$1 NIGHT_DIR=$t/night$1
+  inputs=$NIGHT_DIR/render-inputs
+  mkdir -p "$inputs" "$BASE/docs"
+  git init -q -b main "$BASE"
+  cp "$skill/templates/NIGHT-RULES.md.tmpl" "$BASE/docs/NIGHT-RULES.md"
+  git -C "$BASE" add docs
+  git -C "$BASE" -c user.name=Fixture -c user.email=test@example.invalid commit -qm initial
+  if [[ $1 == 0 ]]; then
+    git clone -q --bare "$BASE" "$t/origin"
+    git -C "$BASE" remote add origin "$t/origin"
+  fi
+  cat >"$NIGHT_DIR/config.env" <<EOF
+BASE="$BASE"
+NIGHT_DIR="$NIGHT_DIR"
+PROJECT=sample
+LOCAL_ONLY=$1
+REPO=org/sample
+BASE_BRANCH=main
+BRANCH_PREFIX=sample
+REQUIRED_CHECK=CI
+GIT_USER_NAME=Fixture
+GIT_USER_EMAIL=test@example.invalid
+MODEL=old
+PER_STORY_TIMEOUT=3600
+DISK_FLOOR_GB=2
+WATCH_TRIAGE=1
+EOF
+  printf 'S1|first|-|emit a|b\nS2|next|-|test two\n' >"$NIGHT_DIR/queue.txt"
+  judgment=$inputs/settings-judgment.json
+  sha=$(sha256sum "$BASE/docs/NIGHT-RULES.md"); sha=${sha%% *}
+  printf '{"nightrules_sha256":"%s","deny":["Edit(protected/**)","Read(private/**)"],"allow":["Bash(mytool --no-docker *)"]}\n' "$sha" >"$judgment"
+  BRIEF=$NIGHT_DIR/BRIEF.md settings=$NIGHT_DIR/settings.local.json
+  args=(--config "$NIGHT_DIR/config.env" --date 2026-01-02 --deadline "$(date -d '+72 hours' '+%F %H:%M')")
+}
+render(){ bash "$skill/render.sh" "${args[@]}"; }
+refuse(){
+  local rc=0
+  sha256sum "$settings" "$BRIEF" >"$t/before"
+  render >"$t/out" 2>"$t/err" || rc=$?
+  [[ $rc == "$1" && $(wc -l <"$t/err") == 1 ]]
+  grep -q '^render.sh: ' "$t/err"
+  if [[ $rc == 3 ]]; then grep -q '/bajzi:night-run interactively' "$t/err"; fi
+  sha256sum -c "$t/before" >/dev/null
+}
+floor(){ python3 - "$settings" "$skill/render/baseline-deny.json" <<'PY'
+import json, sys
+s, floor = [json.load(open(f)) for f in sys.argv[1:]]
+assert floor and set(floor) <= set(s['permissions']['deny'])
+PY
+}
+fixture 0
+render
+[[ $(git -C "$BASE" branch --show-current) == night/base-* && $(<"$NIGHT_DIR/render-base.sha") == "$(git -C "$BASE" rev-parse origin/main)" ]]
+python3 - "$NIGHT_DIR" <<'PY'
+import json, re, sys
+from pathlib import Path
+n = Path(sys.argv[1])
+b = (n/'BRIEF.md').read_text()
+assert set(re.findall(r'{{(.*?)}}', b)) == set('STORY_DEADLINE_EPOCH STORY_FINALIZE_EPOCH CI_WAIT_MINUTES GIT_USER_NAME GIT_USER_EMAIL'.split())
+assert '| S1 | M | - | emit a\\|b |' in b and '| S2 |' in b and '(no add-on rules)' in b
+p = json.loads((n/'settings.local.json').read_text())['permissions']
+j = json.loads((n/'render-inputs/settings-judgment.json').read_text())
+assert all(set(j[k]) <= set(p[k]) for k in ('allow','deny'))
+assert not any(' fetch . ' in r for r in p['allow'])
+for f in ['launch.sh','WATCHER-BRIEF.md','SUPERVISE-PROMPT.md','supervise.settings.json']:
+    text = (n/f).read_text()
+    assert text and '{{' not in text, f
+watch = (n/'WATCHER-BRIEF.md').read_text()
+assert '@NIGHT_EVENT@' in watch and '@NIGHT_FACTS@' in watch
+line = next(l for l in watch.splitlines() if 'setsid nohup bash' in l).split('`')[1]
+assert line in (n/'SUPERVISE-PROMPT.md').read_text() and '--date "2026-01-02"' in line
+PY
+ok 'a: remote render, shared relaunch, escaped criteria and judgment rules'
+# Exercise the actual tick substitution, including compatibility with older briefs.
+tick=$(sed -n "s/.*-v fa=\"\\\$facts\" '\(.*\)' \"\\\$TRIAGE_BRIEF\").*/\1/p" "$skill/night-watch.sh")
+[[ -n $tick ]]
+[[ $(printf '%s\n' '@NIGHT_EVENT@ @NIGHT_FACTS@' '{{EVENT}} {{FACTS}}' | awk -v ev=row -v fa=state "$tick") == $'row state\nrow state' ]]
+ok 'watcher substitutes tick data in both brief formats'
+printf 'dirty\n' >>"$BASE/docs/NIGHT-RULES.md"
+refuse 1
+grep -q 'tracked tree is dirty' "$t/err"
+ok 'dirty tracked tree refuses before publication'
+fixture 1
+render
+grep -q 'LOCAL-ONLY night' "$BRIEF"
+grep -Fq "git -C $BASE fetch . feat/sample-*:main" "$settings"
+grep -Fq "git -C $NIGHT_DIR/wt/S1 merge main)" "$settings"
+grep -Fq "git -C $NIGHT_DIR/wt/S1 merge --abort)" "$settings"
+ok 'b: no remote, local variant and scoped catch-up'
+eval "$(sed -n '/^sed_repl(){/p; /^render_brief(){/,/^}/p' "$skill/run.sh")"
+CI_WAIT_MINUTES=45 GIT_USER_NAME=Fixture GIT_USER_EMAIL=test@example.invalid
+set +o pipefail  # run.sh uses grep -o to collect leftovers; no match is success
+render_brief S1 1800000000 1799999900
+set -o pipefail
+[[ -s $BRIEF_PATH ]] && ! grep -q '{{' "$BRIEF_PATH" || exit 1
+ok 'g: run.sh accepts the rendered brief'
+floor
+ok 'i: judgment cannot drop the baseline'
+mv "$judgment" "$t/valid"
+render
+floor
+ok 'h: unchanged section 3 needs no judgment file'
+sed -i '/^## 3\./a - private/**' "$BASE/docs/NIGHT-RULES.md"
+git -C "$BASE" -c user.name=Fixture -c user.email=test@example.invalid commit -qam customize
+git -C "$BASE" branch -f main HEAD
+refuse 3
+ok 'c: missing judgment for customized rules'
+cp "$t/valid" "$judgment"
+refuse 3
+ok 'd: stale digest'
+sha=$(sha256sum "$BASE/docs/NIGHT-RULES.md"); sha=${sha%% *}
+printf '{"nightrules_sha256":"%s","deny":[],"allow":[]}' "$sha" >"$judgment"
+refuse 3
+ok 'e: empty deny'
+printf '{' >"$judgment"
+refuse 3
+ok 'invalid JSON'
+sed -E "s/[a-f0-9]{64}/$sha/" "$t/valid" >"$judgment"
+mkdir -p "$t/plugin/skills/night-run"
+ln -s "$skill/../../hooks" "$t/plugin/hooks"
+cp -r "$skill"/{render,render.sh,templates,run.sh,supset.js,ci-tail.sh} "$t/plugin/skills/night-run/"
+printf '{{BOGUS}}\n' >>"$t/plugin/skills/night-run/templates/BRIEF.md.tmpl"
+skill="$t/plugin/skills/night-run" refuse 1
+grep -q 'BOGUS' "$t/err"
+ok 'f: bogus template token leaves previous files untouched'
+printf 'S3|last|-|-\n' >>"$NIGHT_DIR/queue.txt"
+refuse 1
+sed -i '$d' "$NIGHT_DIR/queue.txt"
+ok 'missing acceptance criteria'
+sed -i 's@protected/\*\*@runtime/**@' "$judgment"
+refuse 1
+grep -q 'DENY COVERS RUN TREE' "$t/err"
+sed -i 's@runtime/\*\*@protected/**@' "$judgment"
+ok 'late rules gate failure leaves both files untouched'
+BAJZI_SESSION_LEVEL=glm render
+BAJZI_SESSION_LEVEL=glm render
+grep -qx 'CLAUDE_BIN="glm"' "$NIGHT_DIR/config.env"
+grep -Fq 'Bash(*gh pr merge*)' "$settings"
+grep -q 'glm -p' "$BRIEF"
+render
+grep -qx 'WATCH_TRIAGE=1' "$NIGHT_DIR/config.env"
+grep -qx 'MODEL="claude-fixture"' "$NIGHT_DIR/config.env"
+[[ $(grep -c '^WATCH_MAX_RESTARTS="6"' "$NIGHT_DIR/config.env") == 1 ]]
+! grep -q '^SUPERVISE=' "$NIGHT_DIR/config.env" || exit 1
+ok 'GLM re-render and Claude restoration'
+printf 'render: %d passed, 0 failed\n' "$count"
