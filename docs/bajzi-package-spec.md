@@ -919,7 +919,9 @@ The foreground caller needs no terminal. Use an absolute night directory matchin
 absolute deadline and the pinned night date. The launcher checks HOME, config, BASE, rendered settings, the runner,
 settings helper and `CLAUDE_BIN` before installation. If the binary is unset in both the environment and config
 and `claude` is absent from PATH, it prepends `$HOME/.local/bin`. A pre-install refusal returns 4 with one
-stderr line; an already locked `run.flock` returns 3. Neither installs settings.
+stderr line and leaves nothing under BASE: the installer creates `<BASE>/.claude` only after its lock, backup and
+record succeeded and removes a partial backup when the copy fails. An already locked `run.flock` returns 3. Neither
+installs settings.
 
 The standalone `launch.sh` and `install_night_settings` in `settings-fence.sh` take `settings.flock` around
 backup, recording and same-directory atomic replacement. The scheduled launcher uses the same environment

@@ -73,10 +73,10 @@ stop(){
 pid='' starting=0 pending=0
 trap 'stop 143' TERM HUP
 trap 'stop 130' INT
-mkdir -p "$BASE/.claude" "$LOGS" 2>/dev/null || refuse 'cannot prepare settings and logs directories'
+mkdir -p "$LOGS" 2>/dev/null || refuse 'cannot prepare the logs directory'
 install_night_settings 2>/dev/null || {
   rc=$?
-  if (( rc == 4 )); then refuse 'settings backup failed'; fi
+  if (( rc == 4 )); then refuse 'settings not installed: lock, backup or settings directory failed'; fi
   printf 'launch-scheduled.sh: settings install failed\n' >&2
   finish 1
 }

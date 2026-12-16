@@ -228,12 +228,21 @@ printf 'NIGHT_DIR=%q\n' "$base" >>"$nd/config.env"; refusal
 [[ ! -e $base/.claude ]]
 ok 'k: missing HOME and mismatched NIGHT_DIR refuse before install'
 
+# A refusal before the install leaves nothing under BASE, on a full disk included: the settings
+# directory is not created while the night directory cannot take the logs or the settings lock.
+fresh l; : >"$nd/logs"; refusal; [[ ! -e $base/.claude ]]
+fresh l2; mkdir "$nd/settings.flock"; refusal; [[ ! -e $base/.claude ]]
+ok 'l/l2: uncreatable logs or unopenable settings lock refuse before creating BASE settings'
+
 
 # Backup failures refuse before overwrite. A failed atomic replacement on a
 # re-render must still allow cleanup to recognize the previously installed fence.
 fresh backup; original
 printf '#!/bin/bash\nexit 1\n' >"$t/bin/cp"; chmod +x "$t/bin/cp"
 refusal; restored
+# A copy that fails half-way must not leave its partial backup under BASE either.
+printf '#!/bin/bash\necho partial >>"${!#}"; exit 1\n' >"$t/bin/cp"
+refusal; restored; [[ $(ls -A "$base/.claude") == settings.local.json ]]
 rm "$t/bin/cp"
 fresh rerender; original
 BASE=$base ND=$nd bash -u "$t/step" >/dev/null

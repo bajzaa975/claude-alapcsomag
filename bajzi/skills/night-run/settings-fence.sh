@@ -18,10 +18,12 @@ install_night_settings() (
     bak=none
     if [ -e "$DEST" ]; then
       bak="$DEST.pre-night-$(date +%F-%H%M%S)"
-      cp -aT "$DEST" "$bak" || { echo "BACKUP FAILED — nothing was overwritten" >&2; exit 4; }
+      cp -aT "$DEST" "$bak" || { rm -f "$bak"; echo "BACKUP FAILED — nothing was overwritten" >&2; exit 4; }
     fi
     printf '%s\n%s\n' "$bak" "$DEST" >"$rec" || exit 4
   fi
+  # Every exit 4 above leaves BASE untouched: it gains its first path only here, and a failed backup copy is removed.
+  mkdir -p "$BASE/.claude" || exit 4
   # Stage both copies from the same bytes. Publish the marker before replacing DEST
   # so a failure writing it cannot leave an installed fence with no matching marker.
   tmp=$(mktemp "$DEST.XXXXXX") || exit 1
