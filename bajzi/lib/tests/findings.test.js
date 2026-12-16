@@ -939,6 +939,22 @@ test('FC slice/sprint: M/L plan slice without a ready critic file -> exit 5 nami
   } finally { t.rm(); }
 });
 
+for (const [tier, agent] of [[2, 'implementer'], [1, 'implementer-risk']]) {
+  test(`FC slice: round-1 findings skip the M repo plan check for tier ${tier}, but not for FC sprint`, () => {
+    const t = cliRepo('cgate-');
+    try {
+      t.w('.claude/project-profile.json', '{"size":"M"}');
+      t.w('runtime/slices/gp-t1.md', sliceDoc('gp-t1', tier, 'a.js', 'x', 'none'));
+      assert.strictEqual(t.run('slice', 'gp-t1').status, 5);
+      t.w('runtime/findings/gp-t1-r1.md', R1.replace('s42', 'gp-t1'));
+      const r = t.run('slice', 'gp-t1');
+      assert.strictEqual(r.status, 0, r.stderr);
+      assert.strictEqual(r.stdout, `agent: bajzi:${agent}\ntier: ${tier}\nfiles: a.js\ntest: skip\nacceptance: x\n`);
+      assert.strictEqual(t.run('sprint', 'gp').status, 5);
+    } finally { t.rm(); }
+  });
+}
+
 // ---------- t4: class / needs_decision / critic fields, fixer rules ----------
 
 const withFields = (extra) => R1.replace(/(## F1 .*\n(?:.*\n){3}test: .*\n)/, `$1${extra}\n`);

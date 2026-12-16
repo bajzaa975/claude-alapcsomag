@@ -205,7 +205,8 @@ const cmds = {
     if (!id) die(2, 'usage: slice <id>');
     checkId(id);
     if (id === 'debt') die(2, 'slice id "debt" is reserved for the debt drain (debt.md, debt-r2.md); rename the slice');
-    criticGate(id.match(/^(.+)-t\d+$/));
+    // A fix round on an already reviewed slice doesn't need another plan check.
+    if (!fs.existsSync(at(`${id}-r1.md`))) criticGate(id.match(/^(.+)-t\d+$/));
     const s = readSlice(id);
     console.log(`agent: bajzi:${s.tier === '1' ? 'implementer-risk' : 'implementer'}\ntier: ${s.tier}\nfiles: ${s.files}\ntest: ${/^none$/i.test(s.test) ? 'skip' : s.test}
 acceptance: ${s.acceptance}`);
