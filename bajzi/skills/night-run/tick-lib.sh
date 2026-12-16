@@ -132,6 +132,11 @@ tick_launch(){ # dir timeout want raw prompt claude-args...
   # kills, and timeout passes the signal on to claude (--kill-after: KILL if ignored).
   # No pid file, no claude. A failed cd launches nothing, so the scan finds no init record:
   # still MISCONFIGURED.
+  # Both supervisor and triage briefs can otherwise request PR checks on a non-PR trip.
+  if [ "${LOCAL_ONLY-0}" = 1 ]; then
+    prompt="LOCAL-ONLY NIGHT: override all remote instructions below. No origin, remote fetch, push, gh, PR or CI checks. Use only local evidence; escalate any fix requiring a remote.
+$prompt"
+  fi
   printf '%s' "$prompt" \
     | { printf '%s\n' "$BASHPID" >"${raw%.jsonl}.pid" || { echo "cannot write ${raw%.jsonl}.pid - claude not launched" >&2; exit 1; }
         cd "$dir" && exec ${TICK_ENV[@]+"${TICK_ENV[@]}"} timeout --kill-after=3 "$to" claude -p "$@" \

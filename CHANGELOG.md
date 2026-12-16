@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.68.0
+- Added: `LOCAL_ONLY=1` for night runs without a GitHub remote or CI, with fast-forward-only merges after review and tests pass. Dry runs now end cleanly without a state file.
+
 ## 1.67.0
 - Changed: after a plugin update, the next session automatically refreshes the installed router and launchers. You no longer need to rerun `install.sh`. Each replaced file keeps one `.bak` copy.
 

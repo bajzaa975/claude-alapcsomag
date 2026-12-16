@@ -220,8 +220,11 @@ fi
 . "$CONFIG"
 
 # --------------------------------------------------------------- the config --
+LOCAL_ONLY=${LOCAL_ONLY-0}
+case "$LOCAL_ONLY" in 0|1) :;; *) echo "run.sh: LOCAL_ONLY must be 0 or 1, got '$LOCAL_ONLY'" >&2; exit 2;; esac
 missing=""
 for v in NIGHT_DIR BASE REPO BASE_BRANCH MODEL PER_STORY_TIMEOUT PROJECT BRANCH_PREFIX DISK_FLOOR_GB REQUIRED_CHECK GIT_USER_NAME GIT_USER_EMAIL; do
+  [ "$LOCAL_ONLY" = 1 ] && [ "$v" = REQUIRED_CHECK ] && continue
   eval "val=\${$v:-}"
   [ -n "$val" ] || missing="$missing $v"
 done
@@ -273,6 +276,7 @@ case "$CI_WAIT_MINUTES" in ""|*[!0-9]*) echo "run.sh: CI_WAIT_MINUTES must be wh
 # bash sourced the file; only the literal forms survive to this point, and
 # those are exactly the ones that would reach a session.)
 for v in PROJECT REPO BASE_BRANCH BRANCH_PREFIX REQUIRED_CHECK GIT_USER_NAME GIT_USER_EMAIL MODEL; do
+  [ "$LOCAL_ONLY" = 1 ] && [ "$v" = REQUIRED_CHECK ] && continue
   eval "val=\${$v}"
   # shellcheck disable=SC2016  # the patterns are literal $( ` ${ on purpose
   case "$val" in
@@ -304,7 +308,9 @@ if [ -n "$BRANCH_LOCK_CMD" ]; then
   { [ -f "$BRANCH_LOCK_CMD" ] && [ -x "$BRANCH_LOCK_CMD" ]; } ||
     { echo "run.sh: BRANCH_LOCK_CMD '$BRANCH_LOCK_CMD' is not an executable regular file" >&2; exit 2; }
 fi
-case "$REPO" in */*) :;; *) echo "run.sh: REPO must be in owner/name form, got '$REPO'" >&2; exit 2;; esac
+if [ "$LOCAL_ONLY" = 0 ]; then
+  case "$REPO" in */*) :;; *) echo "run.sh: REPO must be in owner/name form, got '$REPO'" >&2; exit 2;; esac
+fi
 [ -d "$NIGHT_DIR" ] || { echo "run.sh: NIGHT_DIR does not exist: $NIGHT_DIR" >&2; exit 2; }
 # A dry run prints prompts and launches nothing, so it must not need the base
 # worktree to exist; every real mode does.
@@ -950,7 +956,7 @@ lock_call(){ # op arg... ; rc = the adapter's exit code (124/137 = timed out, 12
 # A detached HEAD (a story interrupted mid-rebase or mid-bisect) is continued in, like the
 # prompt does; a tree on ANOTHER named branch, or a path that is no worktree, is refused.
 lock_prepare_tree(){ # id slug
-  local id=$1 tree=$NIGHT_DIR/wt/$1 br cur out
+  local id=$1 tree=$NIGHT_DIR/wt/$1 br cur out start=$BASE_BRANCH
   br=$(story_branch "$1" "$2"); LOCK_ERR=""
   if [ -e "$tree" ]; then
     # Must be a working git worktree rooted at $tree: a plain leftover dir (or one inside
@@ -963,15 +969,18 @@ lock_prepare_tree(){ # id slug
     LOCK_ERR=$(one_line "worktree $tree exists but is on '${cur:-<no branch>}', not $br")
     return 1
   fi
-  # --prune: a story branch deleted on origin must not be recreated from a stale origin ref.
-  out=$(timeout -k 5 60 git -C "$BASE" fetch -q --prune origin </dev/null 2>&1 9>&-) ||
-    { beat; LOCK_ERR=$(one_line "git fetch failed: $out"); return 1; }
-  beat
+  if [ "$LOCAL_ONLY" = 0 ]; then
+    start="origin/$BASE_BRANCH"
+    # --prune: a story branch deleted on origin must not be recreated from a stale origin ref.
+    out=$(timeout -k 5 60 git -C "$BASE" fetch -q --prune origin </dev/null 2>&1 9>&-) ||
+      { beat; LOCK_ERR=$(one_line "git fetch failed: $out"); return 1; }
+    beat
+  fi
   if git -C "$BASE" show-ref --verify -q "refs/heads/$br" </dev/null 9>&- ||
-     git -C "$BASE" show-ref --verify -q "refs/remotes/origin/$br" </dev/null 9>&-; then
+     { [ "$LOCAL_ONLY" = 0 ] && git -C "$BASE" show-ref --verify -q "refs/remotes/origin/$br" </dev/null 9>&-; }; then
     out=$(git -C "$BASE" worktree add -q "$tree" "$br" </dev/null 2>&1 9>&-)
   else
-    out=$(git -C "$BASE" worktree add -q -b "$br" "$tree" "origin/$BASE_BRANCH" </dev/null 2>&1 9>&-)
+    out=$(git -C "$BASE" worktree add -q -b "$br" "$tree" "$start" </dev/null 2>&1 9>&-)
   fi || { LOCK_ERR=$(one_line "git worktree add $tree failed: $out"); return 1; }
   printf '%s\t%s\t%s\t%s\n' "$id" "$tree" "$br" "$(date -u +%FT%TZ)" >>"$NIGHT_DIR/worktrees.tsv"
   return 0
@@ -1048,8 +1057,23 @@ GH_ERR=""
 # error, the caller must BLOCK the story — never silently skip it), 3 = gh
 # could not answer, which is NOT the same as "not merged": an unauthenticated
 # gh would otherwise defer every gated story silently.
-needs_satisfied(){ # <needs column>: '-' (none) or a PR reference that must be MERGED
-  local n=$1 num out rc
+needs_satisfied(){ # '-' (none), a local queue id, or a GitHub PR reference
+  local n=$1 num out rc dep slug rest br
+  if [ "$LOCAL_ONLY" = 1 ]; then
+    case "$n" in -) return 0;; ''|*[!A-Za-z0-9._-]*|-*|.*) return 2;; esac
+    # Resolve the exact queue row, even under --one. A prefix match could
+    # credit S1 with S10's merge, and a tag must never stand in for a branch.
+    while IFS='|' read -r dep slug rest || [ -n "${dep:-}" ]; do
+      [ "$(trim "$dep")" = "$n" ] || continue
+      slug=$(trim "$slug")
+      case "$slug" in ''|*[!A-Za-z0-9._-]*) return 2;; esac
+      br=$(story_branch "$n" "$slug")
+      git -C "$BASE" show-ref --verify -q "refs/heads/$br" || return 1
+      git -C "$BASE" merge-base --is-ancestor "refs/heads/$br" "refs/heads/$BASE_BRANCH" || return 1
+      return 0
+    done <"$QUEUE"
+    return 2
+  fi
   case "$n" in
     ""|-|none|NONE) return 0;;
   esac
@@ -1130,22 +1154,38 @@ prompt_for(){ # id slug note brief_path deadline_epoch finalize_epoch budget_sec
     plan_line="Implement exactly the approved plan at $plan_path. Generate its slices (docs/slice-format.md, section Plan -> slices), run each through /bajzi:implement, then one /bajzi:review (and /bajzi:fix) over the whole sprint range after the last slice, and tick the plan's checkbox for each closed task. Do not change the plan's scope; a needed scope change is PARKED with the question written down.
 "
   fi
+  local project_line prepare review_base gate finalize_steps ci_wait pr_field reasons
+  if [ "$LOCAL_ONLY" = 1 ]; then
+    project_line="Project: $PROJECT (local base branch $BASE_BRANCH). This is a LOCAL-ONLY night. Section \"LOCAL-ONLY NIGHT\" of the brief overrides every push, PR, CI, origin and gh instruction. No push, no PR, no CI wait."
+    prepare="Continue in the existing worktree; if missing and the branch exists locally, git worktree add $NIGHT_DIR/wt/$1 $br; otherwise git worktree add $NIGHT_DIR/wt/$1 -b $br $BASE_BRANCH."
+    review_base="the local $BASE_BRANCH (git diff $BASE_BRANCH...HEAD)"
+    gate="Only when the story is BOTH review-green AND its tests green: if behind, rebase $br onto the local $BASE_BRANCH and re-run the tests (red = do not merge). Then, as its own Bash call, run /usr/bin/git -C $BASE fetch . $br:$BASE_BRANCH (fast-forward only; Git refuses a non-fast-forward or a checked-out branch). On any refusal, do not force; end open with reason=merge-forbidden and name Git's message. Report merged only after git -C $BASE merge-base --is-ancestor $br $BASE_BRANCH succeeds. Keep the story branch for dependent stories."
+    finalize_steps=""; ci_wait=""; pr_field="branch name $br"
+    reasons="context = you hit your context floor, timeout = you ran out of wall clock, review = the review loop never went green, merge-forbidden = the local update was forbidden, refused or not verified. Use PR#- in RESULT."
+  else
+    project_line="Project: $PROJECT (repo $REPO, base branch $BASE_BRANCH). Required CI check: $REQUIRED_CHECK — only a pull_request-event run of it counts."
+    prepare="Fetch first, then take exactly one case: the path already exists -> continue in it, never recreate; the path is missing but the branch exists locally or on the remote -> git worktree add $NIGHT_DIR/wt/$1 $br; neither exists -> git worktree add $NIGHT_DIR/wt/$1 -b $br origin/$BASE_BRANCH."
+    review_base="origin/$BASE_BRANCH"
+    gate="When the PR is open, apply the merge gate exactly as written (pull_request-event $REQUIRED_CHECK only, one PR, merge origin/$BASE_BRANCH into the branch first with /usr/bin/git -C $NIGHT_DIR/wt/$1, squash-merge only when the story is BOTH review-green and CI-green, as its own Bash call with exactly the shape gh pr merge <n> --squash (no chaining, no --repo/-R/--admin/--auto/--delete-branch) right after a separate gh pr view base check that must print $BASE_BRANCH OPEN (a $BASE_BRANCH MERGED print = already merged: end merged and run the 5.3 cleanup; a CLOSED print or another base = the PR went wrong, end blocked with reason=merge-forbidden and name the printed value in the report); otherwise leave the PR open and report reason=merge-forbidden)."
+    finalize_steps="push, open or update the PR, "; ci_wait=" Wait at most $CI_WAIT_MINUTES minutes for CI in total."; pr_field="PR number"
+    reasons="ci = CI was red or never went green, context = you hit your context floor, timeout = you ran out of wall clock, review = the review loop never went green, merge-forbidden = the PR is green but merging is not allowed: the project's rules forbid the night session to merge, or the merge was refused after the base check printed $BASE_BRANCH OPEN (the PR stays open for the morning sweep); a MERGED print = already merged, end merged with reason -; a CLOSED print or another base = the PR was closed or retargeted, end blocked (review=pass) with this reason and name the printed value in the report."
+  fi
   cat <<P
 Invoke the bajzi:autopilot skill first (scope: $PROJECT story $1 only), then read $4 in full and obey it.
-Your hard wall clock cap is $7 seconds: the runner's \`timeout\` kills this session at unix epoch $5 ($(date -d "@$5" '+%F %T %Z')), and SIGKILLs it 60 seconds later. At unix epoch $6 ($(date -d "@$6" '+%F %T %Z')) STOP taking new work and finalize — commit what is green, push, open or update the PR, write the handoff, emit the RESULT line. Compare \`date +%s\` with those two numbers, not a feeling, whenever the brief asks how much time is left. Wait at most $CI_WAIT_MINUTES minutes for CI in total. Commit as $GIT_USER_NAME <$GIT_USER_EMAIL> — a fresh worktree may have no git identity, so pin it with \`git -c user.name="\$GIT_AUTHOR_NAME" -c user.email="\$GIT_AUTHOR_EMAIL" commit ...\`.
+Your hard wall clock cap is $7 seconds: the runner's \`timeout\` kills this session at unix epoch $5 ($(date -d "@$5" '+%F %T %Z')), and SIGKILLs it 60 seconds later. At unix epoch $6 ($(date -d "@$6" '+%F %T %Z')) STOP taking new work and finalize — commit what is green, ${finalize_steps}write the handoff, emit the RESULT line. Compare \`date +%s\` with those two numbers, not a feeling, whenever the brief asks how much time is left.$ci_wait Commit as $GIT_USER_NAME <$GIT_USER_EMAIL> — a fresh worktree may have no git identity, so pin it with \`git -c user.name="\$GIT_AUTHOR_NAME" -c user.email="\$GIT_AUTHOR_EMAIL" commit ...\`.
 You are a HEADLESS per-story session started by the shared night runner; there is no orchestrator, so you are BOTH the story agent (BRIEF section 3) and the merge gate (BRIEF section 5) for story $1 and nothing else. You are NOT your own reviewer: BRIEF section 4 is the review-and-fix loop and it MUST be run by fresh, independent sub-agents; a verdict you write about your own diff is not a review and never satisfies the gate.
 $4 is the authoritative brief and the reviewer's criteria source. It is read-only (0444) — never modify it, never chmod it, never render your own copy.
-Project: $PROJECT (repo $REPO, base branch $BASE_BRANCH). Required CI check: $REQUIRED_CHECK — only a pull_request-event run of it counts.
+$project_line
 Story: $1 — $3
-${plan_line}Branch: $br in worktree $NIGHT_DIR/wt/$1. Fetch first, then take exactly one case: the path already exists -> continue in it, never recreate; the path is missing but the branch exists locally or on the remote -> git worktree add $NIGHT_DIR/wt/$1 $br; neither exists -> git worktree add $NIGHT_DIR/wt/$1 -b $br origin/$BASE_BRANCH.$tsv Never create a worktree in a deployed tree and never use bare git stash.
+${plan_line}Branch: $br in worktree $NIGHT_DIR/wt/$1. $prepare$tsv Never create a worktree in a deployed tree and never use bare git stash.
 Do the story with sub-agents for every heavy step (explore, implement with TDD, run tests, review) so your own context stays small; never read a file over 300 lines yourself.
-End the story with the review-and-fix loop: a FRESH, INDEPENDENT sub-agent on the reviewer model BRIEF section 4 names (the reviewer allow-list) reviews the diff against origin/$BASE_BRANCH (never your summary of it) and returns VERDICT pass|fail with BLOCKING / NON-BLOCKING findings and an EVIDENCE line; a different sub-agent fixes blocking findings; repeat with a new reviewer, at most 2 rounds (round 1 reviews the diff, round 2 verifies the fixes). Zero blocking findings = review-green. Still blocking after round 2, or the same finding twice with no change in the diff -> PARK with reason review; the third round is the owner's call, never yours, and never taken by rewriting a refused brief by hand. Never reach green by deleting or skipping a test, loosening an assertion or lowering a threshold.
+End the story with the review-and-fix loop: a FRESH, INDEPENDENT sub-agent on the reviewer model BRIEF section 4 names (the reviewer allow-list) reviews the diff against $review_base (never your summary of it) and returns VERDICT pass|fail with BLOCKING / NON-BLOCKING findings and an EVIDENCE line; a different sub-agent fixes blocking findings; repeat with a new reviewer, at most 2 rounds (round 1 reviews the diff, round 2 verifies the fixes). Zero blocking findings = review-green. Still blocking after round 2, or the same finding twice with no change in the diff -> PARK with reason review; the third round is the owner's call, never yours, and never taken by rewriting a refused brief by hand. Never reach green by deleting or skipping a test, loosening an assertion or lowering a threshold.
 Whatever your LAST action depends on runs in the FOREGROUND: the final gate and any command whose result you must act on before ending the turn are run without run_in_background; long intermediate runs may still go to the background. A headless session that ends its turn to wait for a background task exits right there, the task is killed, and the RESULT line below is never written.
-When the PR is open, apply the merge gate exactly as written (pull_request-event $REQUIRED_CHECK only, one PR, merge origin/$BASE_BRANCH into the branch first with /usr/bin/git -C $NIGHT_DIR/wt/$1, squash-merge only when the story is BOTH review-green and CI-green, as its own Bash call with exactly the shape gh pr merge <n> --squash (no chaining, no --repo/-R/--admin/--auto/--delete-branch) right after a separate gh pr view base check that must print $BASE_BRANCH OPEN (a $BASE_BRANCH MERGED print = already merged: end merged and run the 5.3 cleanup; a CLOSED print or another base = the PR went wrong, end blocked with reason=merge-forbidden and name the printed value in the report); otherwise leave the PR open and report reason=merge-forbidden).
-Watch your own context: at 40% of it stop taking new scope, at 50% finalize — commit what is green, push, open or update the PR, write the handoff and park with reason context.
-Then, in $BASE: append a section for $1 to runtime/AUTOPILOT-REPORT.md (PR number, merged or open, tests run and counts, plan / backlog progress, decisions, PARKED/BLOCKED with reasons, what the owner should review), write YOUR OWN per-story handoff at runtime/handoff/night-$1.md (<= 40 lines) and NEVER touch another story's handoff or a shared runtime/handoff/night.md — every other story of tonight is writing its own, record each non-trivial decision in the report, and finish with ONE line in exactly this grammar:
+$gate
+Watch your own context: at 40% of it stop taking new scope, at 50% finalize — commit what is green, ${finalize_steps}write the handoff and park with reason context.
+Then, in $BASE: append a section for $1 to runtime/AUTOPILOT-REPORT.md ($pr_field, merged or open, tests run and counts, plan / backlog progress, decisions, PARKED/BLOCKED with reasons, what the owner should review), write YOUR OWN per-story handoff at runtime/handoff/night-$1.md (<= 40 lines) and NEVER touch another story's handoff or a shared runtime/handoff/night.md — every other story of tonight is writing its own, record each non-trivial decision in the report, and finish with ONE line in exactly this grammar:
 RESULT $1 <merged|open|parked|blocked> PR#<number or -> review=<pass|parked> rounds=<n> reason=<review|timeout|context|ci|forbidden|tests|merge-forbidden|->
-Use reason=- only when the story is merged with nothing to flag; forbidden = a forbidden-zone rule stopped you, tests = a test failure you could not fix, ci = CI was red or never went green, context = you hit your context floor, timeout = you ran out of wall clock, review = the review loop never went green, merge-forbidden = the PR is green but merging is not allowed: the project's rules forbid the night session to merge, or the merge was refused after the base check printed $BASE_BRANCH OPEN (the PR stays open for the morning sweep); a MERGED print = already merged, end merged with reason -; a CLOSED print or another base = the PR was closed or retargeted, end blocked (review=pass) with this reason and name the printed value in the report.
+Use reason=- only when the story is merged with nothing to flag; forbidden = a forbidden-zone rule stopped you, tests = a test failure you could not fix, $reasons
 Never ask questions; the owner is asleep. Write everything in English. Exit when done.
 P
 }
@@ -1387,7 +1427,17 @@ write_report(){ # the deterministic report FIRST, then one fresh session for the
     log "REPORT narrative skipped — quota resets at $(date -u -d "@$qe" +%FT%TZ); the deterministic report stands ($out)"
     return 0
   fi
-  ( exec 9>&-; cd "$BASE" && env -u CLAUDECODE timeout -k 60 1800 "$CLAUDE_BIN" -p "Write the night report for the $PROJECT overnight run of $RUN_DATE. Read these with Bash (change nothing else, except what the 'End of night:' items of section 6a of $BRIEF ask for): $STATE; $LOGS/runner.log; the RESULT lines from grep -h 'RESULT ' $LOGS/*.log; $BASE/runtime/AUTOPILOT-REPORT.md; $BASE/runtime/handoff/night-*.md; $BASE/runtime/DECISIONS.md if present; and gh pr list -R $REPO --state all --limit 20 --json number,title,state,mergedAt,headRefName. Write $out in English with: $STATE holds THIS run's rows only, one or more per queue line, as '<id> <rc|TOKEN> <ISO time> [reason]'. A numeric second field is a story that ran and its exit code. Every other second field is a runner-side outcome with the reason in the rest of the line: BLOCKED-queue (malformed queue line), BLOCKED-criteria (the queue line carried no acceptance criteria), BLOCKED-needs (the needs column held no PR number), BLOCKED-needs-unknown (gh could not say whether the dependency PR is merged), BLOCKED-brief (the per-story brief could not be rendered, so the story was never launched), BLOCKED-deadline (no time left before the hard deadline), BLOCKED-lock (the external branch lock command failed or timed out, or the story worktree could not be prepared, so the story was never launched), DEFERRED-locked (someone else holds the story branch's external lock, or the story's own leftover lock could not be released; the reason names the holder — re-queue it), DEFERRED-needs (the dependency PR was not merged in time), DEFERRED-alive (a session from an earlier pass or an earlier runner was still alive in that story's worktree, so it was not started a second time) and INTERRUPTED (the runner was signalled and killed that story mid-flight — say so, and say the story must be re-queued). When an id has several rows the LAST one is its outcome and the earlier ones are its history. Every id in $STATE is a queue line that MUST appear in the table and in section 4, never be omitted, and so is every id the deterministic '## Stories' table above lists as 'not reached' — those are queue lines the run never got to and they must be re-queued. 1) a one-paragraph summary (stories attempted, merged, open, parked, blocked, plus blocked-before-start); 2) one table row per story: id, result, PR, merged or open, review verdict and rounds, tests run; 3) decisions taken on the owner's behalf; 4) PARKED and BLOCKED items with reasons, naming which floor was hit (review, timeout, context, ci, forbidden, tests or merge-forbidden); 5) any story reported merged or open with reason=review, flagged as a contradiction; 6) LET'S REVIEW THIS TOGETHER in priority order, one numbered line per owner question: '<n>. <question> -> recommended: <answer> (<why, <= 1 sentence>)', all in ONE round; the owner's 'yes' accepts all, 'yes except <n>: <answer>' overrides single rows; 7) worktrees under $NIGHT_DIR/wt that are dirty, unpushed or parked and must be kept; 8) what the add-on rules say comes next, if any. Then read section 6a (add-on rules) of $BRIEF and carry out its 'End of night:' items, if any. Do NOT rewrite or delete what is already in $out — it was written from the state rows and it is the ground truth; APPEND your narrative to it under the heading '## Narrative'. Finish with the line REPORT WRITTEN $out" \
+  local inputs blocked_needs dependency
+  if [ "$LOCAL_ONLY" = 1 ]; then
+    inputs="git -C $BASE branch --list '$BRANCH_NAMESPACE/$BRANCH_PREFIX-*' -v and git -C $BASE log --oneline -20 $BASE_BRANCH. LOCAL-ONLY night: no remote operations, gh or CI; there are no PRs (the PR column holds the branch name)"
+    blocked_needs="BLOCKED-needs (the needs column held an invalid queue id)"
+    dependency=branch
+  else
+    inputs="gh pr list -R $REPO --state all --limit 20 --json number,title,state,mergedAt,headRefName"
+    blocked_needs="BLOCKED-needs (the needs column held no PR number), BLOCKED-needs-unknown (gh could not say whether the dependency PR is merged)"
+    dependency=PR
+  fi
+  ( exec 9>&-; cd "$BASE" && env -u CLAUDECODE timeout -k 60 1800 "$CLAUDE_BIN" -p "Write the night report for the $PROJECT overnight run of $RUN_DATE. Read these with Bash (change nothing else, except what the 'End of night:' items of section 6a of $BRIEF ask for): $STATE; $LOGS/runner.log; the RESULT lines from grep -h 'RESULT ' $LOGS/*.log; $BASE/runtime/AUTOPILOT-REPORT.md; $BASE/runtime/handoff/night-*.md; $BASE/runtime/DECISIONS.md if present; and $inputs. Write $out in English with: $STATE holds THIS run's rows only, one or more per queue line, as '<id> <rc|TOKEN> <ISO time> [reason]'. A numeric second field is a story that ran and its exit code. Every other second field is a runner-side outcome with the reason in the rest of the line: BLOCKED-queue (malformed queue line), BLOCKED-criteria (the queue line carried no acceptance criteria), $blocked_needs, BLOCKED-brief (the per-story brief could not be rendered, so the story was never launched), BLOCKED-deadline (no time left before the hard deadline), BLOCKED-lock (the external branch lock command failed or timed out, or the story worktree could not be prepared, so the story was never launched), DEFERRED-locked (someone else holds the story branch's external lock, or the story's own leftover lock could not be released; the reason names the holder — re-queue it), DEFERRED-needs (the dependency $dependency was not merged in time), DEFERRED-alive (a session from an earlier pass or an earlier runner was still alive in that story's worktree, so it was not started a second time) and INTERRUPTED (the runner was signalled and killed that story mid-flight — say so, and say the story must be re-queued). When an id has several rows the LAST one is its outcome and the earlier ones are its history. Every id in $STATE is a queue line that MUST appear in the table and in section 4, never be omitted, and so is every id the deterministic '## Stories' table above lists as 'not reached' — those are queue lines the run never got to and they must be re-queued. 1) a one-paragraph summary (stories attempted, merged, open, parked, blocked, plus blocked-before-start); 2) one table row per story: id, result, PR, merged or open, review verdict and rounds, tests run; 3) decisions taken on the owner's behalf; 4) PARKED and BLOCKED items with reasons, naming which floor was hit (review, timeout, context, ci, forbidden, tests or merge-forbidden); 5) any story reported merged or open with reason=review, flagged as a contradiction; 6) LET'S REVIEW THIS TOGETHER in priority order, one numbered line per owner question: '<n>. <question> -> recommended: <answer> (<why, <= 1 sentence>)', all in ONE round; the owner's 'yes' accepts all, 'yes except <n>: <answer>' overrides single rows; 7) worktrees under $NIGHT_DIR/wt that are dirty, unpushed or parked and must be kept; 8) what the add-on rules say comes next, if any. Then read section 6a (add-on rules) of $BRIEF and carry out its 'End of night:' items, if any. Do NOT rewrite or delete what is already in $out — it was written from the state rows and it is the ground truth; APPEND your narrative to it under the heading '## Narrative'. Finish with the line REPORT WRITTEN $out" \
       --permission-mode "$PERM_MODE" "${EXTRA[@]}" --output-format text </dev/null ) >"$LOGS/report.log" 2>&1 &
   # BACKGROUNDED AND POLLED, exactly like a story: this session may run for up
   # to 1800 s, and in the foreground the runner beat NOT ONCE in that window —
@@ -1433,8 +1483,12 @@ restore_night_settings(){
 
 finish(){
   lock_retry_recorded
-  log "RUN end — state ($STATE):"
-  tee -a "$LOGS/runner.log" 9>&- <"$STATE"
+  if [ -f "$STATE" ]; then
+    log "RUN end — state ($STATE):"
+    tee -a "$LOGS/runner.log" 9>&- <"$STATE"
+  else
+    log "RUN end — no state file ($STATE)"
+  fi
   if [ $DRY -eq 0 ]; then
     write_report
     # THE LAST ACT of a real run, after the report: its absence next to a stale
@@ -1664,7 +1718,11 @@ for pass in 1 2 3; do
     if [ $DRY -eq 1 ]; then
       # A dry run previews the whole queue, gated items included, and never
       # calls gh: it annotates the gate instead of evaluating it.
-      case "$needs" in ""|-|none|NONE) :;; *) printf '### %s is gated on PR #%s being MERGED in %s\n' "$id" "$(printf '%s' "$needs" | tr -dc '0-9')" "$REPO";; esac
+      if [ "$LOCAL_ONLY" = 1 ]; then
+        [ "$needs" = - ] || printf '### %s is gated on story %s being merged into %s\n' "$id" "$needs" "$BASE_BRANCH"
+      else
+        case "$needs" in ""|-|none|NONE) :;; *) printf '### %s is gated on PR #%s being MERGED in %s\n' "$id" "$(printf '%s' "$needs" | tr -dc '0-9')" "$REPO";; esac
+      fi
       run_story "$id" "$slug" "$note"
       [ "$QUEUE_ACTION" = "stop" ] && finish
       continue
@@ -1672,13 +1730,18 @@ for pass in 1 2 3; do
     if ! disk_ok; then log "free disk $(free_gb_or_unknown)G below DISK_FLOOR_GB=${DISK_FLOOR_GB}G — stopping before $id"; finish; fi
     needs_satisfied "$needs"; ns=$?
     if [ $ns -eq 2 ]; then
-      # Not a skip: a needs value with no PR number in it is a configuration
-      # error, and it is recorded and reported, never silently dropped.
-      log "BLOCKED $id — needs='$needs' contains no PR number (accepted forms: 115, #115, pr115, PR#115, or '-' for no dependency)"
-      record_state "$id" BLOCKED-needs "needs='$needs' contains no PR number"
+      if [ "$LOCAL_ONLY" = 1 ]; then
+        log "BLOCKED $id — needs='$needs' is not a valid queue id (or '-' for no dependency)"
+        record_state "$id" BLOCKED-needs "needs='$needs' is not a valid queue id"
+      else
+        # Not a skip: a needs value with no PR number in it is a configuration
+        # error, and it is recorded and reported, never silently dropped.
+        log "BLOCKED $id — needs='$needs' contains no PR number (accepted forms: 115, #115, pr115, PR#115, or '-' for no dependency)"
+        record_state "$id" BLOCKED-needs "needs='$needs' contains no PR number"
+      fi
       continue
     fi
-    if [ $ns -eq 3 ]; then
+    if [ "$LOCAL_ONLY" = 0 ] && [ $ns -eq 3 ]; then
       # gh could not answer. That is NOT "not merged": an unauthenticated gh
       # would otherwise defer every gated story and the night would do nothing.
       log "BLOCKED $id — could not read PR #$(printf '%s' "$needs" | tr -dc '0-9') in $REPO: $GH_ERR"
@@ -1686,12 +1749,14 @@ for pass in 1 2 3; do
       continue
     fi
     if [ $ns -ne 0 ]; then
-      log "SKIP $id (needs PR #$(printf '%s' "$needs" | tr -dc '0-9') not merged yet, pass $pass)"
+      if [ "$LOCAL_ONLY" = 1 ]; then dependency="story $needs"
+      else dependency="PR #$(printf '%s' "$needs" | tr -dc '0-9')"; fi
+      log "SKIP $id (needs $dependency not merged yet, pass $pass)"
       deferred=$((deferred + 1))
       # A DEFERRED row on EVERY pass: the queue line stays visible in the
       # report even if the run dies between the passes, and because the row is
       # non-terminal it does not stop pass two from picking the story up.
-      record_state "$id" DEFERRED-needs "pass $pass: PR #$(printf '%s' "$needs" | tr -dc '0-9') not merged yet"
+      record_state "$id" DEFERRED-needs "pass $pass: $dependency not merged yet"
       continue
     fi
     run_story "$id" "$slug" "$note"

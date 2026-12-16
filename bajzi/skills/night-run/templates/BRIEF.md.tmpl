@@ -57,6 +57,40 @@
                          delegated", from the variant below (L0/L1 or L2/L3)
     DELEGATION_MODELS    the model sentence of section 7, same variant
 
+    LOCAL_ONLY_RULES     select by LOCAL_ONLY (default 0); copy between the
+                         fences, then substitute the other placeholders in it.
+
+  LOCAL_ONLY VARIANT 1:
+
+  LOCAL_ONLY_RULES:
+  ```
+This is a LOCAL-ONLY night. These rules override every instruction about
+`origin`, pushing, PRs, `gh` and CI. No remote operations, push, PR, `gh` or CI
+wait. Skip archive tags on origin. Continue an existing story worktree, reuse
+its local branch if present, otherwise create it from local `{{BASE_BRANCH}}`.
+Reviewers use `git diff {{BASE_BRANCH}}...HEAD` in the story worktree.
+
+Only when the story is BOTH review-green AND its tests green: if behind, rebase
+the story branch onto local `{{BASE_BRANCH}}`. Re-run the tests after a rebase;
+red means do not merge. Then run this as its own Bash call, substituting the
+story branch name:
+`/usr/bin/git -C {{BASE}} fetch . <story-branch>:{{BASE_BRANCH}}`
+This is fast-forward only: Git refuses a non-fast-forward or a checked-out
+base branch. On any refusal never force or bypass a deny; end `open` with
+`reason=merge-forbidden` and name Git's message or the permission refusal.
+Report `merged` only after
+`git -C {{BASE}} merge-base --is-ancestor <story-branch> {{BASE_BRANCH}}`
+succeeds. Keep the local branch for dependent stories, put its name in the
+report's PR column and use `PR#-` in RESULT.
+  ```
+
+  LOCAL_ONLY VARIANT 0:
+
+  LOCAL_ONLY_RULES:
+  ```
+This night has a GitHub remote; this section does not apply.
+  ```
+
   DELEGATION VARIANT L2/L3 (saver level glm/tight: every model of the night is
   GLM, so the rows name glm -p, never a Claude tier). Copy the text between the
   two fences verbatim, then substitute the other placeholders in it.
@@ -143,6 +177,10 @@ as done, what you leave behind — and you obey it literally. Where a rule exist
 because something already went wrong, the reason is given in half a sentence.
 Your run model is `{{MODEL}}`; the runner starts you fresh for one queue line
 and kills you at the cap, so plan to finish, not to be interrupted.
+
+### LOCAL-ONLY NIGHT
+
+{{LOCAL_ONLY_RULES}}
 
 ### Your deadline is two numbers — use them
 

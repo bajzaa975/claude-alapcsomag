@@ -711,6 +711,11 @@ gcheck; trip "s8f a CheckRun with no workflowName matches on its job name" "TRIP
 gcase s8g; prj 8 feat/nr-S1-first-story 180 "$(run_ build CI STARTUP_FAILURE 130 120)"; prj_done
 gcheck; trip "s8g STARTUP_FAILURE is red" "TRIP pr-red:#8"
 gcase s13; echo 1 >"$FD/gh.rc"; gcheck; trip "s13 gh exits non-zero" "TRIP gh-error"
+gcase s13local LOCAL_ONLY=1 REPO=- REQUIRED_CHECK=-
+rm -f "$FD/gh.argv"; echo 1 >"$FD/gh.rc"
+gcheck; healthy "s13local no gh-error on a local night"
+backdate 50; gcheck; trip "s13local stall still trips without CI grace" "TRIP stalled:5?m"
+if [ -f "$FD/gh.argv" ]; then bad "s13local called gh"; else ok "s13local never calls gh"; fi
 gcase s13b; echo 'not json' >"$FD/gh.json"; gcheck; trip "s13b gh output unparsable" "TRIP gh-error"
 
 # 5. escalate after the offset

@@ -138,6 +138,7 @@ for v in SUPERVISE_STALL_MIN SUPERVISE_FORCE_EVERY_MIN SUPERVISE_DEADLINE_MIN; d
   esac
   echo "$PROG: $v must be a whole number of minutes >= $min, got '$val'" >&2; exit 2
 done
+LOCAL_ONLY=${LOCAL_ONLY-0}
 REPO=${REPO:-}; BASE_BRANCH=${BASE_BRANCH:-}; BRANCH_PREFIX=${BRANCH_PREFIX:-}; REQUIRED_CHECK=${REQUIRED_CHECK:-}
 BRANCH_NAMESPACE=${BRANCH_NAMESPACE:-feat}   # run.sh's key: story branches are <ns>/<BRANCH_PREFIX>-<id>-<slug>
 ns_re='^[abcdefghijklmnopqrstuvwxyz0123456789][abcdefghijklmnopqrstuvwxyz0123456789._-]{0,30}$'
@@ -419,7 +420,9 @@ gate_check(){
   runner_dead; rc=$?
   case $rc in 0) out="$out runner-dead";; 2) out="$out runner-unknown";; esac
   cutoff=$((now - SUPERVISE_STALL_MIN * 60))
-  rows=$(gh_rows "$cutoff") || rows=ERR
+  if [ "$LOCAL_ONLY" = 0 ]; then
+    rows=$(gh_rows "$cutoff") || rows=ERR
+  fi
   q=$(tr -dc '0-9' 2>/dev/null <"$NIGHT_DIR/quota-until")
   if [ -z "$q" ] || [ "$q" -le "$now" ]; then
     for f in "$(state_file)" "$RUNNER_LOG"; do
@@ -432,11 +435,13 @@ gate_check(){
     # A story waiting on CI writes nothing (gh polls); while its required check runs, the quiet time
     # allowed grows by CI_WAIT_MINUTES, never without bound (a check stuck queued still trips).
     if ! progressed "$cutoff" &&
-       ! { ci_running "$rows" "$id" && progressed $((cutoff - CI_WAIT_MINUTES * 60)); }; then
+       ! { [ "$LOCAL_ONLY" = 0 ] && ci_running "$rows" "$id" && progressed $((cutoff - CI_WAIT_MINUTES * 60)); }; then
       if [ "$newest" -gt 0 ]; then out="$out stalled:$(((now - newest) / 60))m"; else out="$out stalled:?m"; fi
     fi
   fi
-  t=$(pr_trips "$rows"); [ -n "$t" ] && out="$out $t"
+  if [ "$LOCAL_ONLY" = 0 ]; then
+    t=$(pr_trips "$rows"); [ -n "$t" ] && out="$out $t"
+  fi
   k=$(lines "$TRIAGE_LOG"); m=$ESC_OFF; [ "$k" -lt "$m" ] && m=0
   tail -n +"$((m + 1))" "$TRIAGE_LOG" 2>/dev/null | grep -qE "$ESC_RE" && out="$out escalate"
   dl=$(sed -n 's/^deadline_epoch=//p' "$META" 2>/dev/null | tail -1 | tr -dc '0-9')
