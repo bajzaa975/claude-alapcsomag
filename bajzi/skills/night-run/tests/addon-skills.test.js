@@ -103,7 +103,7 @@ const GUARANTEE = ['deny always beats an add-on allow',
   'therefore PHASE D shows every add-on rule verbatim and the user decides'];
 test('add-on allow guarantee: a deny wins, only the listed shapes are refused, PHASE D shows every rule; no wider claim', () => {
   const c = slice(SKILL, '`<addon-allow: ...>` (the last `allow` line)', 'Then run the post-render step');
-  const msgs = slice(SKILL, 'The fifth reads `<NIGHT_DIR>/addon-allow.txt`', '**The check is scoped to the RULES');
+  const msgs = slice(SKILL, 'The fifth reads the staged `allow-rendered.txt`', '**The check is scoped to the RULES');
   for (const [name, hay] of [['Add-on skills', ADDON], ['PHASE C settings bullet', c], ['rules-check message list', msgs]]) {
     for (const p of GUARANTEE) assert.ok(hay.includes(p), `${name} missing: ${p}`);
   }
@@ -111,10 +111,10 @@ test('add-on allow guarantee: a deny wins, only the listed shapes are refused, P
   for (const shape of ['`Edit(//**)`', '`Edit(~/**)`', '`Edit(./**)`', '`mcp__srv`', '`mcp__srv__*`']) has(ADDON, shape);
 });
 
-test('PHASE D: the rules-check line names every ADDON ALLOW message and lists the add-on rules read from addon-allow.txt', () => {
+test('PHASE D: the rules-check line names every ADDON ALLOW message and lists every rendered allow rule from allow-rendered.txt, marking judgment-only rules', () => {
   const d = slice(SKILL, '## PHASE D — Approval gate', '## PHASE E — Launch');
   has(d, 'no `ADDON ALLOW FILE MISSING:`, no `ADDON ALLOW MISSING:` and no `ADDON ALLOW TOO WIDE:`');
-  has(d, 'list every add-on allow rule read from `<NIGHT_DIR>/addon-allow.txt` (each one proved present in `permissions.allow` by the rules check), verbatim, or say "no add-on allow rules"');
+  has(d, 'list every rule in `<NIGHT_DIR>/allow-rendered.txt` verbatim (each proved present in `permissions.allow` by the rules check), marking each one that is NOT in `<NIGHT_DIR>/addon-allow.txt` as `(from planning judgment)`, or say "no add-on allow rules"');
   assert.ok(!d.includes('appended from an `addon-allow` block'), 'PHASE D lists from the file, not from the blocks');
 });
 
