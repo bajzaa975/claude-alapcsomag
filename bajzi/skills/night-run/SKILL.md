@@ -692,7 +692,8 @@ Any nonzero exit is a BLOCKER: do not launch or use earlier files. Exit 3 requir
 judgment again, never just a digest edit. On success check the printed docker choice against
 section 7 and use `rules rc=0` and `supset rc=0` at PHASE D. The following describes what
 `render.sh` does, not steps for the model to repeat. It refreshes BASE as in PHASE A step 3,
-writes `render-base.sha` and stages the complete render before publishing it. While another
+writes `render-base.sha` and `allow-rendered.txt` (collected rules first, then judgment-only rules)
+and stages the complete render before publishing it. While another
 process holds `<NIGHT_DIR>/run.flock` (a live runner, or another render) it exits 1 before
 touching anything with `RUNNER ALIVE (run.lock says pgid <pgid>): <NIGHT_DIR>/run.flock is held
 by the live night runner or another render; nothing was rendered, the earlier files stand`.
@@ -909,9 +910,9 @@ rendered, a scoped allow / never-stop / mount deny is missing, or a probe
 never-stop name, or says `denied` (or nothing) while a `Bash(docker ...)` allow rule is
 rendered, a blanket deny is missing or a deny the `allowed` choice added is left. Under
 `allowed` it also fails with `NEVER-STOP NAME UNPARSEABLE: <item>` for a never-stop item that
-yields no valid name or is several plain words. The fifth reads `<NIGHT_DIR>/addon-allow.txt`
+yields no valid name or is several plain words. The fifth reads the staged `allow-rendered.txt`
 (every non-blank line not starting with `#` is an add-on rule) and fails with
-`ADDON ALLOW FILE MISSING: <path>` when the file is absent (PHASE A step 9 always writes it,
+`ADDON ALLOW FILE MISSING: <path>` when the file is absent (the renderer always writes it,
 possibly empty), with `ADDON ALLOW MISSING: <rule>` for an add-on rule not in
 `permissions.allow` (the post-render step ran without that file as its last argument: re-run
 it with the file), and with `ADDON ALLOW TOO WIDE: <rule>` for an add-on rule in one of the
@@ -982,8 +983,9 @@ for hours while the owner sleeps, so the gate is not optional. Show:
    `WT PATH NOT DENIED:`, no `WT WILDCARD ALLOW:`, no `MISSING STORY RULE:`, no `DOCKER RULE MISMATCH:`, no `NEVER-STOP NAME UNPARSEABLE:`, no `ADDON ALLOW FILE MISSING:`, no `ADDON ALLOW MISSING:` and no `ADDON ALLOW TOO WIDE:` line (`rules rc=0`), plus the
    docker choice the post-render step printed (`docker: denied` or `docker: allowed, prefix <prefix>`),
    and that `supervise.settings.json` was written from that file (`supset rc=0`, the one state deny removed).
-   Say it in those words, then list every add-on allow rule read from `<NIGHT_DIR>/addon-allow.txt`
-   (each one proved present in `permissions.allow` by the rules check), verbatim, or say "no add-on allow rules". The `_comment*` keys of `settings.local.json` DO still contain
+   Say it in those words, then list every rule in `<NIGHT_DIR>/allow-rendered.txt` verbatim
+   (each proved present in `permissions.allow` by the rules check), marking each one that is NOT
+   in `<NIGHT_DIR>/addon-allow.txt` as `(from planning judgment)`, or say "no add-on allow rules". The `_comment*` keys of `settings.local.json` DO still contain
    `<angle-bracket>` text and that is correct — they are documentation, they are not rules,
    and they are outside the check on purpose. If the rules check did not come back 0, you
    are not at this gate yet.

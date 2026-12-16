@@ -48,7 +48,7 @@ EOF
 render(){ bash "$skill/render.sh" "${args[@]}"; }
 refuse(){   # exit code, ONE `render.sh: ` stderr line, every published file byte-identical
   local rc=0
-  sha256sum "$NIGHT_DIR"/{BRIEF.md,config.env,launch.sh,WATCHER-BRIEF.md,SUPERVISE-PROMPT.md,settings.local.json,supervise.settings.json,render-base.sha} >"$t/before"
+  sha256sum "$NIGHT_DIR"/{BRIEF.md,config.env,launch.sh,WATCHER-BRIEF.md,SUPERVISE-PROMPT.md,settings.local.json,supervise.settings.json,render-base.sha,allow-rendered.txt} >"$t/before"
   render >"$t/out" 2>"$t/err" || rc=$?
   [[ $rc == "$1" && $(wc -l <"$t/err") == 1 ]]
   grep -q '^render.sh: ' "$t/err"
@@ -121,8 +121,15 @@ cmp "$t/collected" "$NIGHT_DIR/addon-allow.txt"
 grep -Fq '"Bash(mytool --collected *)"' "$settings"
 grep -Fq '"Bash(mytool --no-docker *)"' "$settings"
 python3 -B "$skill/render/check.py" "$settings" "$BASE" "$NIGHT_DIR" "$BASE/docs/NIGHT-RULES.md" main feat sample "$NIGHT_DIR/addon-allow.txt" 1
-rm "$NIGHT_DIR/addon-allow.txt" "$judgment"
 ok 'j: a collected add-on allow the judgment omits still reaches the settings; addon-allow.txt is never rewritten'
+python3 -B - "$NIGHT_DIR/allow-rendered.txt" "$settings" <<'PYTHON'
+import json, pathlib, sys
+rules = ['Bash(mytool --collected *)', 'Bash(mytool --no-docker *)']
+assert pathlib.Path(sys.argv[1]).read_text().splitlines() == rules
+assert set(rules).issubset(json.loads(pathlib.Path(sys.argv[2]).read_text())['permissions']['allow'])
+PYTHON
+rm "$NIGHT_DIR/addon-allow.txt" "$judgment"
+ok 'm: approval lists collected then judgment-only rules, both present in permissions.allow'
 exec 9>>"$NIGHT_DIR/run.flock"; flock -n 9
 printf '4242\n' >"$NIGHT_DIR/run.lock"
 refuse 1

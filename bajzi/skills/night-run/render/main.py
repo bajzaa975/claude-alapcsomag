@@ -241,7 +241,7 @@ def render_prompts(stage, c, rules, inputs, glm):
     brief.write_text(body)
 
 
-def render_settings(stage, c, md, denies, allows, glm):
+def render_settings(stage, c, md, denies, addon, glm):
     night, base, local = c['NIGHT_DIR'], c['BASE'], c['LOCAL_ONLY']
     settings = json.loads((TEMPLATES / 'settings.local.json.tmpl').read_text())
     settings['_comment_placeholders'] = fill(settings['_comment_placeholders'], c)
@@ -265,8 +265,6 @@ def render_settings(stage, c, md, denies, allows, glm):
     perms['deny'] = list(dict.fromkeys(perms['deny'] + denies))
     out = stage / 'settings.local.json'
     out.write_text(json.dumps(settings))
-    addon = stage / 'addon-allow.txt'   # staged union of the add-on sources, the file the two checks below read
-    addon.write_text(''.join(r + '\n' for r in allows))
     floor = stage / 'required.json'
     floor.write_text(json.dumps(denies))
     branch = [c[k] for k in ('BASE_BRANCH', 'BRANCH_NAMESPACE', 'BRANCH_PREFIX')]
@@ -313,6 +311,8 @@ def main():
         # judgment cannot drop a collected rule. Its rules stay first, in file order.
         addon = night / 'addon-allow.txt'
         allows = list(dict.fromkeys((addon_rules(addon) if addon.exists() else []) + allows))
+        rendered = stage / 'allow-rendered.txt'
+        rendered.write_text(''.join(r + '\n' for r in allows))
         level = run('bash', '-c', '. "$1" && CLAUDE_PROJECT_DIR= saver_resolve "$2" && printf %s "$SAVER_LEVEL"',
                     'render', HOOKS / 'lib-saver-level.sh', c['BASE'])
         glm = level in ('glm', 'tight')
@@ -322,10 +322,10 @@ def main():
         (stage / 'config.env').write_text(edit_config(path, c, glm, hours))
         (stage / 'config.env').chmod(path.stat().st_mode & 0o777)
         render_prompts(stage, c, rules, inputs, glm)
-        status = render_settings(stage, c, md, denies, allows, glm)
+        status = render_settings(stage, c, md, denies, rendered, glm)
         (night / 'logs').mkdir(exist_ok=True)
         files = ['config.env', 'launch.sh', 'WATCHER-BRIEF.md', 'SUPERVISE-PROMPT.md',
-                 'supervise.settings.json', 'settings.local.json', 'BRIEF.md', 'render-base.sha']
+                 'supervise.settings.json', 'settings.local.json', 'BRIEF.md', 'render-base.sha', 'allow-rendered.txt']
         for name in files:
             if (night / name).is_dir():
                 raise ValueError(f'{name} is a directory')

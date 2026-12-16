@@ -4,6 +4,7 @@ Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](doc
 
 ## 1.68.0
 - Added: `render.sh` prepares night runs non-interactively using the same checked renderer as PHASE C, with baseline denies and rules-bound permission inputs. Add-on allow rules come from the planning step's `addon-allow.txt`, which the renderer reads and never rewrites, so a permission judgment cannot drop one. While a night run holds the run lock, the renderer refuses with `RUNNER ALIVE` and leaves the earlier files untouched. Local stories now merge the base and retest before fast-forwarding.
+- Fixed: Night-run approval lists every rendered add-on allow rule and labels rules added only by the planning judgment.
 - Added: `LOCAL_ONLY=1` for night runs without a GitHub remote or CI, with fast-forward-only merges after review and tests pass. Dry runs now end cleanly without a state file.
 
 ## 1.67.0
