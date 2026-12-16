@@ -316,16 +316,6 @@ fi
 # worktree to exist; every real mode does.
 if [ $DRY -eq 0 ]; then
   [ -d "$BASE" ] || { echo "run.sh: BASE worktree does not exist: $BASE" >&2; exit 2; }
-  # Without the generated allowlist every session stalls on permission prompts
-  # and burns its whole timeout with nothing in the log to say why.
-  if [ ! -f "$BASE/.claude/settings.local.json" ] \
-     && [ "${PERM_MODE:-auto}" != "bypassPermissions" ] \
-     && [ "${NIGHT_ALLOW_NO_SETTINGS:-0}" != "1" ]; then
-    echo "run.sh: $BASE/.claude/settings.local.json does not exist." >&2
-    echo "run.sh: with --permission-mode ${PERM_MODE:-auto} and no allowlist every story stalls on a permission prompt until its timeout expires." >&2
-    echo "run.sh: install it in PHASE E (cp the rendered settings.local.json.tmpl), or set NIGHT_ALLOW_NO_SETTINGS=1 if you really mean to run without it." >&2
-    exit 2
-  fi
 fi
 
 QUEUE=$NIGHT_DIR/queue.txt
@@ -355,6 +345,25 @@ SETSID=$(command -v setsid 2>/dev/null || true)
 if [ $DRY -eq 0 ] && [ -z "$SETSID" ]; then
   echo "run.sh: setsid is not installed. Every story must run in its OWN session so the runner can prove it ended; install util-linux (setsid)." >&2
   exit 2
+fi
+
+# Refuse before creating state, even on a watcher replay after scheduled cleanup.
+# shellcheck source=/dev/null
+. "$SKILL_DIR/settings-fence.sh" 2>/dev/null || { echo "run.sh: cannot load settings-fence.sh" >&2; exit 2; }
+if [ "${NIGHT_FENCE_REQUIRED:-0}" = 1 ] && ! cmp -s "$BASE/.claude/settings.local.json" "$NIGHT_DIR/settings-installed"; then
+  echo "run.sh: scheduled night settings are not installed" >&2; exit 2
+fi
+if [ $DRY -eq 0 ]; then
+  # Without the generated allowlist every session stalls on permission prompts
+  # and burns its whole timeout with nothing in the log to say why.
+  if [ ! -f "$BASE/.claude/settings.local.json" ] \
+     && [ "${PERM_MODE:-auto}" != "bypassPermissions" ] \
+     && [ "${NIGHT_ALLOW_NO_SETTINGS:-0}" != "1" ]; then
+    echo "run.sh: $BASE/.claude/settings.local.json does not exist." >&2
+    echo "run.sh: with --permission-mode ${PERM_MODE:-auto} and no allowlist every story stalls on a permission prompt until its timeout expires." >&2
+    echo "run.sh: install it in PHASE E (cp the rendered settings.local.json.tmpl), or set NIGHT_ALLOW_NO_SETTINGS=1 if you really mean to run without it." >&2
+    exit 2
+  fi
 fi
 
 mkdir -p "$LOGS" "$NIGHT_DIR/wt" "$STORYDIR"
@@ -1459,25 +1468,6 @@ write_report(){ # the deterministic report FIRST, then one fresh session for the
   fi
   # A narrative session that appended nothing must not leave an empty file.
   [ -s "$out" ] || report_deterministic "$out"
-  return 0
-}
-
-# Undo launch.sh's settings install (record: line 1 backup path or "none", line 2 DEST), only while DEST is
-# still the night copy. Never fails the run; the record is removed only after a successful restore.
-restore_night_settings(){
-  local rec=$NIGHT_DIR/settings-restore bak dest inst
-  [ -f "$rec" ] || return 0
-  bak=$(sed -n 1p "$rec" 2>/dev/null); dest=$(sed -n 2p "$rec" 2>/dev/null)
-  if [ -z "$bak" ] || [ -z "$dest" ]; then log "SETTINGS restore skipped — $rec is malformed"; return 0; fi
-  if [ ! -e "$dest" ] && [ "$bak" = none ]; then rm -f "$rec"; return 0; fi
-  inst=$NIGHT_DIR/settings-installed; [ -f "$inst" ] || inst=$NIGHT_DIR/settings.local.json
-  if ! cmp -s "$dest" "$inst"; then
-    log "SETTINGS not restored — $dest changed during the night; left as is, backup kept: $bak (restore by hand)"
-    return 0
-  fi
-  if [ "$bak" = none ]; then rm -f "$dest"
-  else mv -f "$bak" "$dest" 2>/dev/null || { log "SETTINGS restore failed — cannot move $bak back to $dest"; return 0; }
-  fi && rm -f "$rec" "$NIGHT_DIR/settings-installed" && log "SETTINGS restored ($dest)" || log "SETTINGS restore failed for $dest"
   return 0
 }
 

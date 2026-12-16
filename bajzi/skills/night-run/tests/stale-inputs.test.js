@@ -31,7 +31,10 @@ test('launch.sh.tmpl: flock refusal, backup abort, detached start with the two p
   has(LAUNCH, 'if ! flock -n 9; then echo "A runner is ALREADY running (run.lock: $(cat "$ND/run.lock"');
   has(LAUNCH, '$DEST.pre-night-$(date +%F-%H%M%S)');
   has(LAUNCH, 'BACKUP FAILED — nothing was overwritten');
-  has(LAUNCH, 'cp "$ND/settings.local.json" "$DEST"');
+  has(LAUNCH, 'exec 8>>"$ND/settings.flock"');
+  has(LAUNCH, 'flock 8');
+  has(LAUNCH, 'cp "$ND/settings.local.json" "$tmp"');
+  has(LAUNCH, 'mv -fT "$tmp" "$DEST"');
   has(LAUNCH, 'export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=3600000');
   has(LAUNCH, 'setsid nohup bash "{{RUN_SH}}" --config "$ND/config.env" --deadline "{{DEADLINE}}" --date "{{RUN_DATE}}"');
   has(LAUNCH, '>> "$ND/logs/console.log" 2>&1 </dev/null &');
@@ -40,8 +43,8 @@ test('launch.sh.tmpl: flock refusal, backup abort, detached start with the two p
 
 test('launch.sh.tmpl: the flock check comes before the settings install, which comes before the start', () => {
   const at = (s) => { const i = LAUNCH.indexOf(s); assert.ok(i >= 0, s); return i; };
-  assert.ok(at('flock -n 9') < at('BACKUP FAILED') && at('BACKUP FAILED') < at('cp "$ND/settings.local.json"')
-    && at('cp "$ND/settings.local.json"') < at('setsid nohup'));
+  assert.ok(at('flock -n 9') < at('flock 8') && at('flock 8') < at('BACKUP FAILED') && at('BACKUP FAILED') < at('cp "$ND/settings.local.json"')
+    && at('cp "$ND/settings.local.json"') < at('mv -fT "$tmp" "$DEST"') && at('mv -fT "$tmp" "$DEST"') < at('setsid nohup'));
 });
 
 test('launch.sh.tmpl: no hard-coded plugin cache version path, no other absolute run.sh', () => {

@@ -164,7 +164,7 @@ ok 'invalid JSON'
 sed -E "s/[a-f0-9]{64}/$sha/" "$t/valid" >"$judgment"
 mkdir -p "$t/plugin/skills/night-run"
 ln -s "$skill/../../hooks" "$t/plugin/hooks"
-cp -r "$skill"/{render,render.sh,templates,run.sh,supset.js,ci-tail.sh} "$t/plugin/skills/night-run/"
+cp -r "$skill"/{render,render.sh,templates,run.sh,settings-fence.sh,supset.js,ci-tail.sh} "$t/plugin/skills/night-run/"
 printf '{{BOGUS}}\n' >>"$t/plugin/skills/night-run/templates/BRIEF.md.tmpl"
 skill="$t/plugin/skills/night-run" refuse 1
 grep -q 'BOGUS' "$t/err"

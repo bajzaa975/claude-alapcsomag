@@ -1051,6 +1051,8 @@ The owner approves or edits once. Then, on the owner's go, run PHASE E yourself.
 
 ## PHASE E — Launch (you run it, on the owner's go)
 
+For a scheduled start after approval, use the blocking `bash <plugin>/skills/night-run/launch-scheduled.sh --night-dir <NIGHT_DIR> --deadline "YYYY-MM-DD HH:MM" --date YYYY-MM-DD` instead of detached `launch.sh`.
+
 You run step 1 and step 2 below yourself with the Bash tool, from the night machine's session,
 and report the step-2 result (exactly one runner pgid, the `runner.log` tail). The runner
 survives the session: `launch.sh` starts `run.sh` with `setsid nohup ... </dev/null &` (its own

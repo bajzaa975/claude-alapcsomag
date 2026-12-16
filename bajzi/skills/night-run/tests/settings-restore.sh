@@ -1,32 +1,54 @@
 #!/usr/bin/env bash
-# tests/settings-restore.sh — launch.sh.tmpl step 1 (install the night allowlist + record it) and run.sh
-# restore_night_settings (undo it in the last act). Both are cut out of the real files and run in a temp checkout.
+# tests/settings-restore.sh — launch.sh.tmpl step 1 (install the night allowlist + record it) and the shared
+# settings-fence.sh functions. Both installers run the same fixtures at the same paths.
 #   bash tests/settings-restore.sh
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 S=$(mktemp -d "${TMPDIR:-/tmp}/settings-restore.XXXXXX") || exit 1
 trap 'rm -rf "$S"' EXIT
+export ORCH_NTFY_TOPIC='' ORCH_NTFY_TOPIC_FILE=$S/missing ORCH_NOTIFY_NO_TOAST=1
 FAILED=0
 ok(){ printf 'PASS  %s\n' "$*"; }
 bad(){ printf 'FAIL  %s\n' "$*"; FAILED=1; }
 t(){ if [ "$1" -eq 0 ]; then ok "$2"; else bad "$2"; fi; }
 
 sed -n '/^# Step 1:/,/^# Step 2:/p' "$HERE/../templates/launch.sh.tmpl" | sed '$d' >"$S/install.sh"
-sed -n '/^restore_night_settings(){/,/^}/p' "$HERE/../run.sh" >"$S/restore.fn"
+sed -n '/^restore_night_settings(){/,/^}/p' "$HERE/../settings-fence.sh" >"$S/restore.fn"
+sed -n '/^install_night_settings()/,/^)/p' "$HERE/../settings-fence.sh" >"$S/install.fn"
 [ -s "$S/install.sh" ] && grep -q 'settings-restore' "$S/install.sh"; t $? "launch.sh step 1 records settings-restore"
-[ -s "$S/restore.fn" ]; t $? "run.sh defines restore_night_settings"
+[ -s "$S/restore.fn" ]; t $? "shared restore_night_settings"
+[ -s "$S/install.fn" ]; t $? "shared install_night_settings"
+# Pin the backup stamp so even the absolute paths inside settings-restore must match.
+date(){ printf 'stamp\n'; }
+export -f date
 
 # fresh <name> [pre-existing content]: a temp ND + BASE; echoes nothing, sets ND BASE DEST
 fresh(){
+  case_name=$1 step=0
   ND=$S/$1/nd; BASE=$S/$1/base; DEST=$BASE/.claude/settings.local.json
   mkdir -p "$ND/logs" "$BASE/.claude"; : >"$ND/logs/runner.log"
   printf 'NIGHT\n' >"$ND/settings.local.json"
   [ $# -ge 2 ] && printf '%s' "$2" >"$DEST"
   return 0
 }
-install(){ ND=$ND BASE=$BASE bash -c 'set -u; ND=$ND; BASE=$BASE; '"$(cat "$S/install.sh")" >/dev/null 2>&1; }
+install(){
+  ((++step))
+  local saved=$S/snapshots/$case_name/$step file
+  if [[ $mode == template ]]; then
+    ND=$ND BASE=$BASE bash -u "$S/install.sh" >/dev/null || bad "template install $case_name"
+    mkdir -p "$saved"
+    cp "$DEST" "$ND/settings-restore" "$ND/settings-installed" "$saved/" || bad "snapshot $case_name"
+  else
+    ( . "$S/install.fn"; install_night_settings ) >/dev/null || bad "shared install $case_name"
+    for file in "$DEST" "$ND/settings-restore" "$ND/settings-installed"; do
+      cmp -s "$file" "$saved/${file##*/}" || bad "$case_name install $step: ${file##*/} differs"
+    done
+  fi
+}
 restore(){ ( NIGHT_DIR=$ND; LOGS=$ND/logs; log(){ printf '%s\n' "$*" >>"$LOGS/runner.log"; }; . "$S/restore.fn"; restore_night_settings ); }
 
+for mode in template shared; do
+printf 'Installer: %s\n' "$mode"
 # 1. pre-existing file: restored byte-for-byte, record removed, backup consumed
 fresh a 'ORIGINAL'
 install; cmp -s "$DEST" "$ND/settings.local.json"; t $? "a: night copy installed"
@@ -67,5 +89,7 @@ fresh f 'ORIGINAL'
 install; rm -f "$(sed -n 1p "$ND/settings-restore")"
 restore; rc=$?; [ "$rc" -eq 0 ] && cmp -s "$DEST" "$ND/settings.local.json"; t $? "f: missing backup leaves DEST, rc 0"
 
+rm -rf "$S"/{a,b,c,d,e,f,g}
+done
 [ "$FAILED" -eq 0 ] && echo "settings-restore: all passed"
 exit "$FAILED"

@@ -26,23 +26,43 @@ exec 9>>"$ND/run.flock"
 if ! flock -n 9; then echo "A runner is ALREADY running (run.lock: $(cat "$ND/run.lock" 2>/dev/null)). Not starting a second one."; exit 1; fi
 flock -u 9; exec 9>&-
 # Step 1: install the night allowlist, backing up the existing settings first.
-DEST="$BASE/.claude/settings.local.json"
-# $ND/settings-restore (line 1 = backup path or "none", line 2 = DEST) is what run.sh's last act undoes. A relaunch
-# while a night copy is already installed keeps the first record: backing up the night copy would lose the original.
-# $ND/settings-installed is the copy THIS record installed: a re-rendered night copy (a run that never finished) differs
-# from DEST but DEST still equals it, so the record is kept and the new copy goes over it.
-INST="$ND/settings-installed"
-if [ -f "$ND/settings-restore" ] && [ -f "$INST" ] && cmp -s "$DEST" "$INST"; then
-  echo "night settings already installed - keeping $ND/settings-restore"
-else
-  bak=none
-  if [ -e "$DEST" ]; then
-    bak="$DEST.pre-night-$(date +%F-%H%M%S)"
-    cp -a "$DEST" "$bak" || { echo "BACKUP FAILED — nothing was overwritten"; exit 1; }
+(
+  # Serialize both launch paths. Finish the transaction before handling a stop.
+  trap '' TERM INT HUP
+  exec 8>>"$ND/settings.flock" && flock 8 || exit 4
+  DEST="$BASE/.claude/settings.local.json"
+  INST="$ND/settings-installed"
+  rec="$ND/settings-restore"
+  # A relaunch over an unfinished night keeps the first backup, even after re-rendering.
+  relaunch=0
+  if [ -f "$rec" ] && [ -f "$INST" ] && cmp -s "$DEST" "$INST"; then
+    relaunch=1
+    echo "night settings already installed - keeping $rec"
+  else
+    bak=none
+    if [ -e "$DEST" ]; then
+      bak="$DEST.pre-night-$(date +%F-%H%M%S)"
+      cp -aT "$DEST" "$bak" || { echo "BACKUP FAILED — nothing was overwritten" >&2; exit 4; }
+    fi
+    printf '%s\n%s\n' "$bak" "$DEST" >"$rec" || exit 4
   fi
-  printf '%s\n%s\n' "$bak" "$DEST" >"$ND/settings-restore" || { echo "cannot write $ND/settings-restore"; exit 1; }
-fi
-cp "$ND/settings.local.json" "$DEST" && cp "$ND/settings.local.json" "$INST" || { echo "cannot install $ND/settings.local.json"; exit 1; }
+  # Stage both copies from the same bytes. Publish the marker before replacing DEST
+  # so a failure writing it cannot leave an installed fence with no matching marker.
+  tmp=$(mktemp "$DEST.XXXXXX") || exit 1
+  marker='' previous=''
+  trap 'rm -f "$tmp" "$marker" "$previous"' EXIT
+  marker=$(mktemp "$INST.XXXXXX") || exit 1
+  cp "$ND/settings.local.json" "$tmp" && cp "$tmp" "$marker" || exit 1
+  if (( relaunch )); then
+    previous=$(mktemp "$INST.XXXXXX") && cp "$INST" "$previous" || exit 1
+  fi
+  mv -fT "$marker" "$INST" || exit 1
+  if ! mv -fT "$tmp" "$DEST"; then
+    # Keep an earlier fence recognizable to restore if replacement failed.
+    if (( relaunch )); then mv -fT "$previous" "$INST"; else rm -f "$INST"; fi
+    exit 1
+  fi
+) || { echo "cannot install $ND/settings.local.json"; exit 1; }
 ls -l "$BASE/.claude/"
 # Step 2: start the runner, detached (setsid: the launching session's process group dying must not kill it).
 export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=3600000

@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.70.0
+- Added: `launch-scheduled.sh` runs a rendered night in the foreground without a terminal, forwards stop requests and restores the original settings when the runner exits. A watcher cannot restart a scheduled night after its settings have been restored.
+
 ## 1.69.1
 - Fixed: Fix rounds no longer repeat the plan check once a slice has a valid round-1 findings file for that slice.
 
