@@ -3,7 +3,7 @@
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
 ## 1.69.1
-- Fixed: Fix rounds no longer repeat the plan check once a slice has a round-1 findings file.
+- Fixed: Fix rounds no longer repeat the plan check once a slice has a valid round-1 findings file for that slice.
 
 ## 1.69.0
 - Added: A direct owner answer can unlock one extra fix round for a slice, either a third round or a round-1 copy blocked by a capped twin. Owner and Amy authorisations share the same single-use limit.

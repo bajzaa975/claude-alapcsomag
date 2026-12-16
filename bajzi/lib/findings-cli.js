@@ -6,7 +6,9 @@
 // Paths are relative to the cwd (the target repo) and printed with forward slashes. Exit codes:
 // 0 ok, 1 unexpected error (a Node crash), 2 usage or invalid input, 3 STOP (round cap),
 // 4 DEBT CAP HIT (the D6 cap, an unreadable debt.md, or a debt.md merge refused), 5 CRITIC MISSING
-// (slice <stem>-t<N> / sprint <stem> in an M/L repo without a ready runtime/critic/<stem>.md).
+// (slice <stem>-t<N> / sprint <stem> in an M/L repo, or in any repo for a harm plan, without a ready
+// runtime/critic/<stem>.md; `slice` skips that gate when runtime/findings/<id>-r1.md is a valid round-1 findings file
+// of that slice).
 // Slice ids and log class names must match ID_RE (they become paths and TSV fields).
 //
 //   slice <id>                     runtime/slices/<id>.md -> the agent to dispatch; `test: none`
@@ -199,6 +201,12 @@ function criticGate(m) {
   const r = C.criticReady(process.cwd(), m[1]);
   if (!r.ok) die(5, `critic not ready for ${m[1]}: ${r.why}${r.verdict ? '' : ` (run /bajzi:critic ${m[1]})`}`);
 }
+// True only for a valid round-1 findings file of this slice (the `validate` rules). A leftover <id>-r1.md (ids are
+// reused when a plan is re-cut, and runtime/ survives a branch switch) skips nothing.
+const validR1 = (id) => {
+  const v = F.validate(read(at(`${id}-r1.md`)));
+  return v.ok && v.doc.slice === id && v.doc.round === 1;
+};
 
 const cmds = {
   slice(id) {
@@ -206,7 +214,7 @@ const cmds = {
     checkId(id);
     if (id === 'debt') die(2, 'slice id "debt" is reserved for the debt drain (debt.md, debt-r2.md); rename the slice');
     // A fix round on an already reviewed slice doesn't need another plan check.
-    if (!fs.existsSync(at(`${id}-r1.md`))) criticGate(id.match(/^(.+)-t\d+$/));
+    if (!validR1(id)) criticGate(id.match(/^(.+)-t\d+$/));
     const s = readSlice(id);
     console.log(`agent: bajzi:${s.tier === '1' ? 'implementer-risk' : 'implementer'}\ntier: ${s.tier}\nfiles: ${s.files}\ntest: ${/^none$/i.test(s.test) ? 'skip' : s.test}
 acceptance: ${s.acceptance}`);

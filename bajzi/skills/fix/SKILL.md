@@ -15,7 +15,7 @@ Every fix goes through `bajzi:fixer`; you never fix the findings yourself. `FC` 
    the message, do nothing else. `CLEAN: nothing to fix` -> done. Then, per step-0 decision,
    `FC directive <findings-file> <Fn> "<one line>"` (a repeat for the same Fn replaces the line); no owner answer -> the
    unattended default.
-2. `FC slice "<slice-id>"` for `files:`, `test:` and `acceptance:` (skips the plan check once the slice has a round-1 findings file); `FC effort "<slice-id>" fix` for the dispatch effort (high or medium). Remember `base` = the left side of the r1
+2. `FC slice "<slice-id>"` for `files:`, `test:` and `acceptance:` (skips the plan check once the slice has a valid round-1 findings file for that slice); `FC effort "<slice-id>" fix` for the dispatch effort (high or medium). Remember `base` = the left side of the r1
    file's `range:` line (a full SHA).
 3. Dispatch per dispatch.md, class `fix`, brief = the fixer brief on the `.fixer.md` file. A guard
    deny -> print the reason and its rule id, STOP; except `saver-guard:` (dispatch.md step 3: run it on GLM or GPT; never fix the findings yourself). Save the final message to

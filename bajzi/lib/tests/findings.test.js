@@ -955,6 +955,25 @@ for (const [tier, agent] of [[2, 'implementer'], [1, 'implementer-risk']]) {
   });
 }
 
+test('FC slice: an empty, malformed or other slice\'s <id>-r1.md skips nothing: a harm plan still exits 5', () => {
+  const t = cliRepo('cgate-');
+  try {
+    t.w('.claude/project-profile.json', '{"size":"S"}');
+    t.w('runtime/slices/hp-t1.md', sliceDoc('hp-t1', 1, 'a.js', 'x', 'none'));
+    const stale = ['', 'x', R1.replace('s42', 'other'), R1.replace('round 1', 'round 2'), R1.replace(/^range: .*\n/m, '')];
+    for (const text of stale) {
+      t.w('runtime/findings/hp-t1-r1.md', text);
+      const r = t.run('slice', 'hp-t1');
+      assert.strictEqual(r.status, 5, `${JSON.stringify(text.slice(0, 30))}\n${r.stdout}`);
+      assert.match(r.stderr, /tier 1 slice hp-t1/);
+    }
+    t.w('runtime/findings/hp-t1-r1.md', R1.replace('s42', 'hp-t1')); // a valid round-1 file of this slice skips the gate
+    const ok = t.run('slice', 'hp-t1');
+    assert.strictEqual(ok.status, 0, ok.stderr);
+    assert.match(ok.stdout, /^agent: bajzi:implementer-risk\ntier: 1\n/);
+  } finally { t.rm(); }
+});
+
 // ---------- t4: class / needs_decision / critic fields, fixer rules ----------
 
 const withFields = (extra) => R1.replace(/(## F1 .*\n(?:.*\n){3}test: .*\n)/, `$1${extra}\n`);
