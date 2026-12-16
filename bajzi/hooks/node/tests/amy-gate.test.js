@@ -421,3 +421,121 @@ test('a slice used in one worktree is denied under a new id in another worktree'
   fs.writeFileSync(path.join(w1, 'runtime/findings/amy-round3.log'), `2026-01-01T00:00:00Z\ts1\tother\n`);
   denied(await wtRun(m, w2), /slice already had/);
 });
+
+
+// Owner cards use the same pane-scoped fetch and findings anchor as messages.
+const ownerCmd = (file = 'runtime/findings/s1-r2.md') => fcCmd(file).replace('--amy', '--owner');
+const roundMarker = 'bajzi-authorize round3 s1';
+const twinMarker = 'bajzi-authorize twin s1';
+function card(marker = roundMarker, over = {}) {
+  const title = 'One more round?';
+  const text = `Allow (${marker})`;
+  const c = { id: ID, kind: 'question', status: 'answered', default_taken: false, title, recommended: 'A',
+    options: [{ letter: 'A', text: 'Stop' }, { letter: 'B', text }], answered_via: 'drawer',
+    answer: `Owner's answer to "${title}": B) ${text}`, ...over };
+  next = { status: 200, json: { cards: [c] } };
+  return c;
+}
+
+test('owner: drawer and telegram allow the exact marked answer, including owner-only findings', async () => {
+  const d = repo({ finding: 'invoice payment', files: 'config/.env' });
+  for (const answered_via of ['drawer', 'telegram']) {
+    card(roundMarker, { answered_via }); seen.length = 0;
+    const r = await gate(ownerCmd(), HOME_RUN(d));
+    assert.ifError(r.err);
+    assert.strictEqual(r.res, null);
+    assert.deepStrictEqual(seen, [{ url: '/api/bus/agent/cards', pane: 'pane-1', token: TOKEN, origin: undefined }]);
+  }
+});
+
+test('owner: denies a card whose marker option is the recommended one', async () => {
+  card(roundMarker, { recommended: 'B', answered_via: 'telegram' });
+  denied(await gate(ownerCmd(), HOME_RUN(repo())), /recommended/);
+});
+
+test('owner: marker for slice s1-t2 does not unlock s1', async () => {
+  const home = HOME_RUN(repo());
+  for (const marker of [`${roundMarker}-t2`, `x-${roundMarker}`, `${roundMarker}a`, twinMarker, 'unmarked']) {
+    card(marker);
+    denied(await gate(ownerCmd(), home), /marker/);
+  }
+  for (const second of [roundMarker, twinMarker]) {
+    card().options[0].text = second;
+    denied(await gate(ownerCmd(), home), /marker/);
+  }
+});
+
+test('owner: denies an answer with text after the option', async () => {
+  card().answer += '\nBODYTEXT';
+  denied(await gate(ownerCmd(), HOME_RUN(repo())), /the owner added a note; read it and ask again/);
+});
+
+test("owner: denies a findings repo that is not the session's own main checkout", async () => {
+  const { h, s } = sibling(); card(); seen.length = 0;
+  denied(await gate(ownerCmd(path.join(s, 'runtime/findings/s1-r2.md')), HOME_RUN(h)), /own main checkout/);
+  assert.strictEqual(seen.length, 0);
+});
+
+test('owner: quote-split flag is still gated', async () => {
+  const home = HOME_RUN(repo()); seen.length = 0;
+  for (const flag of ['--ow""ner', "--am''y", '--ow\\ner']) {
+    denied(await gate(ownerCmd().replace('--owner', flag), home), /plain/);
+  }
+  assert.strictEqual(seen.length, 0);
+});
+
+test('owner: oversize cards reply denies with a reason naming the size', async () => {
+  card(roundMarker, { body: 'x'.repeat(256 * 1024) });
+  denied(await gate(ownerCmd(), HOME_RUN(repo())), /256 KiB/);
+});
+
+test('owner: requires a direct, non-defaulted answer and exact option, letter and title', async () => {
+  const home = HOME_RUN(repo());
+  for (const over of [{ status: 'open' }, { status: 'defaulted' }, { default_taken: true },
+    ...['session', 'amy', 'accept_all', undefined].map((answered_via) => ({ answered_via })),
+    { answer: undefined }, { title: 'Another question' }, { options: null },
+    { answer: `Owner's answer to "One more round?": A) Stop` },
+    { answer: `Owner's answer to "One more round?": A) Allow (${roundMarker})` }]) {
+    card(roundMarker, over);
+    denied(await gate(ownerCmd(), home), /owner/);
+  }
+  card(roundMarker, { id: ID2 });
+  denied(await gate(ownerCmd(), home), /not among this pane's recent cards/);
+  next = { status: 200, raw: '{' };
+  denied(await gate(ownerCmd(), home), /unreadable/);
+  next = { status: 403 };
+  denied(await gate(ownerCmd(), home), /did not confirm/);
+});
+
+test('owner: r1 needs twin, r2 needs round3 and the document must match the filename', async () => {
+  const d = repo(); const home = HOME_RUN(d);
+  const r1 = 'runtime/findings/s1-r1.md'; const r2 = 'runtime/findings/s1-r2.md';
+  const text = fs.readFileSync(path.join(d, r2), 'utf8');
+  fs.writeFileSync(path.join(d, r1), text);
+  card(twinMarker);
+  denied(await gate(ownerCmd(r1), home), /round-1/);
+  const first = text.replace('round 2', 'round 1').replace(/^status: .*\n/m, '');
+  fs.writeFileSync(path.join(d, r1), first);
+  const allowed = await gate(ownerCmd(r1), home);
+  assert.ifError(allowed.err);
+  assert.strictEqual(allowed.res, null);
+  card();
+  denied(await gate(ownerCmd(r1), home), /marker/);
+  fs.writeFileSync(path.join(d, r2), first);
+  denied(await gate(ownerCmd(), home), /round-2/);
+});
+
+test('owner: worktrees share used ids and slices across all kinds', async () => {
+  const m = repo(); const w = worktree(m); const home = HOME_RUN(m);
+  const file = path.join(w, 'runtime/findings/s1-r2.md');
+  const log = path.join(m, 'runtime/findings/amy-round3.log');
+  card();
+  assert.strictEqual((await gate(ownerCmd(file), home)).res, null);
+  fs.writeFileSync(log, `date\ts2\t${ID}\towner-round3\n`);
+  denied(await gate(ownerCmd(file), home), /already used/);
+  for (const kind of ['', '\tamy', '\towner-round3', '\towner-twin']) {
+    fs.writeFileSync(log, `date\ts1\t${ID2}${kind}\n`);
+    denied(await gate(ownerCmd(file), home), /already had/);
+    denied(await gate(fcCmd(file), home), /already had/);
+  }
+});

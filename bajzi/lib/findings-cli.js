@@ -45,6 +45,7 @@
 //                                  an r1 whose range shares a commit with a capped slice's reviewed range -> STOP (exit 3)
 //   copy fixer <slice>-r2.md --amy <32 hex>   round 3 on an Amy authorisation (bus message id, checked by the
 //                                  amy-gate hook): single use, appended to runtime/findings/amy-round3.log
+//   copy fixer <slice>-r{1,2}.md --owner <32 hex>   owner card for a capped twin (r1) or round 3 (r2), same ledger
 //                                  (`<ISO>\t<slice>\t<id>`); an r3 file, an existing -r3.md or a used id -> exit 3
 //   copy blind                     writes debt.blind.md (severity-stripped, D7)
 //   brief review <slice> <1|2> <base>..<tip>   writes the full diff to runtime/briefs/<slice>-r<n>.diff
@@ -71,7 +72,8 @@ const fwd = (p) => p.replace(/\\/g, '/');
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const BRIEF_MAX = 24000; // under dispatch-guard.sh R3 (24576 chars), with margin
 const read = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '');
-// `<ISO>\t<slice>\t<id>` per Amy-authorised round 3; lives in the folder of the findings file given (never cwd or CLAUDE_PROJECT_DIR)
+// `<ISO>\t<slice>\t<id>\t<kind>` in the findings folder. Legacy rows were all Amy authorisations.
+const kindOf = (r) => r[3] || 'amy';
 const ledgerOf = (file) => path.join(path.dirname(file), 'amy-round3.log');
 const ledgerRows = (file) => read(ledgerOf(file)).split(/\r?\n/).filter(Boolean).map((l) => l.split('\t'));
 // The round cap also holds across slice ids: a capped slice Y (its -r2.md exists) blocks a candidate file X when the commits of Y's range
@@ -397,7 +399,7 @@ acceptance: ${s.acceptance}`);
     let text = mustRead(file);
     const r3 = m && m[2] === '3';
     if (r3) {
-      if (!ledgerRows(file).some((r) => r[1] === m[1])) die(3, `STOP: round 3 is not a skill round; round 3 is the owner's call (or an Amy authorisation)`);
+      if (!ledgerRows(file).some((r) => r[1] === m[1] && ['amy', 'owner-round3'].includes(kindOf(r)))) die(3, `STOP: round 3 is not a skill round; round 3 is the owner's call (owner card or Amy authorisation required)`);
       const shim = text.replace(/^(\s*# Findings · \S+ · round )3\b/, '$12'); // round-3 files use the round-2 grammar
       if (shim === text) die(2, `${file}: name must be ${m[1]}-r${m[2]}.md and its title "round 3"`);
       text = shim;
@@ -410,43 +412,55 @@ acceptance: ${s.acceptance}`);
     console.log(`${doc.header.verdict} · ${counts.join(' · ')}`);
   },
 
-  copy(kind, file, flag, amyId) {
-    if (kind === 'blind') {
+  copy(kind, file, flag, id, ...extra) {
+    if (kind === 'blind' && file === undefined) {
       fs.writeFileSync(at('debt.blind.md'), F.stripSeverity(mustRead(at('debt.md'))));
       return console.log(at('debt.blind.md'));
     }
-    if (kind !== 'fixer' || !file) die(2, 'usage: copy fixer <findings-file> | copy blind');
+    if (kind !== 'fixer' || !file || extra.length || (flag !== undefined && (!['--amy', '--owner'].includes(flag) || !/^[0-9a-f]{32}$/.test(id || '')))) {
+      die(2, 'usage: copy fixer <findings-file> [--amy <32 hex message id> | --owner <32 hex card id>] | copy blind');
+    }
     if (/-r([3-9]|\d\d+)\.md$/.test(fwd(file))) die(3, 'STOP: there is no fixer copy past round 2 (no round 4)');
-    if (flag !== undefined && (flag !== '--amy' || !/^[0-9a-f]{32}$/.test(amyId || ''))) die(2, 'usage: copy fixer <findings-file> [--amy <32 hex message id>]');
-    const doc = mustParse(mustRead(file), file);
+    const text = mustRead(file);
+    const doc = mustParse(text, file);
+    const dir = path.posix.dirname(fwd(file));
+    const r2 = path.posix.join(dir, `${doc.slice}-r2.md`);
+    const round3 = flag && doc.round === 2;
+    // An owner twin unlock never reopens a slice that already reached round 2.
+    if (!round3 && doc.kind === 'findings' && (doc.round === 2 || fs.existsSync(r2))) {
+      die(3, `STOP: round 2 was the last skill round${doc.round === 2 ? '' : ` (${r2} exists)`}; what is open is routed by close. Round 3 is the owner's call (owner card or Amy authorisation).`);
+    }
+    const rows = flag ? ledgerRows(file) : [];
     if (flag) {
-      // Round 3 on an Amy authorisation (the hook proved it): exactly round 2 -> 3, once per message id.
-      const dir = path.posix.dirname(fwd(file));
-      if (doc.kind !== 'findings' || doc.round !== 2) die(3, 'STOP: --amy applies to a round-2 findings file only; there is no round 4');
+      if (doc.kind !== 'findings' || (!round3 && !(flag === '--owner' && doc.round === 1))) die(3, `STOP: ${flag} does not apply to this file`);
       checkId(doc.slice);
-      if (path.posix.basename(fwd(file)) !== `${doc.slice}-r2.md`) die(2, `${file}: name must be ${doc.slice}-r2.md`);
+      const name = `${doc.slice}-r${doc.round}.md`;
+      if (path.posix.basename(fwd(file)) !== name) die(2, `${file}: name must be ${name}`);
       if (fs.existsSync(path.posix.join(dir, `${doc.slice}-r3.md`))) die(3, `STOP: ${doc.slice}-r3.md exists; round 3 was already run`);
-      if (ledgerRows(file).some((r) => r[2] === amyId)) die(3, 'STOP: this Amy authorisation was already used');
-      if (ledgerRows(file).some((r) => r[1] === doc.slice)) die(3, `STOP: ${doc.slice} already had its Amy round 3`);
-      const amyTwin = cappedTwin(file, doc, (y) => ledgerRows(file).some((r) => r[1] === y));
-      if (amyTwin) die(3, `STOP: ${doc.slice} re-covers ${amyTwin}'s range and ${amyTwin} already had its Amy round 3; a twin gets no second one`);
-      // Only OPEN findings are work for round 3 (the gate screens only open ones); resolved blocks are dropped.
-      const done = new Set(doc.findings.filter((f) => f.status === 'resolved').map((f) => f.id));
-      if (!doc.findings.some((f) => f.severity !== F.TEST_GAP && !done.has(f.id))) return console.log('CLEAN: nothing to fix');
-      const out = fwd(file).replace(/\.md$/, '.fixer.md');
-      fs.writeFileSync(out, F.stripForFixer(read(file)).split(/^(?=## )/m).filter((b) => !done.has((/^## (\S+)/.exec(b) || [])[1])).join(''));
-      fs.appendFileSync(ledgerOf(file), `${new Date().toISOString()}\t${doc.slice}\t${amyId}\n`);
-      return console.log(out);
+      if (rows.some((r) => r[2] === id)) die(3, 'STOP: this authorisation was already used');
+      const prior = rows.find((r) => r[1] === doc.slice);
+      if (prior) die(3, `STOP: ${doc.slice} already had its ${flag === '--amy' && kindOf(prior) === 'amy' ? 'Amy round 3' : 'extra round'}`);
     }
-    const r2 = doc.kind === 'findings' ? path.posix.join(path.posix.dirname(fwd(file)), `${doc.slice}-r2.md`) : '';
-    if (doc.kind === 'findings' && (doc.round === 2 || fs.existsSync(r2))) {
-      die(3, `STOP: round 2 was the last skill round${doc.round === 2 ? '' : ` (${r2} exists)`}; what is open is routed by close. Round 3 is the owner's call (or an Amy authorisation).`);
+    const done = new Set();
+    if (round3) {
+      const twin = cappedTwin(file, doc, (y) => rows.some((r) => r[1] === y));
+      if (twin) die(3, `STOP: ${doc.slice} re-covers ${twin}'s range and ${twin} already had its extra round; a twin gets no second one`);
+      for (const f of doc.findings) if (f.status === 'resolved') done.add(f.id);
+    } else if (doc.kind === 'findings') {
+      const twin = cappedTwin(file, doc);
+      if (flag && !twin) die(3, 'STOP: --owner not needed; no capped twin');
+      if (twin && !flag && !ledgerRows(file).some((r) => r[1] === doc.slice && kindOf(r) === 'owner-twin')) {
+        die(3, `STOP: ${doc.slice} re-covers ${twin}'s range and ${twin} had its two rounds; a new round is the owner's call (or an Amy authorisation for ${twin})`);
+      }
     }
-    const twin = doc.kind === 'findings' ? cappedTwin(file, doc) : null;
-    if (twin) die(3, `STOP: ${doc.slice} re-covers ${twin}'s range and ${twin} had its two rounds; a new round is the owner's call (or an Amy authorisation for ${twin})`);
-    if (!doc.findings.some((f) => f.severity !== F.TEST_GAP)) return console.log('CLEAN: nothing to fix');
+    if (!doc.findings.some((f) => f.severity !== F.TEST_GAP && !done.has(f.id))) return console.log('CLEAN: nothing to fix');
     const out = fwd(file).replace(/\.md$/, '.fixer.md');
-    fs.writeFileSync(out, F.stripForFixer(read(file)));
+    const copy = F.stripForFixer(text);
+    fs.writeFileSync(out, done.size ? copy.split(/^(?=## )/m).filter((b) => !done.has((/^## (\S+)/.exec(b) || [])[1])).join('') : copy);
+    if (flag) {
+      const unlock = flag === '--amy' ? 'amy' : round3 ? 'owner-round3' : 'owner-twin';
+      fs.appendFileSync(ledgerOf(file), `${new Date().toISOString()}\t${doc.slice}\t${id}\t${unlock}\n`);
+    }
     console.log(out);
   },
 
