@@ -46,9 +46,9 @@ EOF
   args=(--config "$NIGHT_DIR/config.env" --date 2026-01-02 --deadline "$(date -d '+72 hours' '+%F %H:%M')")
 }
 render(){ bash "$skill/render.sh" "${args[@]}"; }
-refuse(){
+refuse(){   # exit code, ONE `render.sh: ` stderr line, every published file byte-identical
   local rc=0
-  sha256sum "$settings" "$BRIEF" >"$t/before"
+  sha256sum "$NIGHT_DIR"/{BRIEF.md,config.env,launch.sh,WATCHER-BRIEF.md,SUPERVISE-PROMPT.md,settings.local.json,supervise.settings.json,render-base.sha} >"$t/before"
   render >"$t/out" 2>"$t/err" || rc=$?
   [[ $rc == "$1" && $(wc -l <"$t/err") == 1 ]]
   grep -q '^render.sh: ' "$t/err"
@@ -113,6 +113,32 @@ mv "$judgment" "$t/valid"
 render
 floor
 ok 'h: unchanged section 3 needs no judgment file'
+printf '# collected by PHASE A step 9\nBash(mytool --collected *)\n' >"$NIGHT_DIR/addon-allow.txt"
+cp "$NIGHT_DIR/addon-allow.txt" "$t/collected"
+cp "$t/valid" "$judgment"   # its allow list omits the collected rule
+render
+cmp "$t/collected" "$NIGHT_DIR/addon-allow.txt"
+grep -Fq '"Bash(mytool --collected *)"' "$settings"
+grep -Fq '"Bash(mytool --no-docker *)"' "$settings"
+python3 -B "$skill/render/check.py" "$settings" "$BASE" "$NIGHT_DIR" "$BASE/docs/NIGHT-RULES.md" main feat sample "$NIGHT_DIR/addon-allow.txt" 1
+rm "$NIGHT_DIR/addon-allow.txt" "$judgment"
+ok 'j: a collected add-on allow the judgment omits still reaches the settings; addon-allow.txt is never rewritten'
+exec 9>>"$NIGHT_DIR/run.flock"; flock -n 9
+printf '4242\n' >"$NIGHT_DIR/run.lock"
+refuse 1
+grep -q '^render.sh: RUNNER ALIVE (run.lock says pgid 4242): .*live night runner' "$t/err"
+exec 9>&-
+ok 'k: a held run.flock refuses with RUNNER ALIVE and leaves every earlier file untouched'
+s=$(date +%S); [[ $s -lt 55 ]] || sleep $((60 - s))   # both renders must land in one minute
+render
+name=$(git -C "$BASE" branch --show-current)
+[[ $name == night/base-* ]]
+git -C "$BASE" checkout -q -b elsewhere
+refuse 1
+grep -q "^render.sh: fatal: a branch named '$name' already exists" "$t/err"
+[[ $(git -C "$BASE" branch --show-current) == elsewhere ]]
+git -C "$BASE" checkout -q "$name"
+ok 'l: the minute branch exists and BASE sits elsewhere: refusal, BASE left alone'
 sed -i '/^## 3\./a - private/**' "$BASE/docs/NIGHT-RULES.md"
 git -C "$BASE" -c user.name=Fixture -c user.email=test@example.invalid commit -qam customize
 git -C "$BASE" branch -f main HEAD

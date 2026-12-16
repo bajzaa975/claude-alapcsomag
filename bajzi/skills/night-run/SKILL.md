@@ -677,8 +677,10 @@ PHASE A must have passed, including the fresh BASE checkout. Work under `<NIGHT_
   `/` is resolved relative to `<BASE>` and therefore matches NOTHING; write `~/...` for
   home paths and a DOUBLED `//...` for anything else.
 - `<PR number the run must never merge>` from NIGHT-RULES section 1, or delete the line.
-- Do not copy `<addon-allow: ...>`: the renderer writes `addon-allow.txt` from `allow`,
-  appending its rules last, after docker normalization. A deny always beats an add-on allow.
+- Do not copy `<addon-allow: ...>`: the renderer appends every rule of PHASE A's
+  `<NIGHT_DIR>/addon-allow.txt` and of the judgment's `allow` last, after docker normalization.
+  That file is the add-on source: the renderer reads it and never rewrites it, so a judgment that
+  omits a collected rule cannot drop it. A deny always beats an add-on allow.
 
 Run this on EVERY plan, with the absolute deadline and the date of the night being planned:
 
@@ -690,7 +692,10 @@ Any nonzero exit is a BLOCKER: do not launch or use earlier files. Exit 3 requir
 judgment again, never just a digest edit. On success check the printed docker choice against
 section 7 and use `rules rc=0` and `supset rc=0` at PHASE D. The following describes what
 `render.sh` does, not steps for the model to repeat. It refreshes BASE as in PHASE A step 3,
-writes `render-base.sha` and stages the complete render before publishing it.
+writes `render-base.sha` and stages the complete render before publishing it. While another
+process holds `<NIGHT_DIR>/run.flock` (a live runner, or another render) it exits 1 before
+touching anything with `RUNNER ALIVE (run.lock says pgid <pgid>): <NIGHT_DIR>/run.flock is held
+by the live night runner or another render; nothing was rendered, the earlier files stand`.
 
 **Saver level L2/L3: a GLM night.** The renderer resolves the same level PHASE A step 8 resolved with
 `saver_resolve` (`SAVER_LEVEL`). At L2/L3 (`glm`/`tight`, the level PHASE A step 8 resolved) every

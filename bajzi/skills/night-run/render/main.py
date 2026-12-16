@@ -12,6 +12,8 @@ import subprocess
 import sys
 import tempfile
 
+from nr_rules import addon_rules
+
 HERE = Path(__file__).resolve().parent
 SKILL = HERE.parent
 HOOKS = SKILL.parents[1] / 'hooks'
@@ -263,7 +265,7 @@ def render_settings(stage, c, md, denies, allows, glm):
     perms['deny'] = list(dict.fromkeys(perms['deny'] + denies))
     out = stage / 'settings.local.json'
     out.write_text(json.dumps(settings))
-    addon = stage / 'addon-allow.txt'
+    addon = stage / 'addon-allow.txt'   # staged union of the add-on sources, the file the two checks below read
     addon.write_text(''.join(r + '\n' for r in allows))
     floor = stage / 'required.json'
     floor.write_text(json.dumps(denies))
@@ -294,13 +296,23 @@ def main():
     inputs = night / 'render-inputs'
     c = config(path)
     with (night / 'run.flock').open('a') as lock, tempfile.TemporaryDirectory(dir=night) as tmp:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as e:
+            report = night / 'run.lock'
+            pgid = report.read_text().strip() if report.is_file() else '-'
+            raise ValueError(f'RUNNER ALIVE (run.lock says pgid {pgid}): {night}/run.flock is held by the live night '
+                             'runner or another render; nothing was rendered, the earlier files stand') from e
         stage = Path(tmp)
         sha, rules = fresh_base(c)
         (stage / 'render-base.sha').write_text(sha + '\n')
         md = stage / 'NIGHT-RULES.md'
         md.write_bytes(rules)
         denies, allows = judgment(inputs, rules)
+        # PHASE A step 9's file is the independent add-on source: read here, never written, so a
+        # judgment cannot drop a collected rule. Its rules stay first, in file order.
+        addon = night / 'addon-allow.txt'
+        allows = list(dict.fromkeys((addon_rules(addon) if addon.exists() else []) + allows))
         level = run('bash', '-c', '. "$1" && CLAUDE_PROJECT_DIR= saver_resolve "$2" && printf %s "$SAVER_LEVEL"',
                     'render', HOOKS / 'lib-saver-level.sh', c['BASE'])
         glm = level in ('glm', 'tight')
@@ -312,7 +324,7 @@ def main():
         render_prompts(stage, c, rules, inputs, glm)
         status = render_settings(stage, c, md, denies, allows, glm)
         (night / 'logs').mkdir(exist_ok=True)
-        files = ['config.env', 'launch.sh', 'WATCHER-BRIEF.md', 'SUPERVISE-PROMPT.md', 'addon-allow.txt',
+        files = ['config.env', 'launch.sh', 'WATCHER-BRIEF.md', 'SUPERVISE-PROMPT.md',
                  'supervise.settings.json', 'settings.local.json', 'BRIEF.md', 'render-base.sha']
         for name in files:
             if (night / name).is_dir():
