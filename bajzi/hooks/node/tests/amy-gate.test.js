@@ -528,6 +528,11 @@ test('owner: r1 needs twin, r2 needs round3 and the document must match the file
 test('owner: a fresh round 3 card passes after owner-twin on the same slice, but Amy is denied', async () => {
   const d = repo(); const home = HOME_RUN(d);
   fs.writeFileSync(path.join(d, 'runtime/findings/amy-round3.log'), `date\ts1\t${ID2}\towner-twin\n`);
+  // The override comes only from a button the owner pushed: a defaulted or non-direct card unlocks nothing.
+  for (const over of [{ status: 'defaulted' }, { default_taken: true }, { answered_via: 'amy' }, { answered_via: 'session' }]) {
+    card(roundMarker, over);
+    denied(await gate(ownerCmd(), home), /no direct owner answer/);
+  }
   card();
   assert.strictEqual((await gate(ownerCmd(), home)).res, null);
   stamp();
