@@ -525,7 +525,16 @@ test('owner: r1 needs twin, r2 needs round3 and the document must match the file
   denied(await gate(ownerCmd(), home), /round-2/);
 });
 
-test('owner: worktrees share used ids and slices across all kinds', async () => {
+test('owner: a fresh round 3 card passes after owner-twin on the same slice, but Amy is denied', async () => {
+  const d = repo(); const home = HOME_RUN(d);
+  fs.writeFileSync(path.join(d, 'runtime/findings/amy-round3.log'), `date\ts1\t${ID2}\towner-twin\n`);
+  card();
+  assert.strictEqual((await gate(ownerCmd(), home)).res, null);
+  stamp();
+  denied(await gate(fcCmd('runtime/findings/s1-r2.md'), home), /already had its extra round/);
+});
+
+test('worktrees share used ids, but prior slice rows of every kind stop only Amy', async () => {
   const m = repo(); const w = worktree(m); const home = HOME_RUN(m);
   const file = path.join(w, 'runtime/findings/s1-r2.md');
   const log = path.join(m, 'runtime/findings/amy-round3.log');
@@ -535,7 +544,9 @@ test('owner: worktrees share used ids and slices across all kinds', async () => 
   denied(await gate(ownerCmd(file), home), /already used/);
   for (const kind of ['', '\tamy', '\towner-round3', '\towner-twin']) {
     fs.writeFileSync(log, `date\ts1\t${ID2}${kind}\n`);
-    denied(await gate(ownerCmd(file), home), /already had/);
+    card();
+    assert.strictEqual((await gate(ownerCmd(file), home)).res, null);
+    stamp();
     denied(await gate(fcCmd(file), home), /already had/);
   }
 });

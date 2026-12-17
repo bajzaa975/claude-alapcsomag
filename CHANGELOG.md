@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.70.1
+- Fixed: An owner's own approval card for an extra fix round is no longer refused because the task already used an earlier extra round. Amy's limit is unchanged.
+
 ## 1.70.0
 - Added: `launch-scheduled.sh` runs a rendered night in the foreground without a terminal, forwards stop requests and restores the original settings when the runner exits. A watcher cannot restart a scheduled night after its settings have been restored.
 

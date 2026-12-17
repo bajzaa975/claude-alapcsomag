@@ -447,13 +447,19 @@ acceptance: ${s.acceptance}`);
       if (path.posix.basename(fwd(file)) !== name) die(2, `${file}: name must be ${name}`);
       if (fs.existsSync(path.posix.join(dir, `${doc.slice}-r3.md`))) die(3, `STOP: ${doc.slice}-r3.md exists; round 3 was already run`);
       if (rows.some((r) => r[2] === id)) die(3, 'STOP: this authorisation was already used');
-      const prior = rows.find((r) => r[1] === doc.slice);
-      if (prior) die(3, `STOP: ${doc.slice} already had its ${flag === '--amy' && kindOf(prior) === 'amy' ? 'Amy round 3' : 'extra round'}`);
+      // An owner card overrides the per-slice cap; ids stay single use.
+      if (flag !== '--owner') {
+        const prior = rows.find((r) => r[1] === doc.slice);
+        if (prior) die(3, `STOP: ${doc.slice} already had its ${kindOf(prior) === 'amy' ? 'Amy round 3' : 'extra round'}`);
+      }
     }
     const done = new Set();
     if (round3) {
-      const twin = cappedTwin(file, doc, (y) => rows.some((r) => r[1] === y));
-      if (twin) die(3, `STOP: ${doc.slice} re-covers ${twin}'s range and ${twin} already had its extra round; a twin gets no second one`);
+      // An owner card also overrides the per-slice cap across twins; ids stay single use.
+      if (flag !== '--owner') {
+        const twin = cappedTwin(file, doc, (y) => rows.some((r) => r[1] === y));
+        if (twin) die(3, `STOP: ${doc.slice} re-covers ${twin}'s range and ${twin} already had its extra round; a twin gets no second one`);
+      }
       for (const f of doc.findings) if (f.status === 'resolved') done.add(f.id);
     } else if (doc.kind === 'findings') {
       const twin = cappedTwin(file, doc);

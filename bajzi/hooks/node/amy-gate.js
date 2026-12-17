@@ -106,8 +106,11 @@ function body(input) {
     if (fs.existsSync(f)) rows.push(...fs.readFileSync(f, 'utf8').split(/\r?\n/).map((l) => l.split('\t')));
   }
   if (rows.some((r) => r[2] === p.id)) return no('this authorisation was already used');
-  const prior = rows.find((r) => r[1] === p.slice);
-  if (prior) return no(!p.owner && (!prior[3] || prior[3] === 'amy') ? 'this slice already had its Amy round 3' : 'this slice already had its extra round');
+  // An owner card overrides the per-slice cap; ids stay single use.
+  if (!p.owner) {
+    const prior = rows.find((r) => r[1] === p.slice);
+    if (prior) return no(!prior[3] || prior[3] === 'amy' ? 'this slice already had its Amy round 3' : 'this slice already had its extra round');
+  }
 
   const r = spawnSync(process.execPath, [path.join(__dirname, 'amy-fetch.js'), p.owner ? 'cards' : p.id], { timeout: 4000, env: process.env, encoding: 'utf8' });
   if (r.error || r.status !== 0) {

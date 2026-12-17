@@ -1455,7 +1455,7 @@ test('debt_skill_and_dispatch_table_name_no_debt_rerate_txt: the reply goes to t
 });
 
 
-// Owner and Amy authorisations share the same per-slice cap.
+// Owner and Amy authorisations share single-use ids; only Amy is capped per slice.
 const OWNER_ID = 'e'.repeat(32);
 const ownerCopy = (t, name, ...args) => t.run('copy', 'fixer', `runtime/findings/${name}.md`, '--owner', OWNER_ID, ...args);
 const ledgerFile = 'runtime/findings/amy-round3.log';
@@ -1503,9 +1503,30 @@ test('validate X-r3.md with only an owner-twin row exits 3', () => {
     t.w(thirdFile, thirdText);
     t.w(ledgerFile, `date\ts42\t${OWNER_ID}\towner-twin\n`);
     assert.strictEqual(t.run('validate', thirdFile).status, 3);
+  } finally { t.rm(); }
+});
+
+test('round 3 after owner-twin on the same slice needs a fresh owner card and no existing r3', () => {
+  const t = amyRepo();
+  try {
+    const file = 'runtime/findings/s42-r2.md';
+    const prior = `date\ts42\t${'b'.repeat(32)}\towner-twin\n`;
+    t.w(ledgerFile, prior);
+    const amy = t.run('copy', 'fixer', file, '--amy', AMY);
+    assert.strictEqual(amy.status, 3);
+    assert.match(amy.stderr, /already had its extra round/);
+    const replay = t.run('copy', 'fixer', file, '--owner', 'b'.repeat(32));
+    assert.strictEqual(replay.status, 3);
+    assert.match(replay.stderr, /already used/);
+    t.w(thirdFile, thirdText);
+    const past = ownerCopy(t, 's42-r2');
+    assert.strictEqual(past.status, 3);
+    assert.match(past.stderr, /round 3 was already run/);
+    assert.strictEqual(t.log(), prior);
     t.fs.unlinkSync(t.path.join(t.d, thirdFile));
-    assert.strictEqual(t.run('copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', AMY).status, 3);
-    assert.strictEqual(t.run('copy', 'fixer', 'runtime/findings/s42-r2.md', '--owner', AMY).status, 3);
+    const owner = ownerCopy(t, 's42-r2');
+    assert.strictEqual(owner.status, 0, owner.stderr);
+    assert.match(t.log(), new RegExp(`^${prior}\\S+\\ts42\\t${OWNER_ID}\\towner-round3\\n$`));
   } finally { t.rm(); }
 });
 
@@ -1513,9 +1534,11 @@ test('mixed 3/4-column ledger: 3-column row counts as amy', () => {
   const t = amyRepo();
   try {
     t.w(ledgerFile, `date\tother\t${'b'.repeat(32)}\towner-twin\ndate\ts42\t${AMY}\n`);
-    assert.strictEqual(ownerCopy(t, 's42-r2').status, 3);
     t.w(thirdFile, thirdText);
     assert.strictEqual(t.run('validate', thirdFile).status, 0);
+    t.fs.unlinkSync(t.path.join(t.d, thirdFile));
+    assert.strictEqual(ownerCopy(t, 's42-r2').status, 0);
+    t.w(thirdFile, thirdText);
     t.w(ledgerFile, `date\ts42\t${AMY}\tamy\n`);
     assert.strictEqual(t.run('validate', thirdFile).status, 0);
   } finally { t.rm(); }
@@ -1561,18 +1584,22 @@ test('plain copy of X-r1.md passes the twin STOP once X has an owner-twin row', 
   } finally { t.rm(); }
 });
 
-test('round 3 twin check counts every ledger kind for Amy and owner', () => {
-  const t = twinRepo();
-  try {
-    const range = `${t.c0}..${t.c2}`;
-    t.cap('y', range); t.cap('s42', range);
-    for (const kind of ['amy', 'owner-twin', 'owner-round3']) {
-      t.w(ledgerFile, `date\ty\t${AMY}\t${kind}\n`);
-      for (const flag of ['--amy', '--owner']) {
-        const r = t.run('copy', 'fixer', 'runtime/findings/s42-r2.md', flag, OWNER_ID);
-        assert.strictEqual(r.status, 3);
-        assert.match(r.stderr, /y already had its extra round/);
-      }
-    }
-  } finally { t.rm(); }
-});
+for (const kind of ['amy', 'owner-twin', 'owner-round3']) {
+  test(`round 3 twin check: an ${kind} row stops Amy but an owner card overrides it`, () => {
+    const t = twinRepo();
+    try {
+      const range = `${t.c0}..${t.c2}`;
+      t.cap('y', range); t.cap('s42', range);
+      const prior = `date\ty\t${AMY}\t${kind}\n`;
+      t.w(ledgerFile, prior);
+      const amy = t.run('copy', 'fixer', 'runtime/findings/s42-r2.md', '--amy', OWNER_ID);
+      assert.strictEqual(amy.status, 3);
+      assert.match(amy.stderr, /y already had its extra round/);
+      const owner = ownerCopy(t, 's42-r2');
+      assert.strictEqual(owner.status, 0, owner.stderr);
+      assert.match(t.fs.readFileSync(t.path.join(t.d, owner.stdout.trim()), 'utf8'), /## F1 /);
+      const log = t.fs.readFileSync(t.path.join(t.d, ledgerFile), 'utf8');
+      assert.match(log, new RegExp(`^${prior}\\S+\\ts42\\t${OWNER_ID}\\towner-round3\\n$`));
+    } finally { t.rm(); }
+  });
+}
