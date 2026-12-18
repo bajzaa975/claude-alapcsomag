@@ -54,13 +54,13 @@
 #      else BAJZI_SESSION_LEVEL (inherited from a parent session), else first
 #      line of $HOME/.claude/worker-mode (`worker` wrapper, a leading UTF-8 BOM
 #      is dropped), else claude; same normalization as the mode read: claude -> none,
-#      light -> SAVER-L1.md, glm -> SAVER-RULES.md (L2),
-#      tight -> SAVER-L3.md on a Claude session (it dispatches every code write
+#      quality (alias light) -> SAVER-L1.md, glm -> SAVER-RULES.md (L2),
+#      tight -> SAVER-L3.md citing SAVER-L3-CLAUDE.md on Claude (it dispatches every code write
 #      and review), GLM-SESSION.md on a non-Anthropic one, GPT-SESSION.md on a
 #      GPT one (rule 2).
 #   4. any other level -> no saver block, and the systemMessage says
 #      "worker-mode unreadable, treated as L0".
-# L1/L2 also require the dispatch launcher on PATH ("glm", or BAJZI_SAVER_LAUNCHER
+# L2 also requires the dispatch launcher on PATH ("glm", or BAJZI_SAVER_LAUNCHER
 # so the tests can probe a command that exists / does not); L3 and the worker
 # block do not (a GLM session has no launcher; a Claude session at L3 keeps its
 # table whatever PATH holds).
@@ -153,7 +153,7 @@ fi
 level="$SAVER_LEVEL"   # env, else worker-mode file, else claude; tight when non-Anthropic
 warn=""
 case "$level" in
-    claude | light | glm | tight) ;;
+    claude | quality | light | glm | tight) ;;
     *) warn=" worker-mode unreadable ('${level:0:20}'), treated as L0."; level="claude" ;;
 esac
 
@@ -179,11 +179,11 @@ REVIEWER MODELS: the reviewer allow-list is invalid (${rv:-node unavailable}); e
         warn="$warn reviewer allow-list invalid, run /bajzi:setup."
     fi
     # both states: the review itself is routed the same way, by saver level, so the line never contradicts the saver
-    # text injected with it: L1/L3 the external Kimi reviewer, no Claude reviewer there (dispatch.md `## External
-    # reviewer`, rules 0 and 1; the L1-table fallbacks: G54 xhigh for GPT-written code, GPT astra high for GLM-written),
+    # L1 uses Opus; L3 uses the external Kimi reviewer (SAVER-L3-CLAUDE.md).
+    # L3 fallbacks: G54 xhigh for GPT-written code, GPT astra high for GLM-written,
     # L2 the external Kimi reviewer with the card-gated Sonnet fallback, L0 the reviewer switch (no fallback card).
     case "$level" in
-        light) rline="the external Kimi reviewer (dispatch.md External reviewer), effort high, Tier 1 max; GPT-written code -> GLM-5.4 at effort xhigh; GLM-written code -> GPT astra high; then the round parks; never a Claude reviewer at L1" ;;
+        quality | light) rline="bajzi:reviewer Agent with model opus, effort medium (Tier 2/3) or high (Tier 1/unknown); no fallback" ;;
         glm) rline="the external Kimi reviewer (dispatch.md External reviewer); on a Kimi limit GLM-5.4 at effort xhigh; the Claude fallback bajzi:reviewer with model sonnet only after the owner approved the fallback card (worker --fallback-ok)" ;;
         tight) rline="the external Kimi reviewer (dispatch.md External reviewer), effort high, Tier 1 max; a Kimi limit or GPT-written code -> GLM-5.4 at effort xhigh; GLM-written code -> GPT astra high; then the round parks; no Claude reviewer at L3" ;;
         *) rline="per the reviewer switch (dispatch.md External reviewer): Kimi or GLM on the external path, else the bajzi:reviewer Agent with model sonnet, effort high; a failed external launch goes to that Sonnet reviewer with no fallback card" ;;
@@ -206,9 +206,17 @@ launcher="${BAJZI_SAVER_LAUNCHER:-}"
 saver_file=""
 name=""
 case "$level" in
-    light) command -v "$launcher" >/dev/null 2>&1 && { saver_file="SAVER-L1.md"; name="L1 (light)"; } ;;
+    quality | light) saver_file="SAVER-L1.md"; name="L1 (quality)" ;;
     glm) command -v "$launcher" >/dev/null 2>&1 && { saver_file="SAVER-RULES.md"; name="L2 (glm)"; } ;;
-    tight) saver_file="SAVER-L3.md"; [ "$nonanth" = "yes" ] && saver_file="GLM-SESSION.md"; [ "$gpt" = "yes" ] && saver_file="GPT-SESSION.md"; name="L3 (tight)" ;;
+    tight)
+        name="L3 (tight)"
+        if [ "$gpt" = "yes" ]; then saver_file="GPT-SESSION.md"
+        elif [ "$nonanth" = "yes" ]; then saver_file="GLM-SESSION.md"
+        else
+            # Inject the L3 wrapper, not a second copy of the table it cites.
+            saver_file="SAVER-L3.md"
+            [ -s "$mdir/SAVER-L3-CLAUDE.md" ] || warn="$warn SAVER-L3-CLAUDE.md missing; reinstall the bajzi plugin."
+        fi ;;
 esac
 saver_block=""
 [ -n "$saver_file" ] && [ -f "$mdir/$saver_file" ] && saver_block=$(head -40 "$mdir/$saver_file" 2>/dev/null)

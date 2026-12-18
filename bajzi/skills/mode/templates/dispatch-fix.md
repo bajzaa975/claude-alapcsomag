@@ -1,6 +1,6 @@
-model: glm-flash - one fix wave per sprint after review round 1, via glm -p for a mechanical fix; where the L1 or the L2 table applies (dispatch.md step 3), a real-programming fix (a non-trivial fix) via `gpt -p` on astra low; the fix rounds of a Tier 1 slice: glm, glm_model; never the reviewer. L0 only (`worker --level 0`): sonnet (bajzi:fixer); at L2 that Agent is the fallback only after the owner's fallback card (`worker --fallback-ok`): model haiku or sonnet. What round 2 leaves open goes to the close (owner/debt), never to another fixer.
+model: glm-flash - one fix wave per sprint after review round 1, via glm -p for a mechanical fix; where the L3 Claude-main or the L2 table applies (dispatch.md step 3), a real-programming fix (a non-trivial fix) via `gpt -p` on astra low; the fix rounds of a Tier 1 slice: glm, glm_model; never the reviewer. L0 only (`worker --level 0`): sonnet (bajzi:fixer); at L2 that Agent is the fallback only after the owner's fallback card (`worker --fallback-ok`): model haiku or sonnet. What round 2 leaves open goes to the close (owner/debt), never to another fixer.
 
-At L1, or a Claude main at L3: the L1 table's fix rung (`SAVER-L1.md`) via `glm -p` / `gpt -p`; the Claude fixer runs only at L0.
+At L1 override the model line above: use the GPT writer’s model and effort (Tier 1 or critical: astra high) (`SAVER-L1.md`), never GLM. On a Claude main at L3: the L3 Claude-main table's fix rung (`SAVER-L3-CLAUDE.md`) via `glm -p` / `gpt -p`; the Claude fixer runs only at L0.
 
 Use this template to dispatch a fixer after a review round returns
 BLOCKING > 0.

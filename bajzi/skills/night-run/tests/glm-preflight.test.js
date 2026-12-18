@@ -366,14 +366,17 @@ const realStatus = (key) => {
 
 test('step 8 snippets: the gate prints run/skip per level; the key grep matches real worker --status found/MISSING output', () => {
   const gate = step8Block((b) => b.includes('saver_resolve'));
-  for (const [lvl, want] of [['claude', 'SAVER L0 (claude): skip step 8'], ['light', 'SAVER light: run step 8'],
+  for (const [lvl, want] of [['claude', 'SAVER L0 (claude): skip step 8'], ['light', null], ['quality', null],
     ['glm', 'SAVER glm: run step 8'], ['tight', 'SAVER tight: run step 8'], ['bogus', 'SAVER L0 (bogus): skip step 8']]) {
     const home = tmp('ghome');
     fs.mkdirSync(path.join(home, '.claude'));
     fs.writeFileSync(path.join(home, '.claude', 'worker-mode'), `${lvl}\n`);
     const r = bash(gate.split('<BASE>').join(posix(tmp('gbase'))),
       cleanEnv({ HOME: posix(home), USERPROFILE: home, CLAUDE_PLUGIN_ROOT: posix(PLUGIN_ROOT) }));
-    assert.strictEqual(r.stdout.trim(), want, `${lvl}: ${r.stderr}`);
+    if (want === null) {
+      // Quality (including its legacy alias) never runs GLM preflight.
+      assert.match(r.stdout.trim(), /quality.*: skip step 8$/, `${lvl}: ${r.stderr}`);
+    } else assert.strictEqual(r.stdout.trim(), want, `${lvl}: ${r.stderr}`);
   }
 
   const launch = step8Block((b) => b.includes('command -v'));

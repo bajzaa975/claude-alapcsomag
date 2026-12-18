@@ -399,7 +399,7 @@ run_hook_env() { # $1 = cwd, $2 = home, $3 = plugin root, then KEY=VALUE pairs
     printf '{"cwd":"%s"}' "$c" | env -u ANTHROPIC_BASE_URL -u CC_ROUTER_WORKER -u CC_WORKER_MODE -u BAJZI_SPLIT -u BAJZI_SANDBOX \
         HOME="$h" CLAUDE_PLUGIN_ROOT="$r" BAJZI_SAVER_LAUNCHER=bash "$@" bash "$HOOK_SH"
 }
-for f in SAVER-L1.md SAVER-L3.md GLM-SESSION.md GPT-SESSION.md GLM-WORKER.md; do ln -sf "$MODE_DIR/$f" "$FAKE_ROOT/skills/mode/$f"; done
+for f in SAVER-L1.md SAVER-L3.md SAVER-L3-CLAUDE.md GLM-SESSION.md GPT-SESSION.md GLM-WORKER.md; do ln -sf "$MODE_DIR/$f" "$FAKE_ROOT/skills/mode/$f"; done
 ZAI=ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic
 rm -f "$FAKE_CWD/runtime/bajzi-mode"
 printf 'day-run\n' > "$FAKE_HOME/.claude/bajzi-mode"
@@ -417,7 +417,7 @@ printf 'light\n' > "$FAKE_HOME/.claude/worker-mode"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT")"
 expect "11a file=light -> L1 block" "$out" 'SAVER LEVEL L1' 'SAVER LEVEL L2'
 expect "11a day-run table kept alongside L1" "$out" 'ROUTING TABLE'
-expect_msg "11a systemMessage names L1" "$out" 'saver L1 (light)'
+expect_msg "11a systemMessage names L1" "$out" 'saver L1 (quality)'
 printf 'glm\n' > "$FAKE_HOME/.claude/worker-mode"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT")"
 expect "11b file=glm -> L2 block" "$out" 'SAVER LEVEL L2' 'SAVER LEVEL L1'
@@ -551,12 +551,11 @@ expect_msg "11q5 BAJZI_SANDBOX=1: scratch line not in the systemMessage" "$out" 
 expect "11q5 no BAJZI_SANDBOX: no scratch line" "$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=glm)" 'SAVER LEVEL L2' "$SCR"
 expect "11q5 BAJZI_SPLIT=1 alone (no sandbox): no scratch line" "$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=glm BAJZI_SPLIT=1)" 'SAVER LEVEL L2' "$SCR"
 # 11q3: at L2 and L3 a GLM peak exit (75) or the GLM 5-hour limit (76) never falls back to Claude on its own: the task parks
-# and ONE owner card per episode decides; after `worker --fallback-ok` the table's Claude fallback column runs. At L1 the same
-# card parks the task and the main session then does it itself (no writer agent at L1, so no fallback column there).
+# and ONE owner card per episode decides; after `worker --fallback-ok` the table's Claude fallback column runs. At L1 GPT downtime parks the task.
 # (a dispatch line wraps `<task>` in quotes; the hook's JSON escapes them, so a pattern hops each with .*)
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=tight)"
 expect "11q3 L3 on Claude: the manual Claude main, started with worker --claude; no GLM-session text" "$out" 'worker --claude' 'THIS SESSION RUNS ON GLM'
-expect "11q3a L3: the L1 table runs unchanged; the default L3 main is the GPT session" "$out" 'runs the L1 table (SAVER-L1.md) unchanged' 'L3 TABLE, task -> GLM rung'
+expect "11q3a L3: the L3 Claude-main table runs unchanged; the default L3 main is the GPT session" "$out" 'runs the L3 Claude-main table (SAVER-L3-CLAUDE.md) unchanged' 'L3 TABLE, task -> GLM rung'
 expect "11q3b L3: a session switched to L3 on Opus asks the owner for /model sonnet" "$out" 'A session that reached L3 through a level switch while on Opus: ask the owner to run /model sonnet\.'
 expect "11q3c L3: reviews on the Kimi external path, Tier 1 max; no in-session table" "$out" 'the Kimi external reviewer.*effort high, Tier 1 max' 'review runs IN THIS SESSION'
 expect "11q3d L3: the guard passes plan-critic on Fable and web-fetch on Haiku" "$out" 'web-fetch on Haiku' 'Explore agent is allowed'
@@ -598,16 +597,16 @@ expect "11q6x''' L2 keeps: the background-dispatch rule" "$out" 'EXCEPT in a hea
 expect "11q6g2 L2: read-only Haiku helpers and web-fetch on Haiku pass without a card" "$out" 'web-fetch on Haiku' 'Explore agent is allowed'
 expect "11q6g3 L2: bulk work warns for a week, then is refused" "$out" 'warns.*for a week, then is refused'
 expect "11q6g4 L2: every other Claude helper refused except the card-gated fallback writers" "$out" 'every other Claude helper is refused except those card-gated fallback writers'
-out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=light)"
-expect "11q3'' L1: GLM peak or limit -> the GPT rungs (flash reading -> GPT sol low, flash writing -> GPT astra low), no card" "$out" 'GLM PEAK (Mon-Fri 07-11) or GLM limit: the flash reading rows -> GPT sol low; the flash writing row -> GPT astra low' 'dispatch the ORIGINAL Agent call'
-expect "11q3x L1: no task moves to a Claude model of the day-run table (no writer agent at L1)" "$out" 'SAVER LEVEL L1' 'day-run table names'
-expect "11q3x' L1: both families down -> park + ONE info card per episode; the fallback marker is not named" "$out" 'ONE info card per episode' 'worker --fallback-ok'
-expect "11q3x'' L1: the info card names the park and the L2 door" "$out" 'N tasks parked until <end>; .worker --level 2. lets the L2 Claude fallbacks run'
-expect "11q3x3 L1: no Claude rung, no --fallback-ok" "$out" 'No Claude rung, no .--fallback-ok. at L1' 'use the FALLBACK column'
-expect "11q3x4 L1: reviews on the Kimi external path, Tier 1 max" "$out" 'the Kimi external reviewer.*effort high, Tier 1 max' 'bajzi:reviewer with model sonnet'
-expect "11q3x5 L1: plan-critic on Fable and web-fetch on Haiku pass the guard" "$out" 'bajzi:plan-critic on Fable and web-fetch on Haiku'
-expect "11q3x6 L1: bulk work warns for a week, then is refused" "$out" 'warns.*for a week, then is refused'
-expect "11q3x7 L1: main (Opus medium) orchestrates, never writes code, never checks" "$out" 'orchestrates, reads worker reports and files <= 300 lines, writes .md; never writes code, never runs checks'
+out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=quality)"
+expect "11q3-602 Quality" "$out" 'SAVER LEVEL L1 (quality'
+expect "11q3-603 Quality" "$out" 'gpt -p --permission-mode'
+expect "11q3-604 Quality" "$out" 'GPT sol low -> GPT astra low'
+expect "11q3-605 Quality" "$out" 'ONE info card per episode.*/bajzi:level 0'
+expect "11q3-606 Quality" "$out" 'no fallback reviewer'
+expect "11q3-607 Quality" "$out" 'REVIEWER = bajzi:reviewer Agent with model opus, effort medium (Tier 2/3) or high (Tier 1/unknown); no fallback'
+expect "11q3-608 Quality" "$out" 'Explore/Plan with model haiku, effort low'
+expect "11q3-609 Quality" "$out" 'warns for a week, then is refused'
+expect "11q3-610 Quality" "$out" 'Fable, effort medium.*never writes code, never runs checks'
 rm -f "$FAKE_HOME/.claude/worker-mode"
 
 # 11r: a GLM session has its own text. A non-Anthropic session gets GLM-SESSION.md (whatever the level
@@ -666,13 +665,13 @@ cnt() { # $1 model, then env pairs
     local m="$1"; shift; agent "$m" | cnt_raw "$@"; }
 out=$(cnt haiku CC_WORKER_MODE=light); rc=$?
 [ "$out" = "{}" ] && [ "$rc" -eq 0 ] && pass "12a counter prints {} and exits 0" || fail "12a" "rc=$rc $out"
-grep -q 'level=light model=haiku' "$viol" 2>/dev/null && pass "12b L1 + haiku is logged" || fail "12b" "no line"
+grep -q 'level=quality model=haiku' "$viol" 2>/dev/null && pass "12b L1 + haiku is logged" || fail "12b" "no line"
 rm -f "$viol"; cnt sonnet CC_WORKER_MODE=light >/dev/null
-grep -q 'level=light model=sonnet' "$viol" 2>/dev/null && pass "12c L1 + sonnet is logged (no Claude writer agent at L1)" || fail "12c" "missing"
+grep -q 'level=quality model=sonnet' "$viol" 2>/dev/null && pass "12c L1 + sonnet is logged (no Claude writer agent at L1)" || fail "12c" "missing"
 cnt sonnet CC_WORKER_MODE=glm >/dev/null
 grep -q 'level=glm model=sonnet' "$viol" 2>/dev/null && pass "12d L2 + sonnet is logged" || fail "12d" "missing"
 rm -f "$viol"; cnt opus CC_WORKER_MODE=light >/dev/null
-grep -q 'level=light model=opus' "$viol" 2>/dev/null && pass "12e L1 + opus sub-agent is logged (entry [0] is the launch default, never a reviewer)" || fail "12e" "missing"
+grep -q 'level=quality model=opus' "$viol" 2>/dev/null && pass "12e L1 + opus sub-agent is logged (entry [0] is the launch default, never a reviewer)" || fail "12e" "missing"
 rm -f "$viol"; cnt opus CC_WORKER_MODE=tight >/dev/null
 grep -q 'level=tight model=opus' "$viol" 2>/dev/null && pass "12e' L3 + opus sub-agent is logged" || fail "12e'" "missing"
 rm -f "$viol"; printf '{"tool_name":"Agent","tool_input":{"model":"sonnet","subagent_type":"bajzi:implementer-risk"},"cwd":"%s"}' "$FAKE_CWD" | cnt_raw CC_WORKER_MODE=glm >/dev/null
@@ -696,7 +695,7 @@ logged 'level=tight model=haiku' "12s''' L3 + haiku (the guard refuses it): a vi
 rm -f "$viol"; w sonnet general-purpose | cnt_raw CC_WORKER_MODE=glm >/dev/null
 logged 'level=glm model=sonnet' "12s'''' another agent with the marker: a violation" 'fallback='
 rm -f "$viol"; w sonnet bajzi:implementer | cnt_raw CC_WORKER_MODE=light >/dev/null
-logged 'level=light model=sonnet' "12s''''' L1 never falls back: a violation" 'fallback='
+logged 'level=quality model=sonnet' "12s''''' L1 never falls back: a violation" 'fallback='
 printf '{"until":"2026-01-01T00:00:00.000Z","reason":"peak"}\n' > "$mk/fallback-ok.json"
 rm -f "$viol"; w sonnet bajzi:implementer | cnt_raw CC_WORKER_MODE=glm >/dev/null
 logged 'level=glm model=sonnet' "12s'''''' an expired marker: a violation" 'fallback='
@@ -705,7 +704,7 @@ rm -f "$viol"; cnt opus CC_WORKER_MODE=claude >/dev/null
 [ ! -s "$viol" ] && pass "12e'' L0 + opus never logs (the all-Claude override)" || fail "12e''" "$(cat "$viol")"
 rm -f "$viol"; printf '%s entry=glm\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" > "$TMP/peak.log"
 cnt haiku CC_WORKER_MODE=light >/dev/null
-[ ! -s "$viol" ] && pass "12f within 10 min of a peak refusal -> not logged" || fail "12f" "$(cat "$viol")"
+[ -s "$viol" ] && pass "12f within 10 min of a peak refusal -> logged at L1" || fail "12f" "$(cat "$viol")"
 rm -f "$viol"; printf '%s entry=glm\n' "$(date -u -d '-11 minutes' +%Y-%m-%dT%H:%M:%S.000Z)" > "$TMP/peak.log"
 cnt haiku CC_WORKER_MODE=light >/dev/null
 grep -q 'model=haiku' "$viol" 2>/dev/null && pass "12f' peak refusal older than 10 min -> logged" || fail "12f'" "no line"
@@ -783,7 +782,7 @@ mkagent "$FAKE_HOME/.claude/plugins/cache/mk1/otherplug/1.0.0/agents/pinned.md" 
 rm -f "$viol"; sub proj-rev | cnt_raw CC_WORKER_MODE=glm >/dev/null
 grep -q 'level=glm model=sonnet' "$viol" 2>/dev/null && pass "12n <cwd>/.claude/agents sonnet-pinned at L2 -> logged" || fail "12n" "$(cat "$viol" 2>&1)"
 rm -f "$viol"; sub home-fast | cnt_raw CC_WORKER_MODE=light >/dev/null
-grep -q 'level=light model=haiku' "$viol" 2>/dev/null && pass "12n2 ~/.claude/agents haiku-pinned (quoted) at L1 -> logged" || fail "12n2" "$(cat "$viol" 2>&1)"
+grep -q 'level=quality model=haiku' "$viol" 2>/dev/null && pass "12n2 ~/.claude/agents haiku-pinned (quoted) at L1 -> logged" || fail "12n2" "$(cat "$viol" 2>&1)"
 rm -f "$viol"; sub inh | cnt_raw CC_WORKER_MODE=tight >/dev/null
 [ ! -s "$viol" ] && pass "12o model: inherit -> session model, not logged" || fail "12o" "$(cat "$viol")"
 sub nomodel | cnt_raw CC_WORKER_MODE=tight >/dev/null
@@ -801,39 +800,43 @@ sub '../agents/proj-rev' | cnt_raw CC_WORKER_MODE=tight >/dev/null
 sub 'fakeplug:code-reviewer' | cnt_raw CC_WORKER_MODE=glm >/dev/null
 grep -q 'level=glm model=sonnet' "$viol" 2>/dev/null && pass "12q plugin:name resolves via plugins/cache" || fail "12q" "$(cat "$viol" 2>&1)"
 rm -f "$viol"; sub 'mktplug:scout' | cnt_raw CC_WORKER_MODE=light >/dev/null
-grep -q 'level=light model=haiku' "$viol" 2>/dev/null && pass "12q2 plugin:name resolves via plugins/marketplaces" || fail "12q2" "$(cat "$viol" 2>&1)"
+grep -q 'level=quality model=haiku' "$viol" 2>/dev/null && pass "12q2 plugin:name resolves via plugins/marketplaces" || fail "12q2" "$(cat "$viol" 2>&1)"
 rm -f "$viol"
 # an explicit tool_input.model wins over the definition.
 printf '{"tool_input":{"subagent_type":"proj-rev","model":"opus"},"cwd":"%s"}' "$FAKE_CWD" | cnt_raw CC_WORKER_MODE=tight >/dev/null
 grep -q 'level=tight model=opus' "$viol" 2>/dev/null && pass "12r explicit tool_input.model (opus) overrides the sonnet frontmatter" || fail "12r" "$(cat "$viol")"
 rm -rf "$FAKE_CWD/.claude" "$FAKE_HOME/.claude/agents" "$FAKE_HOME/.claude/plugins" "$viol"
-# 12u: bajzi:reviewer on sonnet is the card-approved Sonnet fallback review at L2 (dispatch.md
-# `## External reviewer`; no Claude reviewer at L1/L3), so it is never a violation, at any
-# level. Only that pair: another agent on sonnet, or the reviewer on haiku or opus, is still logged.
+# 12u: L1 exempts only Opus for bajzi:reviewer; L2/L3 keep the Sonnet counter exemption.
 subag() { printf '{"tool_name":"Agent","tool_input":{"description":"d","subagent_type":"%s","model":"%s","prompt":"p"},"cwd":"%s"}' "$1" "$2" "$FAKE_CWD"; }
-for lvl in light glm tight; do
+for model in sonnet 'sonnet[1m]'; do
+    rm -f "$viol"; subag bajzi:reviewer "$model" | cnt_raw CC_WORKER_MODE=quality >/dev/null
+    logged 'level=quality model=sonnet' "12u L1 logs $model reviewer" "fallback="
+done
+rm -f "$viol"; subag bajzi:reviewer opus | cnt_raw CC_WORKER_MODE=quality >/dev/null
+[ ! -s "$viol" ] && pass "12u L1 permits opus reviewer" || fail "12u L1 opus" "unexpected violation"
+for lvl in glm tight; do
     rm -f "$viol"; subag bajzi:reviewer sonnet | cnt_raw CC_WORKER_MODE=$lvl >/dev/null
     [ ! -s "$viol" ] && pass "12u bajzi:reviewer + sonnet at $lvl -> not logged (the review the level mandates)" || fail "12u $lvl" "$(cat "$viol" 2>&1)"
 done
 # 12u1: the `sonnet[1m]` spelling is exempt too (the counter drops the brackets: it arrives as sonnet1m).
-for lvl in light glm tight; do
+for lvl in glm tight; do
     rm -f "$viol"; subag bajzi:reviewer 'sonnet[1m]' | cnt_raw CC_WORKER_MODE=$lvl >/dev/null
     [ ! -s "$viol" ] && pass "12u1 bajzi:reviewer + sonnet[1m] at $lvl -> not logged" || fail "12u1 $lvl" "$(cat "$viol" 2>&1)"
 done
 rm -f "$viol"; subag bajzi:implementer 'sonnet[1m]' | cnt_raw CC_WORKER_MODE=light >/dev/null
-grep -q 'level=light model=sonnet1m' "$viol" 2>/dev/null && pass "12u1' bajzi:implementer + sonnet[1m] at L1 -> logged (brackets dropped: sonnet1m)" || fail "12u1'" "$(cat "$viol" 2>&1)"
+grep -q 'level=quality model=sonnet1m' "$viol" 2>/dev/null && pass "12u1' bajzi:implementer + sonnet[1m] at L1 -> logged (brackets dropped: sonnet1m)" || fail "12u1'" "$(cat "$viol" 2>&1)"
 rm -f "$viol"; subag BAJZI:Reviewer claude-sonnet-5-5 | cnt_raw CC_WORKER_MODE=light >/dev/null
-[ ! -s "$viol" ] && pass "12u' bajzi:reviewer (any case) + a full sonnet id at L1 -> not logged" || fail "12u'" "$(cat "$viol" 2>&1)"
+[ -s "$viol" ] && pass "12u' bajzi:reviewer (any case) + a full sonnet id at L1 -> logged" || fail "12u'" "$(cat "$viol" 2>&1)"
 mkagent "$FAKE_HOME/.claude/agents/reviewer.md" 'model: sonnet'
 rm -f "$viol"; sub bajzi:reviewer | cnt_raw CC_WORKER_MODE=light >/dev/null
-[ ! -s "$viol" ] && pass "12u'' bajzi:reviewer with no model on the dispatch (its definition pins sonnet) -> not logged" || fail "12u''" "$(cat "$viol" 2>&1)"
+[ -s "$viol" ] && pass "12u'' bajzi:reviewer with no model on the dispatch (its definition pins sonnet) -> logged" || fail "12u''" "$(cat "$viol" 2>&1)"
 rm -rf "$FAKE_HOME/.claude/agents"
 rm -f "$viol"; subag bajzi:implementer sonnet | cnt_raw CC_WORKER_MODE=light >/dev/null
-grep -q 'level=light model=sonnet' "$viol" 2>/dev/null && pass "12u''' bajzi:implementer + sonnet at L1 -> still logged (no writer exemption)" || fail "12u'''" "no line"
+grep -q 'level=quality model=sonnet' "$viol" 2>/dev/null && pass "12u''' bajzi:implementer + sonnet at L1 -> still logged (no writer exemption)" || fail "12u'''" "no line"
 rm -f "$viol"; subag bajzi:implementer-risk haiku | cnt_raw CC_WORKER_MODE=glm >/dev/null
 grep -q 'level=glm model=haiku' "$viol" 2>/dev/null && pass "12u'''' bajzi:implementer-risk + haiku at L2 -> still logged" || fail "12u''''" "no line"
 rm -f "$viol"; subag bajzi:reviewer haiku | cnt_raw CC_WORKER_MODE=light >/dev/null
-grep -q 'level=light model=haiku' "$viol" 2>/dev/null && pass "12u''''' bajzi:reviewer + haiku at L1 -> logged (only sonnet is exempt)" || fail "12u'''''" "no line"
+grep -q 'level=quality model=haiku' "$viol" 2>/dev/null && pass "12u''''' bajzi:reviewer + haiku at L1 -> logged (only sonnet is exempt)" || fail "12u'''''" "no line"
 rm -f "$viol"; subag bajzi:reviewer opus | cnt_raw CC_WORKER_MODE=tight >/dev/null
 grep -q 'level=tight model=opus' "$viol" 2>/dev/null && pass "12u'''''' bajzi:reviewer + opus at L3 -> logged (never Opus)" || fail "12u''''''" "no line"
 rm -f "$viol"; subag bajzi:reviewer sonnet | cnt_raw CC_WORKER_MODE=claude >/dev/null
@@ -1142,7 +1145,7 @@ rm -f "$FAKE_CWD/runtime"; mkdir -p "$FAKE_CWD/runtime"
 # "never ask the execution method" after superpowers:writing-plans must be in every text the
 # hook can inject: the day-run rules, all three saver levels (L1, L2=SAVER-RULES.md, L3) and
 # the GLM / GPT session texts.
-for f in "$RULES_MD" "$MODE_DIR/SAVER-L1.md" "$MODE_DIR/SAVER-RULES.md" "$MODE_DIR/SAVER-L3.md" "$MODE_DIR/GLM-SESSION.md" "$MODE_DIR/GPT-SESSION.md"; do
+for f in "$RULES_MD" "$MODE_DIR/SAVER-L1.md" "$MODE_DIR/SAVER-L3-CLAUDE.md" "$MODE_DIR/SAVER-RULES.md" "$MODE_DIR/SAVER-L3.md" "$MODE_DIR/GLM-SESSION.md" "$MODE_DIR/GPT-SESSION.md"; do
     grep -q 'never ask the execution method' "$f" \
         && pass "14 $(basename "$f") carries the never-ask-execution-method line" \
         || fail "14 $(basename "$f")" "line missing"
@@ -1181,14 +1184,14 @@ expect "15d missing config -> stated warning, never Opus" "$out" 'REVIEWER MODEL
 printf '{"reviewer_models": ["claude-a-1"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= "$ZAI")"
 expect "15e non-Anthropic session: no REVIEWER MODELS line" "$out" 'SAVER LEVEL L3' 'launch the first)'
-# 15h: the REVIEWER line is level-aware, so it never contradicts the saver text injected with it: L1/L3 the external
+# 15h: the REVIEWER line is level-aware, so it never contradicts the saver text injected with it: L1 Opus, L3 the external
 # Kimi reviewer (no Claude reviewer there), L2 the external Kimi reviewer with the card-gated Sonnet fallback,
 # L0 the reviewer switch (15a', no card).
 printf '{"reviewer_models": ["claude-a-1"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= CC_WORKER_MODE=light)"
-expect "15h L1: REVIEWER = the external Kimi reviewer, Tier 1 max, never a Claude reviewer" "$out" 'REVIEWER = the external Kimi reviewer (dispatch.md External reviewer), effort high, Tier 1 max; GPT-written code -> GLM-5.4 at effort xhigh; GLM-written code -> GPT astra high; then the round parks; never a Claude reviewer at L1; never the provider that wrote the code.' 'bajzi:reviewer Agent'
-expect "15h' L1: the Kimi-first line, in the table or under it" "$out" 'SAVER LEVEL L1' 'REVIEWER = the bajzi:reviewer Agent'
-expect "15h'' L1: no card-gated fallback next to the L1 review rule" "$out" 'Kimi external reviewer' 'worker --fallback-ok'
+expect "15h L1: Opus reviewer" "$out" 'REVIEWER = bajzi:reviewer Agent with model opus, effort medium (Tier 2/3) or high (Tier 1/unknown); no fallback'
+expect "15h L1: no external reviewer" "$out" 'SAVER LEVEL L1' 'REVIEWER = the external'
+expect "15h'' L1: no card-gated fallback next to the L1 review rule" "$out" 'no fallback reviewer' 'worker --fallback-ok'
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= CC_WORKER_MODE=glm)"
 expect "15h''' glm (L2): REVIEWER = the external Kimi reviewer, card-gated Sonnet fallback, never Opus" "$out" 'REVIEWER = the external Kimi reviewer (dispatch.md External reviewer); on a Kimi limit GLM-5.4 at effort xhigh; the Claude fallback bajzi:reviewer with model sonnet only after the owner approved the fallback card (worker --fallback-ok); never the provider that wrote the code.' 'REVIEWER = Opus'
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= CC_WORKER_MODE=tight)"
@@ -1597,7 +1600,7 @@ printf 'light\n' > "$SESS/sA.level"; rm -f "$viol"
 cpay() { printf '{"session_id":"%s","tool_name":"Agent","tool_input":{"model":"%s"},"cwd":"%s"}' "$1" "$2" "$FAKE_CWD"; }
 cnts() { sclean HOME="$FAKE_HOME" CC_PEAK_LOG="$TMP/peak.log" CLAUDE_PROJECT_DIR="$TMP/nocwd" bash "$CNT"; }
 out=$(cpay sA sonnet | cnts); rc=$?
-[ "$out" = "{}" ] && [ "$rc" -eq 0 ] && grep -q 'level=light model=sonnet' "$viol" 2>/dev/null && pass "17j counter: session sA at L1 + sonnet -> logged" || fail "17j" "rc=$rc $out $(cat "$viol" 2>&1)"
+[ "$out" = "{}" ] && [ "$rc" -eq 0 ] && grep -q 'level=quality model=sonnet' "$viol" 2>/dev/null && pass "17j counter: session sA at L1 + sonnet -> logged" || fail "17j" "rc=$rc $out $(cat "$viol" 2>&1)"
 cpay sB sonnet | cnts >/dev/null
 grep -q 'level=glm model=sonnet' "$viol" 2>/dev/null && pass "17k counter: session sB on the machine default L2 + sonnet -> logged" || fail "17k" "$(cat "$viol" 2>&1)"
 rm -f "$viol"; cpay ../x sonnet | cnts >/dev/null
@@ -1731,13 +1734,14 @@ fi
 printf '%s\n' "day-run" > "$FAKE_HOME/.claude/bajzi-mode"
 WD="$BAJZI_DIR/lib/worker-deny.settings.json"
 for lv in light glm tight; do
+    cmd=glm; [ "$lv" = light ] && cmd=gpt
     printf '%s\n' "$lv" > "$WM"
     ctx="$(printf '{"cwd":"%s"}' "$FAKE_CWD" | CLAUDE_PLUGIN_ROOT="$BAJZI_DIR" HOME="$FAKE_HOME" BAJZI_SAVER_LAUNCHER=bash bash "$HOOK_SH" \
         | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).hookSpecificOutput.additionalContext))' 2>&1)"
-    n="$(printf '%s\n' "$ctx" | grep -c 'glm -p ')"
-    bad="$(printf '%s\n' "$ctx" | grep 'glm -p ' | grep -vcF -- "glm -p --permission-mode bypassPermissions --settings \"$WD\"")"
+    n="$(printf '%s\n' "$ctx" | grep -c "$cmd -p ")"
+    bad="$(printf '%s\n' "$ctx" | grep "$cmd -p " | grep -vcF -- "$cmd -p --permission-mode bypassPermissions --settings \"$WD\"")"
     if [ "$n" -ge 1 ] && [ "$bad" = "0" ] && [ -f "$WD" ] && ! printf '%s' "$ctx" | grep -qF '{{'; then
-        pass "16 $lv: $n glm -p dispatch line(s) carry bypassPermissions + --settings <abs path>, no token left"
+        pass "16 $lv: $n $cmd -p dispatch line(s) carry bypassPermissions + --settings <abs path>, no token left"
     else
         fail "16 $lv glm -p dispatch lines" "n=$n without-settings=$bad ctx=${ctx:0:300}"
     fi
