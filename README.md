@@ -24,7 +24,7 @@ Marketplace name: `bajzi-plugins` (GitHub: `bajzaa975/claude-alapcsomag`). Full 
   versions ignore it and the guards fail open).
 - Node.js 18 or newer (the hooks and the status line are Node scripts, no dependencies).
 - Git Bash on Windows (the shell hooks and launchers need a POSIX shell); any shell on Linux/macOS.
-- Optional: a Z.ai GLM API key, needed for saver levels L1 and above (see below).
+- Optional: a Z.ai GLM API key, needed for saver levels L2 and L3 (see below).
 
 ## Install
 
@@ -75,7 +75,7 @@ Cowork: use **Update** on the marketplace, then update `bajzi-cowork`.
 
 ```bash
 bash <plugin root>/bin/install.sh   # installs the worker/glm/ccr/split shims into ~/.local/bin; re-run after an update that changes cc-router.js
-worker --level 1        # shell: move flash-class work to GLM (needs the Z.ai key)
+worker --level 1        # shell: select Quality routing (GPT writers, Claude readers and reviewers)
 ```
 
 `<plugin root>` is `~/.claude/plugins/cache/bajzi-plugins/bajzi/<version>` for a marketplace
@@ -88,18 +88,16 @@ Check the install with `claude plugin list`.
 
 ### Token saving
 
-- **Saver levels L0-L3** — how much work moves to the cheaper Z.ai GLM models. L0 `claude`: all
-  work on Claude (default). L1 `light`: flash-class work (locate/map, tests/lint/build, long-file
-  summaries) and a mechanical (Tier 2/3) slice with its fixes go to the GLM flash model, real
-  programming and repro debugging to GPT Astra low, a risk slice and no-repro debugging to GPT
-  Astra high; every review runs on the `reviewer` agent on sonnet. L2 `glm`: the same classes plus
-  long documents (GPT `sol`), the GLM ones via `glm -p` at effort high, from a Claude main session (Opus);
-  reviews on Kimi (a Kimi limit: GLM-5.4 at xhigh). L3 `tight`: a Claude main session on Sonnet
-  with a table of model and effort per task class; a normal check runs on GLM-5.4, a critical one
-  on Kimi. At L2/L3 a GLM peak or limit (`glm` exit 75 or 76) parks the task until the owner
-  approves one fallback card (`worker --fallback-ok`): only then does the table's Claude fallback
-  column (Haiku or Sonnet) take over until the episode ends. A session started with `glm` runs
-  wholly on GLM and never falls back to Claude. Set with `worker --level 0|1|2|3`.
+- **Saver levels L0-L3** — set with `worker --level 0|1|2|3`. L0 `claude` is the default Claude
+  mode. L1 `quality` (alias `light`) uses a Fable main at medium effort and Haiku for read-only
+  work and checks. GPT writes: Sol low for the simplest changes, Astra low for regular work
+  (medium after a failed attempt), and Astra high for Tier 1 or critical work. `bajzi:reviewer`
+  runs on Opus at medium for Tier 2/3 or high for Tier 1 or unknown tier, without fallback. L1
+  uses no GLM and night runs use the same Quality routing. L2 `glm` uses an Opus main, GLM and GPT
+  writers, Haiku readers and Kimi reviews. Only L2 opens Claude writer fallbacks after an approved
+  fallback card (`worker --fallback-ok`). L3 `tight` defaults to a GPT main; `worker --claude`
+  selects a Sonnet main with the L3 Claude-main table (`SAVER-L3-CLAUDE.md`, formerly the L1 table).
+  A session started with `glm` runs wholly on GLM and never falls back to Claude.
 - **`glm` / `worker` / `ccr` shims** — launchers around `cc-router.js`, no daemon. `glm` always
   runs on GLM, `worker` follows the saved saver level, `ccr` is the compatibility entry point.
   Models are set in `~/.claude/cc-router.json` (`glm_orchestrator_model`, `glm_model`,
@@ -129,7 +127,7 @@ Check the install with `claude plugin list`.
   locating, mapping, tests/lint/build and long-file summaries go to haiku; documents and every
   slice (risk-bearing ones too) to sonnet; debugging keeps an opus rung; each sprint's one diff review to the external Kimi reviewer
   (Claude fallback: the `reviewer` agent on sonnet). The table is the L0 base: at the saver levels L1-L3 no Claude model writes
-  code by default (the slices and their fixes go to `glm -p`; at L2/L3 a Claude fallback column applies only after the owner's fallback card; see Saver levels). Design and planning stay on the session's own model; the DESIGN line under the table says whether a critical design decision may go to an Opus sub-agent (never in an Amy project). Escalation ladder:
+  code by default (the slices and their fixes go to `gpt -p` at L1 and to routed `glm -p` or `gpt -p` workers at L2/L3; only L2 has a card-gated Claude fallback; see Saver levels). Design and planning stay on the session's own model; the DESIGN line under the table says whether a critical design decision may go to an Opus sub-agent (never in an Amy project). Escalation ladder:
   sonnet round 1, fresh sonnet round 2, the orchestrator round 3, then park (debugging keeps an opus rung).
   Each class also carries a subagent effort (Claude Code 2.1.292+), passed as the Agent tool's
   `effort` parameter: low for locating/mapping, tests/lint/build and long-file reads; medium for

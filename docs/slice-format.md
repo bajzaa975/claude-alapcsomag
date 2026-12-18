@@ -38,7 +38,7 @@ test: node --test
 ## Dispatch (`/bajzi:implement`)
 
 At L0 (`worker --level 0`) `tier: 1` dispatches `implementer-risk` (sonnet, effort high, failing test per changed branch); `tier: 2` or `3` dispatches `implementer`
-(sonnet). At the saver levels L1-L3 no Claude model writes code: the same slice text runs as `glm -p` or `gpt -p` (flash model for a mechanical `tier: 2`/`3` change, Astra low for real programming `tier: 2`/`3`, `glm_model` for `tier: 1`), and the saver guard refuses both agents (dispatch.md step 3). The skill passes only the slice spec — not surrounding context — so the
+(sonnet). At L1 Quality the same slice text runs through `gpt -p`: Sol low for simple changes, Astra low for regular work (medium after failure), Astra high for Tier 1 or critical work. At L2/L3 the active saver table chooses `glm -p` or `gpt -p`. The saver guard refuses the Claude writers except for approved L2 fallbacks (dispatch.md step 3). The skill passes only the slice spec — not surrounding context — so the
 Tier-1 rule is a lookup against the file, never something the orchestrator has to remember.
 
 ## Sprint file

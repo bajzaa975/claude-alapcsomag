@@ -670,7 +670,8 @@ test('worker deny-list: valid, deny-only, blocks push and the env files; every b
   assert.doesNotMatch(fallback, /at L2 and L3|At L2\/L3|sonnet only at L3/);
   const peak = readme.split('`CC_GLM_PEAK_OK=1` — bypass')[1].split('\n- `')[0];
   assert.match(peak, /At saver level L2 a Claude writer or reviewer step parks the task behind the fallback card/);
-  assert.match(peak, /At L1, and at L3 on a Claude main, the rungs go to their GPT fallbacks instead \(no card\)/);
+  assert.match(peak, /At L3 on a Claude main, the GPT fallbacks run without approval/);
+  assert.match(peak, /L1 has no GLM peak rule/);
   assert.doesNotMatch(peak, /L2\/L3/);
 });
 
@@ -794,7 +795,7 @@ test('R2 fallback texts: only L2 falls back to Claude, only after the owner card
   assert.match(l2, /The fixer is never the reviewer\./);
   assert.match(l2, /L2 TABLE, task -> first rung, effort -> fallbacks in order \(a Claude writer, reviewer or Opus step runs only after the owner's card approval, FALLBACK below\):/);
   assert.match(l2, /The main session never runs search\/map, tests\/lint\/build or reads a file > 300 lines itself: always a dispatch, the GLM Flash one \(at a GLM peak or limit the GLM PEAK row\)\./);
-  assert.match(l2, /GUARD: at L1 and L3 the saver guard refuses every Claude writer agent \(bajzi:implementer, bajzi:implementer-risk, bajzi:fixer, general-purpose\) and every other Claude helper agent too; at L1 the only passes are bajzi:plan-critic on Fable and web-fetch on Haiku\. At L2 it passes those three only as the FALLBACK above, with model haiku or sonnet stated on the dispatch/);
+  assert.match(l2, /GUARD: at L1 and L3 the saver guard refuses every Claude writer agent \(bajzi:implementer, bajzi:implementer-risk, bajzi:fixer, general-purpose\); at L3 every other Claude helper agent too \(only bajzi:plan-critic on Fable and web-fetch on Haiku pass\), at L1 also bajzi:reviewer with model opus and Explore\/Plan with model haiku pass\. At L2 it passes those three only as the FALLBACK above, with model haiku or sonnet stated on the dispatch/);
   assert.match(l2, /At L2 read-only Haiku helpers \(Explore\/Plan with model haiku\) and web-fetch on Haiku pass without a card; every other Claude helper is refused except those card-gated fallback writers\./);
   assert.match(l2, /At L2\/L3 it also blocks your own code writes/);
   assert.match(l2, /Opus never writes code and never reviews\./);

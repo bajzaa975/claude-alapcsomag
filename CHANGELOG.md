@@ -2,6 +2,10 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.71.0
+- Changed: L1 is now Quality (`quality`; `light` remains an alias). A Fable main at medium effort delegates reads and check runs to Haiku and writing to GPT: Sol low for simple changes, Astra low for regular work (medium after a failed attempt), and Astra high for Tier 1 or critical work. The `bajzi:reviewer` agent runs on Opus at medium for Tier 2/3 or high for Tier 1 or unknown tier, with no fallback. Quality uses no GLM, night runs use the same routing, and the status line shows `L1 (Qual.)`.
+- Preserved: The former L1 routing table is now the L3 Claude-main table (`SAVER-L3-CLAUDE.md`).
+
 ## 1.70.1
 - Fixed: An owner's own approval card for an extra fix round is no longer refused because the task already used an earlier extra round. Amy's limit is unchanged.
 

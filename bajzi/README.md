@@ -54,7 +54,7 @@ A token-efficient working method for Claude Code and Cowork.
   no percentage. Green below the soft limit (`ORCH_CTX_LIMIT_TOKENS`, else 200k), yellow from it,
   red from `ORCH_CTX_HARD_TOKENS`. Both limits are read on every render and hook call, and the JSON file at
   `ORCH_CTX_LIMITS_FILE` (absolute path, written by the app) overrides each of them field by field, so a Settings change
-  reaches a running session; a missing or malformed file leaves the env values. `GLM` only at L1-L3, `Qn` only with open review-queue items, `peak` only within 2 h
+  reaches a running session; a missing or malformed file leaves the env values. `GLM` only at L2/L3, `Qn` only with open review-queue items, `peak` only within 2 h
   before or inside the Z.ai peak window (14:00-18:00 UTC+8). It writes
   `<tmpdir>/bajzi-ctx-<session>.json`, which the context guard reads.
 - **Combined tool hooks** — hooks.json wires ONE node process per tool event:
@@ -96,10 +96,10 @@ A token-efficient working method for Claude Code and Cowork.
   **Known limit:** a pattern matcher — advisory context only; a rephrased injection passes.
 - **Saver guard** — `hooks/node/saver-guard.js`, PreToolUse. At saver level L1-L3 on a Claude
   session, main-thread code writes (Edit/Write outside `runtime/`, `.md` notes and listed data
-  files; obvious shell writes) and Claude helper sub-agents are denied, so work goes to headless
-  `glm -p` / `gpt -p` workers; the only passes at L1 and L3 are `bajzi:plan-critic` on Fable and
-  `web-fetch` on Haiku (at L2 also read-only Explore/Plan on Haiku, `bajzi:reviewer`,
-  `bajzi:plan-critic`, and card-approved fallback writers via `worker --fallback-ok`). Bulk main-thread
+  files; obvious shell writes) are denied, so writes go to headless workers. At L1 the guard
+  permits `bajzi:reviewer` on Opus, `bajzi:plan-critic` on Fable and Explore/Plan/web-fetch on
+  Haiku. At L2 it permits Haiku readers, the designated critic and reviewer, and card-approved
+  fallback writers. At L3 on Claude it permits the Fable critic and Haiku web-fetch. Bulk main-thread
   work (Read > 300 lines, project-wide Grep/Glob, test/lint/build runs, whole-file shell reads) warns
   by default (`~/.claude/bajzi/saver-refusal3` `deny` refuses it). Claude cannot change its own level.
   Inside the Z.ai peak window every deny stays a deny (`cause=peak`).
@@ -141,22 +141,18 @@ implement and fix end with a pacing sentence; review, debugging and documents br
 
 ## Saver levels
 
-Day-run's routing has four levels, set with `worker --level 0|1|2|3` (0 `claude`, 1 `light`, 2
-`glm`, 3 `tight`). From L1 up no Claude model writes code by default, and the saver guard refuses
-main-thread code writes and Claude helper sub-agents (except `bajzi:plan-critic` on Fable and
-`web-fetch` on Haiku; at L2 also read-only Explore/Plan on Haiku, `bajzi:reviewer`, `bajzi:plan-critic`
-and card-approved fallback writers).
+Day-run's routing has four levels, set with `worker --level 0|1|2|3`. From L1 up the Claude
+main thread does not write code. See Saver guard above for the permitted Claude sub-agents.
+
 - **L0 (`claude`)**: all-Claude override (`worker --level 0`).
-- **L1 (`light`, Claude saver)**: Claude Opus main (effort medium; orchestrates only) running the L1
-  table (`SAVER-L1.md`, no Claude rung): GLM Flash (`glm_fast_model`, effort high) for locate/tests/long-file
-  summaries and mechanical (Tier 2/3) slices/fixes; GPT Astra low for real programming, builds and repro
-  debugging (Astra high for Tier 1/risky slices and no-repro debugging), `sol` for long docs; `glm_model` (GLM-5.4)
-  for risk fixes; `bajzi:plan-critic`
-  on Fable. Reviews run on the Kimi external path for every tier (effort high, Tier 1 max; fallbacks:
-  GLM-5.4 at effort xhigh for GPT-written code, GPT astra high for GLM-written code, then park). A GLM
-  peak or limit (exit 75/76) routes to the GPT rungs with no card; when GLM and GPT are both down the task
-  parks behind ONE info card per episode. Any other GLM failure gets one fresh GLM retry and then parks.
-  No Claude fallback column and no Claude reviewer at L1 (`worker --fallback-ok` opens nothing there).
+- **L1 (`quality`, alias `light`)**: Fable main at medium effort orchestrates but does not write
+  code or run checks. `SAVER-L1.md` sends locate/map, long reads and test/lint/build runs to
+  read-only Haiku at low effort. GPT Sol low writes the simplest changes (Astra low after a failed
+  attempt); Astra low handles regular Tier 2/3 work (medium after a failure), and Astra high handles
+  Tier 1 or critical work. Fable critiques plans. `bajzi:reviewer` runs on Opus in both rounds,
+  at medium for Tier 2/3 or high for Tier 1 or unknown tier, with no fallback. No GLM is used.
+  If GPT is down or at its limit, park with one info card per episode; `worker --fallback-ok`
+  does not open a Claude writer. A Quality night uses the same routing and GPT preflight.
 - **L2 (`glm`, optimized)**: Claude Opus main (effort medium) with the 3+1 routing table (`SAVER-RULES.md`):
   GLM Flash, GPT (`sol`/`astra`), `glm_model` and Kimi for reviews (every tier, effort high; Kimi limit ->
   GLM-5.4 at effort xhigh). Read-only Haiku (Explore/Plan, web-fetch) passes without a card. On a GLM peak
@@ -166,7 +162,7 @@ and card-approved fallback writers).
   when Kimi and GLM are both unavailable. Any other GLM failure gets one fresh GLM retry and then parks.
 - **L3 (`tight`)**: default main is a GPT session (GPT astra, effort medium; `GPT-SESSION.md`), GPT first
   and GLM second, reviews on Kimi (effort high, Tier 1 max; Kimi limit -> GLM-5.4 xhigh, else park as BUILT).
-  A manual Claude main (`worker --claude`: Sonnet, effort high) runs the L1 table unchanged (`SAVER-L3.md`),
+  A manual Claude main (`worker --claude`: Sonnet, effort high) runs the L3 Claude-main table (`SAVER-L3-CLAUDE.md`, formerly the L1 table),
   with no Claude fallback column, no Claude reviewer and no card. A session started with `glm` runs wholly
   on GLM (`glm-5.4[1m]`, effort high; `GLM-SESSION.md`) and reviews on Kimi (failed Kimi launch: GLM-5.4 at
   effort max); every fallback condition parks the task there, and a night run stays GLM-only and queues its

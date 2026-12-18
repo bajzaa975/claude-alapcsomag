@@ -2,7 +2,7 @@
 
 `cc-router.js` is a per-process model router for Claude Code: no proxy, no daemon, no
 global settings. Thin launchers next to it (`worker`, `glm`, `kimi`, `gpt`, `ccr`, `split`) set `CC_ROUTER_ENTRY`
-and run this file. `worker ...` follows the saver switch. Interactive (a main session): `claude` (L0) = plain Claude subscription; `light` (L1) = plain Claude with `CC_WORKER_MODE=light` (the saver gate; the caller picks model/effort); `glm` (L2) = a Claude main session (`claude --model opus --effort medium`, `CC_WORKER_MODE=glm`), so workers write through `glm -p` / `gpt -p`; `tight` (L3) = the GPT session (GPT astra, effort medium; `GPT_MODEL`/`GPT_EFFORT` win), and `worker --claude` picks the Claude main instead (`claude --model sonnet --effort high`, `CC_WORKER_MODE=tight`; accepted as a no-op at other levels). The caller's own `--model`/`--effort` always win. `worker -p ...` (print) at L2/L3 still runs the whole child on GLM. Amy project (`ORCH_AMY_PROJECT=1`): an interactive `worker` launches `claude --model sonnet --effort high` at L0-L2 (the caller's own `--model`/`--effort` win; `0` or unset keeps the per-level launch), and the GPT session at L3. `glm ...` is always GLM; `kimi ...` is always Kimi (never chosen by a level); `gpt ...` is always GPT through the local ccr-gpt router (also the default interactive `worker` launch at L3); `ccr code ...` keeps the
+and run this file. `worker ...` follows the saver switch. Interactive (a main session): `claude` (L0) = plain Claude subscription; `quality` (L1, alias `light`) = `claude --model fable --effort medium` with `CC_WORKER_MODE=quality`; `gpt -p` writes (Sol low for simple changes, Astra low then medium after failure for regular work, Astra high for Tier 1 or critical work), Haiku reads and runs checks, and Opus reviews; no GLM; `glm` (L2) = a Claude main session (`claude --model opus --effort medium`, `CC_WORKER_MODE=glm`), so workers write through `glm -p` / `gpt -p`; `tight` (L3) = the GPT session (GPT astra, effort medium; `GPT_MODEL`/`GPT_EFFORT` win), and `worker --claude` picks the Claude main instead (`claude --model sonnet --effort high`, `CC_WORKER_MODE=tight`; accepted as a no-op at other levels). The caller's own `--model`/`--effort` always win. `worker -p ...` (print) at L2/L3 still runs the whole child on GLM. Amy project (`ORCH_AMY_PROJECT=1`): an interactive `worker` launches `claude --model sonnet --effort high` at L0-L2 (the caller's own `--model`/`--effort` win; `0` or unset keeps the per-level launch), and the GPT session at L3. `glm ...` is always GLM; `kimi ...` is always Kimi (never chosen by a level); `gpt ...` is always GPT through the local ccr-gpt router (also the default interactive `worker` launch at L3); `ccr code ...` keeps the
 old claude-code-router launcher working (`--model deepseek-*` goes to DeepSeek, everything
 else to GLM); `split ...` starts an L2 split session on the Claude subscription (Claude
 orchestrates, GLM writes: `CC_WORKER_MODE=glm`, `BAJZI_SPLIT=1`), on Linux with bubblewrap +
@@ -19,8 +19,8 @@ written by an older `--set-model`/`--set-fast-model` pins every key (`glm_model:
 `glm_fast_model: "glm-4.7"`); if `worker --status` shows `glm-5.3` as glm model or `glm-4.7` as
 glm fast model, delete that key from the file to get the default.
 
-Admin commands (run via `worker`): `--level 0|1|2|3 [--global]` (0 claude, 1 light, 2 glm,
-3 tight), `--set claude|light|glm|tight [--global]`, `--fallback-ok`, `--status`, `--set-orchestrator-model <id>`, `--set-orchestrator-effort low|medium|high|xhigh|max`,
+Admin commands (run via `worker`): `--level 0|1|2|3 [--global]` (0 claude, 1 quality, alias light, 2 glm,
+3 tight), `--set claude|quality|light|glm|tight [--global]`, `--fallback-ok`, `--status`, `--set-orchestrator-model <id>`, `--set-orchestrator-effort low|medium|high|xhigh|max`,
 `--set-model <id>`, `--set-fast-model <id>`, `--log [n]`, `--usage [since] [--until <t>] [--json]` (the GLM share of the weighted tokens; a measurement only, no target share), `--routing-report [--since|--all-projects|--out <file>]`, `--routing-selftest`. Anything else
 is passed to Claude Code unchanged. State lives under `~/.claude`: `worker-mode` (the machine
 default level word), `cc-router.json` (models), `cc-router.log`, `bajzi/glm-limit.json` (the GLM
@@ -44,8 +44,8 @@ of `glm-limit.json` when it lies in the future. Outside both it exits 64 (`no GL
 episode now; nothing to approve`). While the marker is valid the saver guard lets the Claude fallback
 writers (`bajzi:implementer`, `bajzi:implementer-risk`, `bajzi:fixer`) pass at L2 only: model haiku
 or sonnet on the dispatch. At L1, and at L3 on a Claude main, the marker opens nothing: those levels
-have no Claude fallback column; their rungs go to GPT, and the task parks behind ONE info card per
-episode when GLM and GPT are both down. The shim itself refuses nothing here: who may run
+have no Claude writer fallback. Quality parks with one info card per episode when GPT is down
+or at its limit; the L3 Claude-main table parks when both GLM and GPT are unavailable. The shim itself refuses nothing here: who may run
 it is the level texts' call. The saver guard does not block the command.
 
 ## GLM 5-hour limit (exit 76)
@@ -55,8 +55,8 @@ stderr through unchanged while reading them. When they carry Z.ai's limit line
 (`[1308][Usage limit reached for 5 hour. Your limit will reset at <time>]`), the shim writes
 `~/.claude/bajzi/glm-limit.json` `{"reset_at":"<ISO UTC>","seen":"<ISO UTC>"}` (the time is read as
 UTC+8; one sample so far), prints one stderr line (`[glm] GLM 5-hour limit until <ISO UTC> -- at saver level L2 post
-the fallback card for a Claude writer or reviewer step (worker --fallback-ok after approval); at L1 and L3 the task parks, with ONE info
-card per episode on a Claude main`) and exits 76. An interactive launch keeps
+the fallback card for a Claude writer or reviewer step (worker --fallback-ok after approval)`) and exits 76. See the L3 Claude-main table for GLM fallbacks;
+Quality does not launch GLM workers. An interactive launch keeps
 stdio inherit and is not read.
 
 A failed `kimi` launch (non-zero exit) appends a block with its exit code and the last 40 output
@@ -79,7 +79,7 @@ The Z.ai peak refusal never applies. `worker --set-kimi-model <id>` writes `kimi
 `worker --reviewer opus|kimi|glm|gpt [--global]` stores the review provider: inside a Claude session in
 `<status dir>/<session id>.reviewer`, else (or with `--global`) in `cc-router.json` `reviewer`; with no value it
 prints the resolved one (session file, else `cc-router.json`, else `opus`). `worker --status` shows it. Under `kimi`
-every /bajzi:review round, Tier 1 included, goes to Kimi at L0 and at L2; under `glm` or `opus` an explicit Tier 1 slice stays on the `reviewer` agent (sonnet, effort high). At saver level L1 every round runs on the Kimi external path (`dispatch.md` `## External reviewer`), effort `high`, `max` for Tier 1, whatever the switch says. At L3 the level decides: the default GPT main reviews on Kimi in the session (`GPT-SESSION.md`; a Kimi limit -> `glm_model` at effort `xhigh`), a manual Claude main (`worker --claude`) runs the L1 review row (`SAVER-L3.md` = the L1 table), a GLM session reviews on Kimi in the session, `--effort high`, `max` for Tier 1. The Sonnet fallback card exists at L2 only: there is no Claude reviewer at L1 and L3.
+every /bajzi:review round, Tier 1 included, goes to Kimi at L0 and at L2; under `glm` or `opus` an explicit Tier 1 slice stays on the `reviewer` agent (sonnet, effort high). At L1 `bajzi:reviewer` on Opus reviews both rounds at `medium` for Tier 2/3 or `high` for Tier 1 or unknown tier, regardless of the switch and without fallback. At L3 the level decides: the default GPT main reviews on Kimi in the session (`GPT-SESSION.md`; a Kimi limit -> `glm_model` at effort `xhigh`), a manual Claude main (`worker --claude`) runs the L3 Claude-main review row (`SAVER-L3-CLAUDE.md`, formerly the L1 table), a GLM session reviews on Kimi in the session, `--effort high`, `max` for Tier 1. The Sonnet fallback card exists at L2 only: L1 uses only its Opus reviewer and L3 has no Claude reviewer.
 
 ## gpt
 
@@ -128,7 +128,7 @@ resumes. Tests: `tests/set-zai-project-key.test.js`.
 ## Environment variables
 
 - `CC_WORKER_MODE` — force the worker mode for THIS shell, overriding the session level file
-  and `~/.claude/worker-mode` (one of `claude|light|glm|tight`; anything else exits 64).
+  and `~/.claude/worker-mode` (one of `claude|quality|light|glm|tight`; anything else exits 64).
 - `CLAUDE_CODE_SESSION_ID` — exported by Claude Code to its tool processes; selects the
   session level file. An id outside `^[A-Za-z0-9_-]{1,128}$` counts as no session.
 - `GLM_ORCHESTRATOR_MODEL`, `GLM_MODEL`, `GLM_FAST_MODEL` — force the matching model for this
@@ -138,7 +138,7 @@ resumes. Tests: `tests/set-zai-project-key.test.js`.
   or any other value keeps the per-level launch.
 - `CC_GLM_PEAK_OK=1` — bypass the GLM peak-window refusal. Without it, a GLM-bound launch
   inside the Z.ai peak window (06:00-10:00 UTC = 14:00-18:00 UTC+8, 3x quota) is refused
-  with exit 75 and one line is appended to the peak log. At saver level L2 a Claude writer or reviewer step parks the task behind the fallback card, and after the owner approves it runs `worker --fallback-ok` (see above); the GPT and reading-Haiku rungs run with no card. At L1, and at L3 on a Claude main, the rungs go to their GPT fallbacks instead (no card), and with GLM and GPT both down the task parks with one info card per episode; the main session never writes code (SAVER-L1.md). At L0 the task runs on Claude.
+  with exit 75 and one line is appended to the peak log. At saver level L2 a Claude writer or reviewer step parks the task behind the fallback card, and after the owner approves it runs `worker --fallback-ok` (see above); the GPT and reading-Haiku rungs run with no card. At L3 on a Claude main, the GPT fallbacks run without approval; with both GLM and GPT down the task parks with one info card per episode (`SAVER-L3-CLAUDE.md`). L1 has no GLM peak rule. At L0 the task runs on Claude.
 - `CC_ROUTER_WORKER=1` — set by the shim on every Claude process it spawns from inside a
   Claude session, so the bajzi hooks can tell a spawned `glm -p` worker session from the
   interactive one (the GLM-WORKER block instead of a saver level).
