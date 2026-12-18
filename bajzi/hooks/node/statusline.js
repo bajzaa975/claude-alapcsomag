@@ -98,7 +98,7 @@ function render(input, opts = {}) {
   const effort = (strOr(obj(inp.effort).level) || '').trim();
   if (model) out.push(effort ? `${model} (${effort})` : model);
   const { level } = resolveLevel({ env, home, sessionId: inp.session_id, cwd: strOr(obj(inp.workspace).project_dir) || cwd });   // the repo default sits at the project root; this session's level, spec §6.1
-  out.push(level === 2 ? 'L2 (Opt.)' : 'L' + level);
+  out.push(level === 1 ? 'L1 (Qual.)' : level === 2 ? 'L2 (Opt.)' : 'L' + level);
   const git = parts.gitInfo(cwd, nowMs);
   if (git) out.push(git.branch + (git.dirty ? '*' : ''));
   const task = parts.handoffTask(cwd);
@@ -113,9 +113,9 @@ function render(input, opts = {}) {
   const d7 = numOr(obj(lim.seven_day).used_percentage);
   if (d7 !== undefined) out.push(`7d ${Math.round(d7)}%`);
   let g = null;
-  if (level >= 1) {
+  if (level >= 2) {
     g = parts.glmShare({ nowMs, home, env });
-    if (g !== null) out.push(`GLM ${g}%`);   // share only at L1–L3: no target, no marker
+    if (g !== null) out.push(`GLM ${g}%`);   // share only at L2–L3: no target, no marker
   }
   const q = parts.openQueueCount(cwd);
   if (q > 0) out.push('Q' + q);

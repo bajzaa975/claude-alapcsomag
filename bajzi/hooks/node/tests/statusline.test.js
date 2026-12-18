@@ -65,11 +65,13 @@ test('usedPct = round(100 - remaining_percentage), clamped; missing -> null', ()
   assert.strictEqual(usedPct({ context_window: { remaining_percentage: '40' } }), null);
 });
 
-test('GLM share is shown only at L1-L3, from a fresh cache', () => {
+test('GLM share is shown only at L2-L3, from a fresh cache', () => {
   const home = tmpDir('bajzi-h-');
   fs.mkdirSync(path.join(home, '.claude', 'bajzi'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'bajzi', 'glm-share.json'), JSON.stringify({ ts: NIGHT - 1000, pct: 64 }));
   const cwd = tmpDir('bajzi-nr-');
+  const l1 = strip(render({ workspace: { current_dir: cwd } }, { env: { CC_WORKER_MODE: 'quality' }, home, nowMs: NIGHT }));
+  assert.strictEqual(l1, 'L1 (Qual.)');
   const l2 = strip(render({ workspace: { current_dir: cwd } }, { env: { CC_WORKER_MODE: 'glm' }, home, nowMs: NIGHT }));
   assert.strictEqual(l2, 'L2 (Opt.) \u00b7 GLM 64%');
   const l0 = strip(render({ workspace: { current_dir: cwd } }, { env: {}, home, nowMs: NIGHT }));
@@ -277,6 +279,7 @@ fs.readFileSync = function (fd, ...a) {
 });
 
 // --- the line file <status dir>/<session_id>.line.json (the status record contract, spec §6.5) ---
+const noCtxLimits = { ORCH_CTX_LIMIT_TOKENS: '', ORCH_CTX_LIMITS_FILE: '', ORCH_CTX_HARD_TOKENS: '' };
 const LINE = 'Opus 5.5 \u00b7 L0 \u00b7 feat/x* \u00b7 status line port \u00b7 128k / 301k \u00b7 5h 42% \u00b7 7d 34% \u00b7 Q1';
 const lineRe = line => new RegExp('^' + line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '( \u00b7 peak [^\u00b7\n]+)?\n$');
 const fullInput = cwd => ({
@@ -353,7 +356,7 @@ test('line file: the contract fields from a full fixture; the rendered line is b
   const cwd = fixtureRepo();
   const d = tmpDir('bajzi-ln-');
   const t0 = Math.floor(Date.now() / 1000);
-  const r = runScript(SCRIPT, JSON.stringify(fullInput(cwd)), { BAJZI_STATUS_DIR: d, NO_COLOR: '1' }, { cwd });
+  const r = runScript(SCRIPT, JSON.stringify(fullInput(cwd)), { ...noCtxLimits, BAJZI_STATUS_DIR: d, NO_COLOR: '1' }, { cwd });
   assert.strictEqual(r.code, 0);
   assert.strictEqual(r.stderr, '');
   assert.match(r.stdout, lineRe(LINE));
@@ -383,12 +386,12 @@ test('line file: an unwritable status dir, an unsafe id or a missing lib/session
   const file = path.join(tmpDir('bajzi-ln-'), 'file');
   fs.writeFileSync(file, 'x');
   for (const dir of [file, path.join(file, 'sub')]) {
-    const r = runScript(SCRIPT, stdin, { BAJZI_STATUS_DIR: dir, NO_COLOR: '1' }, { cwd });
+    const r = runScript(SCRIPT, stdin, { ...noCtxLimits, BAJZI_STATUS_DIR: dir, NO_COLOR: '1' }, { cwd });
     assert.deepStrictEqual([r.code, r.stderr], [0, ''], dir);
     assert.match(r.stdout, lineRe(LINE), dir);
   }
   const d = tmpDir('bajzi-ln-');
-  const bad = runScript(SCRIPT, JSON.stringify(Object.assign(fullInput(cwd), { session_id: '../evil' })), { BAJZI_STATUS_DIR: d, NO_COLOR: '1' }, { cwd });
+  const bad = runScript(SCRIPT, JSON.stringify(Object.assign(fullInput(cwd), { session_id: '../evil' })), { ...noCtxLimits, BAJZI_STATUS_DIR: d, NO_COLOR: '1' }, { cwd });
   assert.match(bad.stdout, lineRe(LINE));
   assert.deepStrictEqual(fs.readdirSync(d), []);
   const copy = tmpDir('bajzi-slc-');                                 // a partial install without the new lib
@@ -397,7 +400,7 @@ test('line file: an unwritable status dir, an unsafe id or a missing lib/session
   for (const f of fs.readdirSync(path.join(NODE_DIR, 'lib'))) {
     if (f.endsWith('.js') && f !== 'session-status.js') fs.copyFileSync(path.join(NODE_DIR, 'lib', f), path.join(copy, 'lib', f));
   }
-  const p = runScript(path.join(copy, 'statusline.js'), stdin, { BAJZI_STATUS_DIR: d, NO_COLOR: '1' }, { cwd });
+  const p = runScript(path.join(copy, 'statusline.js'), stdin, { ...noCtxLimits, BAJZI_STATUS_DIR: d, NO_COLOR: '1' }, { cwd });
   assert.deepStrictEqual([p.code, p.stderr], [0, '']);
   assert.match(p.stdout, lineRe(LINE));
   assert.match(fs.readFileSync(path.join(p.home, '.claude', 'bajzi', 'hook-errors.log'), 'utf8'), / statusline Cannot find module/);
@@ -554,14 +557,14 @@ test('repo default: the status line reads it at workspace.project_dir, not at th
   assert.strictEqual(facts.level, 3);
 });
 
-test('GLM share: no ! marker at any share (42, 60) and any level (L1, L2); the field is the plain percentage', () => {
+test('GLM share: no ! marker at any share (42, 60) and any level (L2, L3); the field is the plain percentage', () => {
   const home = tmpDir('bajzi-h-');
   fs.mkdirSync(path.join(home, '.claude', 'bajzi'), { recursive: true });
   const cwd = tmpDir('bajzi-nr-');
   const r = mode => strip(render({ workspace: { current_dir: cwd } }, { env: { CC_WORKER_MODE: mode }, home, nowMs: NIGHT }));
   for (const pct of [42, 60]) {
     fs.writeFileSync(path.join(home, '.claude', 'bajzi', 'glm-share.json'), JSON.stringify({ ts: NIGHT - 1000, pct }));
-    for (const mode of ['glm', 'light']) {
+    for (const mode of ['glm', 'tight']) {
       assert.ok(!r(mode).includes('!'), mode + ' ' + pct);   // no task field in this tmp cwd: a ! can only be the marker
       assert.ok(r(mode).endsWith('GLM ' + pct + '%'), mode + ' ' + pct);
     }

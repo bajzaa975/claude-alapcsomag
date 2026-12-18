@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const LEVELS = Object.freeze({ claude: 0, light: 1, glm: 2, tight: 3 });
+const LEVELS = Object.freeze({ claude: 0, quality: 1, light: 1, 1: 1, glm: 2, tight: 3 });
 const WS = /[ \t\n\v\f\r]/g;
 
 function lowerAscii(s) {
@@ -67,6 +67,7 @@ function resolveLevel({ env = process.env, home = os.homedir(), sessionId, cwd }
   if (!word && typeof proj === 'string' && proj) { src = 'repo'; word = readModeFile(path.join(proj, 'runtime', 'worker-mode')); }
   if (!word) { src = 'machine'; word = readModeFile(path.join(home, '.claude', 'worker-mode')); }
   if (!word) { src = 'none'; word = 'claude'; }
+  if (word === 'light' || word === '1') word = 'quality';
   if (nonAnthropic) word = 'tight';
   const level = Object.prototype.hasOwnProperty.call(LEVELS, word) ? LEVELS[word] : 0;
   return { level, word, src };

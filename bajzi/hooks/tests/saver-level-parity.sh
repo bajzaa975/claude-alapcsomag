@@ -100,21 +100,22 @@ present-wins|-|-|glm\n|A.level|tight\n|A|tight
 other-session-keeps-default|-|-|glm\n|A.level|tight\n|B|glm
 no-session-id|-|-|glm\n|A.level|tight\n|-|glm
 empty-falls-through|-|-|glm\n|A.level||A|glm
-blank-first-line-falls-through|-|-| light\n|A.level| \r\ntight\n|A|light
-no-machine-default|-|-|-|A.level|light\n|A|light
-bom-crlf-case|-|-|glm\n|A.level|\xef\xbb\xbf Light\r\n|A|light
+quality-session|-|-|-|A.level|QUALITY\n|A|quality
+blank-first-line-falls-through|-|-| light\n|A.level| \r\ntight\n|A|quality
+no-machine-default|-|-|-|A.level|light\n|A|quality
+bom-crlf-case|-|-|glm\n|A.level|\xef\xbb\xbf Light\r\n|A|quality
 unknown-word-wins|-|-|glm\n|A.level|turbo\n|A|turbo
 unsafe-dotdot|-|-|glm\n|../x.level|tight\n|../x|glm
 unsafe-slash|-|-|glm\n|A.level|tight\n|A/|glm
 unsafe-space|-|-|glm\n|A.level|tight\n|A |glm
 repo-loses-to-session-file|-|-|-|A.level|tight\n|A|tight||light\n
-repo-loses-to-inherited|-|-|-|-|-|B|light|light|tight\n
+repo-loses-to-inherited|-|-|-|-|-|B|quality|light|tight\n
 unsafe-dot|-|-|glm\n|A.level|tight\n|.|glm
 id-128-ok|-|-|glm\n|X128.level|tight\n|X128|tight
 id-129-unsafe|-|-|glm\n|X128x.level|tight\n|X128x|glm
-env-overrides-session|-|light|glm\n|A.level|tight\n|A|light
+env-overrides-session|-|light|glm\n|A.level|tight\n|A|quality
 zai-forces-tight|https://api.z.ai/api/anthropic|-|glm\n|A.level|claude\n|A|tight
-inherited-alone|-|-|glm\n|-|-|B|light| Light
+inherited-alone|-|-|glm\n|-|-|B|quality| Light
 inherited-own-file-wins|-|-|glm\n|A.level|tight\n|A|tight|light
 inherited-env-wins|-|tight|glm\n|-|-|A|tight|light
 inherited-unknown-word|-|-|glm\n|-|-|B|turbo|turbo

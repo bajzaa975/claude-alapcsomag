@@ -104,7 +104,7 @@ test('seam: invalid JSON on the spawn path starts the child with no prefix args'
   assert.ok(!r.stderr.includes('concat'), r.stderr);   // a non-array PREFIX would die on PREFIX.concat
 });
 
-const LEVELS = [['0', 'claude'], ['1', 'light'], ['2', 'glm'], ['3', 'tight']];
+const LEVELS = [['0', 'claude'], ['1', 'quality'], ['2', 'glm'], ['3', 'tight']];
 for (const [n, name] of LEVELS) {
   test('worker --level ' + n + ' writes ' + name, () => {
     const r = run('worker', ['--level', n]);
@@ -145,7 +145,7 @@ test('--status prints the level line', () => {
 test('CC_WORKER_MODE=bogus is refused with exit 64 and names the valid modes', () => {
   const r = run('worker', ['-p', 'x'], { CC_WORKER_MODE: 'bogus' });
   assert.strictEqual(r.code, 64);
-  assert.match(r.stderr, /CC_WORKER_MODE must be one of: claude, light, glm, tight/);
+  assert.match(r.stderr, /CC_WORKER_MODE must be one of: claude, quality, glm, tight, light/);
 });
 test('--until bounds the window', () => {
   const sb0 = run('worker', ['--status']);   // just for a sandbox dir
@@ -259,7 +259,7 @@ test('--level N --global inside a session writes worker-mode, not the session fi
 test('--level with no session id writes worker-mode and says sessions with their own level keep it', () => {
   const r = run('worker', ['--level', '1']);
   assert.strictEqual(r.code, 0, r.stderr);
-  assert.strictEqual(readOr(path.join(r.dir, 'worker-mode')), 'light\n');
+  assert.strictEqual(readOr(path.join(r.dir, 'worker-mode')), 'quality\n');
   assert.ok(!fs.existsSync(path.join(r.dir, 'sessions')));
   assert.match(r.stdout, /running sessions that set their own level keep it/);
 });
@@ -350,7 +350,7 @@ test('--status shows the level source: env / session / machine default / none', 
   run('worker', ['--level', '3'], Object.assign({ CLAUDE_CODE_SESSION_ID: SID }, env));
   assert.match(run('worker', ['--status'], Object.assign({ CLAUDE_CODE_SESSION_ID: SID }, env)).stdout, /^level\s+L3 \(tight\)\s+\(session /m);
   assert.match(run('worker', ['--status'], Object.assign({ CLAUDE_CODE_SESSION_ID: 'sess-B' }, env)).stdout, /^level\s+L2 \(glm\)\s+\(machine default/m);
-  assert.match(run('worker', ['--status'], Object.assign({ CLAUDE_CODE_SESSION_ID: SID, CC_WORKER_MODE: 'light' }, env)).stdout, /^level\s+L1 \(light\)\s+\(env /m);
+  assert.match(run('worker', ['--status'], Object.assign({ CLAUDE_CODE_SESSION_ID: SID, CC_WORKER_MODE: 'light' }, env)).stdout, /^level\s+L1 \(quality\)\s+\(env /m);
   assert.match(run('worker', ['--status']).stdout, /^level\s+L0 \(claude\)\s+\(none/m);
   assert.match(run('worker', ['--mode'], Object.assign({ CLAUDE_CODE_SESSION_ID: SID }, env)).stdout, /^tight$/m);
 });
@@ -778,8 +778,8 @@ test('resolveMode repo tier: --status names "repo default <file>"; env, session 
   assert.match(run('worker', ['--status'], env, { cwd }).stdout, /^level\s+L2 \(glm\)\s+\(machine default/m);
   fs.writeFileSync(path.join(cwd, 'runtime', 'worker-mode'), '﻿ Light\r\n');
   const s = run('worker', ['--status'], env, { cwd });
-  assert.match(s.stdout, /^level\s+L1 \(light\)\s+\(repo default .*worker-mode\)/m);
-  assert.match(run('worker', ['--mode'], env, { cwd }).stdout, /^light$/m);
+  assert.match(s.stdout, /^level\s+L1 \(quality\)\s+\(repo default .*worker-mode\)/m);
+  assert.match(run('worker', ['--mode'], env, { cwd }).stdout, /^quality$/m);
   assert.match(run('worker', ['--status'], Object.assign({ CC_WORKER_MODE: 'tight' }, env), { cwd }).stdout, /^level\s+L3 \(tight\)\s+\(env /m);
   assert.match(run('worker', ['--status'], Object.assign({ BAJZI_SESSION_LEVEL: 'tight' }, env), { cwd }).stdout, /^level\s+L3 \(tight\)\s+\(session \(inherited\)/m);
   fs.writeFileSync(path.join(cwd, 'runtime', 'worker-mode'), 'turbo\n');   // unknown word wins and reads as claude
@@ -1341,7 +1341,7 @@ test('worker launch per level: an interactive worker at L2 starts claude --model
   assert.deepStrictEqual(run('worker', ['--claude', '--model', 'opus', 'x', '--effort', 'max'], { CC_WORKER_MODE: 'tight' }).rawArgv, ['--model', 'opus', 'x', '--effort', 'max']);
   // --claude at other levels: accepted, no effect (the flag is the only thing removed)
   assert.deepStrictEqual(run('worker', ['--claude', 'x'], { CC_WORKER_MODE: 'claude' }).rawArgv, ['x']);
-  assert.deepStrictEqual(run('worker', ['x', '--claude'], { CC_WORKER_MODE: 'light' }).rawArgv, ['x']);
+  assert.deepStrictEqual(run('worker', ['x', '--claude'], { CC_WORKER_MODE: 'light' }).rawArgv, ['--model', 'fable', 'x', '--effort', 'medium']);
   assert.deepStrictEqual(run('worker', ['--claude', 'x', '--claude'], { CC_WORKER_MODE: 'glm' }).rawArgv, ['--model', 'opus', 'x', '--effort', 'medium']);
 });
 // An interactive worker at tight: the gpt session (GPT astra at medium), launched exactly as the `gpt` entry does, but interactive.
@@ -1387,7 +1387,7 @@ test('tight: without a GPT key the interactive worker exits 78 and starts no chi
   assert.strictEqual(c.go(['x'], 'worker', Object.assign({}, env, GPTKEY, { GPT_EFFORT: 'max' })).code, 64);
 });
 test('Amy project (ORCH_AMY_PROJECT=1): an interactive worker launches claude --model sonnet --effort high at L0-L2 and the caller\'s own flags win; "0" or unset keeps the per-level launch; -p is unchanged', () => {
-  for (const [mode, word] of [['claude', 'claude'], ['light', 'light'], ['glm', 'glm']]) {
+  for (const [mode, word] of [['claude', 'claude'], ['light', 'quality'], ['glm', 'glm']]) {
     const r = run('worker', ['x'], { ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: mode, CC_ROUTER_NOW: '2026-09-23T07:00:00Z' });   // inside the peak window: a Claude session is not refused there
     assert.strictEqual(r.code, 0, r.stderr);
     assert.deepStrictEqual(r.rawArgv, ['--model', 'sonnet', 'x', '--effort', 'high'], mode);
@@ -1432,16 +1432,18 @@ test('worker -p at L2/L3 keeps the GLM print launch exactly (provider, args, no 
   const tp = run('worker', ['-p', 'x', '--claude'], { CC_WORKER_MODE_FILE: path.join(sbt.dir, 'worker-mode') });
   assert.strictEqual(tp.childEnv.ANTHROPIC_BASE_URL, 'https://api.z.ai/api/anthropic'); assert.strictEqual(tp.childEnv.CC_WORKER_MODE, undefined);
   assert.deepStrictEqual(tp.rawArgv, ['-p', 'x', '--effort', 'high']);
-  for (const mode of ['claude', 'light']) {
+  for (const mode of ['claude', 'light', 'quality']) {
     const r = run('worker', ['x'], { CC_WORKER_MODE: mode });
-    assert.deepStrictEqual(r.rawArgv, ['x'], mode);
-    assert.strictEqual(r.childEnv.CC_WORKER_MODE, mode, mode + ': only what the caller already had');
+    assert.deepStrictEqual(r.rawArgv, mode === 'claude' ? ['x'] : ['--model', 'fable', 'x', '--effort', 'medium'], mode);
+    assert.strictEqual(r.childEnv.CC_WORKER_MODE, mode === 'light' ? 'quality' : mode, mode);
   }
-  // L1 from the machine default file: the router itself sets CC_WORKER_MODE=light (the saver gate); no model or effort injected; L0 and -p set nothing
+  // L1 from the machine default file: the router itself sets CC_WORKER_MODE=quality and defaults to Fable medium; L0 and -p set nothing
   const l1 = run('worker', ['--level', '1', '--global']), l0 = run('worker', ['--level', '0', '--global']);
   const at = (d, a) => run('worker', a, { CC_WORKER_MODE_FILE: path.join(d, 'worker-mode') });
-  for (const a of [['x'], ['x', '--model', 'sonnet', '--effort', 'low']]) assert.deepStrictEqual(at(l1.dir, a).rawArgv, a);
-  assert.strictEqual(at(l1.dir, ['x']).childEnv.CC_WORKER_MODE, 'light');
+  assert.deepStrictEqual(at(l1.dir, ['x']).rawArgv, ['--model', 'fable', 'x', '--effort', 'medium']);
+  const custom = ['x', '--model', 'sonnet', '--effort', 'low'];
+  assert.deepStrictEqual(at(l1.dir, custom).rawArgv, custom);
+  assert.strictEqual(at(l1.dir, ['x']).childEnv.CC_WORKER_MODE, 'quality');
   assert.strictEqual(at(l1.dir, ['x']).childEnv.ANTHROPIC_MODEL, undefined); assert.strictEqual(at(l1.dir, ['x']).childEnv.ANTHROPIC_BASE_URL, undefined);
   assert.strictEqual(at(l1.dir, ['-p', 'x']).childEnv.CC_WORKER_MODE, undefined);
   assert.strictEqual(at(l0.dir, ['x']).childEnv.CC_WORKER_MODE, undefined);   // L0: the machine file alone pins nothing
@@ -1450,7 +1452,7 @@ test('--status names what worker starts at this level; --router-help lists --cla
   const st = env => run('worker', ['--status'], env).stdout;
   assert.match(st({ CC_WORKER_MODE: 'tight' }), /^worker launch\s+gpt session \(GPT astra, medium; GPT_MODEL \/ GPT_EFFORT win; worker --claude = claude --model sonnet --effort high\)\s+\(interactive; worker -p runs on GLM\)$/m);
   assert.match(st({ CC_WORKER_MODE: 'glm' }), /^worker launch\s+claude --model opus --effort medium\s+\(interactive; worker -p runs on GLM\)$/m);
-  assert.match(st({ CC_WORKER_MODE: 'light' }), /^worker launch\s+claude\s+\(the given arguments pass through; CC_WORKER_MODE=light\)$/m);
+  assert.match(st({ CC_WORKER_MODE: 'light' }), /^worker launch\s+claude --model fable --effort medium$/m);
   assert.match(st({ CC_WORKER_MODE: 'tight' }), /^orchestrator\s+glm-5\.4\[1m\]\s+\(a GLM session: glm, or worker -p\)$/m);
   assert.match(st({}), /^worker launch\s+claude\s+\(the given arguments pass through\)$/m);
   assert.match(st({ ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: 'light' }), /^worker launch\s+claude --model sonnet --effort high\s+\(interactive; Amy project: L0-L2\)$/m);

@@ -2,7 +2,7 @@
 // cc-router.js - per-process model routing for Claude Code. No proxy, no daemon, no global settings.
 // Entry points (thin shims next to this file set CC_ROUTER_ENTRY):
 //   worker ...     follows the saver switch. Interactive (a main session): claude (L0) = plain Claude subscription;
-//                  light (L1) = plain Claude with CC_WORKER_MODE=light (the saver gate; the caller picks the model);
+//                  quality (L1, alias light) = Claude Fable at medium effort; caller flags win;
 //                  glm (L2) = Claude main (claude --model opus --effort medium) with CC_WORKER_MODE=glm: GLM writes through `glm -p`;
 //                  tight (L3) = the gpt session (GPT astra, medium; GPT_MODEL / GPT_EFFORT win). `worker --claude` at
 //                  tight picks the Claude main instead (claude --model sonnet --effort high, CC_WORKER_MODE=tight); at other
@@ -19,7 +19,7 @@
 //   top-level (not launched from inside Claude Code): --model sonnet|opus and the main session -> glm_orchestrator_model
 //   nested (CLAUDECODE set, e.g. a `glm -p` worker): --model sonnet|opus and the main session -> glm_model
 //   both: sub-agents (CLAUDE_CODE_SUBAGENT_MODEL) -> glm_model      --model haiku -> glm_fast_model
-// State (all under ~/.claude):  worker-mode (claude|light|glm|tight)   cc-router.json (models)   cc-router.log
+// State (all under ~/.claude):  worker-mode (claude|quality|light|glm|tight)   cc-router.json (models)   cc-router.log
 //   bajzi/sessions/<session_id>.level  the level of ONE session (--level/--set from inside it)
 //   bajzi/glm-limit.json  the Z.ai 5-hour limit a print launch hit ({reset_at, seen})
 //   bajzi/fallback-ok.json  the owner's approval of ONE GLM peak or limit episode ({until, reason, set}), written by --fallback-ok
@@ -42,8 +42,8 @@ const LOG_FILE = process.env.CC_ROUTER_LOG || path.join(DIR, 'cc-router.log');
 const LIMIT_FILE = path.join(DIR, 'bajzi', 'glm-limit.json');         // reset_at: when the GLM 5-hour limit ends
 const FALLBACK_FILE = path.join(DIR, 'bajzi', 'fallback-ok.json');    // until: when the approved Claude fallback ends
 const KIMI_ERRORS = path.join(DIR, 'bajzi', 'logs', 'kimi-errors.log');
-const MODES = ['claude', 'light', 'glm', 'tight'];            // L0..L3; 'glm' stays the L2 spelling
-const LEVEL_OF = { claude: 0, light: 1, glm: 2, tight: 3 };
+const MODES = ['claude', 'quality', 'glm', 'tight'];            // L0..L3; 'glm' stays the L2 spelling
+const LEVEL_OF = { claude: 0, quality: 1, light: 1, glm: 2, tight: 3 };
 const GLM_MODES = ['glm', 'tight'];                            // L2/L3: `worker -p` runs the whole session on GLM; an interactive `worker` starts a main session (see the entry table above)
 const DEFAULTS = { glm_orchestrator_model: 'glm-5.4[1m]', glm_orchestrator_effort: 'medium', glm_effort: 'medium', glm_model: 'glm-5.4[1m]', glm_fast_model: 'glm-5.3-flash' };
 const entry = (process.env.CC_ROUTER_ENTRY || 'worker').toLowerCase();
@@ -96,18 +96,19 @@ function readWord(p) {
   try { return fs.readFileSync(p, 'utf8').split('\n')[0].replace(/^\uFEFF/, '').replace(/[ \t\n\v\f\r]/g, '').toLowerCase(); } catch (_) { return ''; }
 }
 // CC_WORKER_MODE > the session level file > BAJZI_SESSION_LEVEL (inherited from a parent session) > <cwd>/runtime/worker-mode (repo default) > worker-mode > claude. An unknown word in a file or in BAJZI_SESSION_LEVEL reads as claude.
+function canonicalMode(word) { return word === 'light' || word === '1' ? 'quality' : word; }
 function resolveMode() {
   const e = (process.env.CC_WORKER_MODE || '').trim().toLowerCase();
-  if (e) { if (!MODES.includes(e)) die('CC_WORKER_MODE must be one of: ' + MODES.join(', '), 64); return { mode: e, src: 'env CC_WORKER_MODE' }; }
-  const s = SESSION_FILE ? readWord(SESSION_FILE) : '';
+  if (e) { if (!MODES.includes(canonicalMode(e))) die('CC_WORKER_MODE must be one of: ' + MODES.concat('light').join(', '), 64); return { mode: canonicalMode(e), src: 'env CC_WORKER_MODE' }; }
+  const s = canonicalMode(SESSION_FILE ? readWord(SESSION_FILE) : '');
   if (s) return { mode: MODES.includes(s) ? s : 'claude', src: 'session ' + SID };
-  const i = (process.env.BAJZI_SESSION_LEVEL || '').replace(/[ \t\n\v\f\r]/g, '').toLowerCase();
+  const i = canonicalMode((process.env.BAJZI_SESSION_LEVEL || '').replace(/[ \t\n\v\f\r]/g, '').toLowerCase());
   if (i) return { mode: MODES.includes(i) ? i : 'claude', src: 'session (inherited)' };
   // ponytail: Bash children get no CLAUDE_PROJECT_DIR, so the repo default is read at process.cwd(); after a `cd` into a subfolder with its own runtime/worker-mode this differs from the hooks' project-root read. Pass the project dir in if Claude Code ever exports it.
   const rf = path.join(process.cwd(), 'runtime', 'worker-mode');
-  const r = readWord(rf);
+  const r = canonicalMode(readWord(rf));
   if (r) return { mode: MODES.includes(r) ? r : 'claude', src: 'repo default ' + rf };
-  const f = readWord(MODE_FILE);
+  const f = canonicalMode(readWord(MODE_FILE));
   if (f) return { mode: MODES.includes(f) ? f : 'claude', src: 'machine default ' + MODE_FILE };
   return { mode: 'claude', src: 'none' };
 }
@@ -460,12 +461,12 @@ function workerAdmin() {
     return true;
   }
   if (a0 === 'set') {
-    const m = (val || '').toLowerCase(); if (!MODES.includes(m)) die('usage: worker --set ' + MODES.join('|') + ' [--global]', 64);
+    const m = canonicalMode((val || '').toLowerCase()); if (!MODES.includes(m)) die('usage: worker --set ' + MODES.concat('light').join('|') + ' [--global]', 64);
     writeLevel(m); return true;
   }
   if (a0 === 'level') {
     const n = val; const name = MODES[Number(n)];
-    if (!/^[0-3]$/.test(n || '') || !name) die('usage: worker --level 0|1|2|3 [--global]   (0 claude, 1 light, 2 glm, 3 tight)', 64);
+    if (!/^[0-3]$/.test(n || '') || !name) die('usage: worker --level 0|1|2|3 [--global]   (0 claude, 1 quality (alias light), 2 glm, 3 tight)', 64);
     writeLevel(name); return true;
   }
   if (a0 === 'reviewer') {
@@ -516,9 +517,9 @@ function workerAdmin() {
     console.log('level           L' + LEVEL_OF[md] + ' (' + md + ')   (' + src + ')');
     console.log('mode            ' + md);
     // What an interactive `worker` starts: L3 the gpt session (`--claude` picks the Claude main); L2 a Claude main session (GLM
-    // writes through `glm -p`); L1 plain Claude with the saver gate open; `worker -p` runs on GLM at L2/L3.
+    // writes through `glm -p`); L1 Fable medium; `worker -p` runs on GLM at L2/L3.
     const glmLevel = md === 'glm' || md === 'tight';
-    const main = { glm: 'claude --model opus --effort medium', tight: 'gpt session (GPT astra, medium; GPT_MODEL / GPT_EFFORT win; worker --claude = claude --model sonnet --effort high)', light: 'claude   (the given arguments pass through; CC_WORKER_MODE=light)' }[md];
+    const main = { glm: 'claude --model opus --effort medium', tight: 'gpt session (GPT astra, medium; GPT_MODEL / GPT_EFFORT win; worker --claude = claude --model sonnet --effort high)', quality: 'claude --model fable --effort medium' }[md];
     const launch = process.env.ORCH_AMY_PROJECT === '1' && md !== 'tight' ? 'claude --model sonnet --effort high   (interactive; Amy project: L0-L2)'
       : main ? main + (glmLevel ? '   (interactive; worker -p runs on GLM)' : '') : 'claude   (the given arguments pass through)';
     console.log('worker launch   ' + launch);
@@ -539,7 +540,7 @@ function workerAdmin() {
     return true;
   }
   if (a0 === 'router-help') {
-    console.log('worker --status | --mode | --level 0|1|2|3 [--global] | --set claude|light|glm|tight [--global] | --fallback-ok | --set-orchestrator-model <id> | --set-orchestrator-effort low|medium|high|xhigh|max | --set-effort low|medium|high|xhigh|max | --set-model <id> | --set-fast-model <id> | --set-kimi-model <id> | --reviewer [opus|kimi|glm|gpt] [--global] | --log [n] | --usage [since] [--until <t>] [--window A..B] [--by-project] [--json] | --balance-check | --balance-weekly | --balance-install | --meter-reading <provider> <pct> [--at <ISO>] [--asked <ISO>] | --step0 [since] [--json] | --routing-report [--since|--all-projects|--out <file>] | --routing-selftest\nworker --claude <claude args>: at tight (L3) a Claude main session instead of the gpt one; elsewhere the flag does nothing\nanything else is passed to Claude Code unchanged, e.g.  worker -p "..." --model sonnet   (--fallback-ok: approve the Claude fallback until the GLM peak window or the 5-hour limit ends; exit 64 outside both)'); return true;
+    console.log('worker --status | --mode | --level 0|1|2|3 [--global] | --set claude|quality|light|glm|tight [--global] | --fallback-ok | --set-orchestrator-model <id> | --set-orchestrator-effort low|medium|high|xhigh|max | --set-effort low|medium|high|xhigh|max | --set-model <id> | --set-fast-model <id> | --set-kimi-model <id> | --reviewer [opus|kimi|glm|gpt] [--global] | --log [n] | --usage [since] [--until <t>] [--window A..B] [--by-project] [--json] | --balance-check | --balance-weekly | --balance-install | --meter-reading <provider> <pct> [--at <ISO>] [--asked <ISO>] | --step0 [since] [--json] | --routing-report [--since|--all-projects|--out <file>] | --routing-selftest\nworker --claude <claude args>: at tight (L3) a Claude main session instead of the gpt one; elsewhere the flag does nothing\nanything else is passed to Claude Code unchanged, e.g.  worker -p "..." --model sonnet   (--fallback-ok: approve the Claude fallback until the GLM peak window or the 5-hour limit ends; exit 64 outside both)'); return true;
   }
   return false;
 }
@@ -583,10 +584,11 @@ else if (entry === 'split') {   // the main session stays on the Claude subscrip
   provider = gptMain ? 'gpt' : GLM_MODES.includes(rm.mode) && !main ? 'glm' : 'claude';
   if (rm.src.startsWith('session')) sessionMode = rm.mode;
   // L2/L3 Claude main and L1: CC_WORKER_MODE opens the saver gate and pins the level for the session.
-  if (!PRINT && (main || rm.mode === 'light')) workerMode = rm.mode;
-  if (main || amy) {
-    // L2: Opus at medium effort; L3 and an Amy project: Sonnet at high. The caller's own --model / --effort win.
-    const [model, effort] = amy || rm.mode === 'tight' ? ['sonnet', 'high'] : ['opus', 'medium'];
+  const quality = !PRINT && rm.mode === 'quality';
+  if (main || quality) workerMode = rm.mode;
+  if (main || quality || amy) {
+    // L1: Fable, L2: Opus at medium effort; L3 and an Amy project: Sonnet at high. The caller's own --model / --effort win.
+    const [model, effort] = amy || rm.mode === 'tight' ? ['sonnet', 'high'] : [quality ? 'fable' : 'opus', 'medium'];
     if (!modelArg(args)) args = ['--model', model].concat(args);
     if (!args.some(a => a === '--effort' || a.startsWith('--effort='))) args = args.concat(['--effort', effort]);
   }

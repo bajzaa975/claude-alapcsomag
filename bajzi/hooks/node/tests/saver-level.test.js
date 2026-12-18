@@ -44,7 +44,7 @@ test('a worker-mode DIRECTORY is not a file (bash -f): level claude', () => {
 
 test('the case table covers every level word and both provider outcomes', () => {
   const words = new Set(CASES.map(c => c.expect_word));
-  for (const w of ['claude', 'light', 'glm', 'tight']) assert.ok(words.has(w), w);
+  for (const w of ['claude', 'quality', 'glm', 'tight']) assert.ok(words.has(w), w);
   assert.ok(CASES.some(c => c.base_url !== null && c.expect_word === 'tight'));
   assert.ok(CASES.some(c => c.base_url !== null && c.expect_word !== 'tight'));
 });
@@ -68,11 +68,11 @@ test('BAJZI_STATUS_DIR overrides where the session file is read', () => {
   const { home } = fixture({ machine: 'glm\n' });
   const alt = tmpDir('bajzi-sd-');
   fs.writeFileSync(path.join(alt, 'A.level'), 'light\n');
-  assert.deepStrictEqual(resolveLevel({ env: { BAJZI_STATUS_DIR: alt }, home, sessionId: 'A' }), { level: 1, word: 'light' });
+  assert.deepStrictEqual(resolveLevel({ env: { BAJZI_STATUS_DIR: alt }, home, sessionId: 'A' }), { level: 1, word: 'quality' });
 });
 test('env CC_WORKER_MODE beats the session file', () => {
   const { home } = fixture({ machine: 'glm\n', sessions: { A: 'tight\n' } });
-  assert.deepStrictEqual(resolveLevel({ env: { CC_WORKER_MODE: 'light' }, home, sessionId: 'A' }), { level: 1, word: 'light' });
+  assert.deepStrictEqual(resolveLevel({ env: { CC_WORKER_MODE: 'light' }, home, sessionId: 'A' }), { level: 1, word: 'quality' });
 });
 test('a non-Anthropic provider forces tight over a session file', () => {
   const { home } = fixture({ machine: 'glm\n', sessions: { A: 'claude\n' } });
@@ -85,7 +85,7 @@ test('an empty session file (or a blank first line) falls through to worker-mode
 });
 test('the session file is normalised like worker-mode (BOM, CRLF, case) and an unknown word still wins as L0', () => {
   const { home } = fixture({ machine: 'glm\n', sessions: { A: '\ufeff Light\r\n', U: 'turbo\n' } });
-  assert.deepStrictEqual(resolveLevel({ env: {}, home, sessionId: 'A' }), { level: 1, word: 'light' });
+  assert.deepStrictEqual(resolveLevel({ env: {}, home, sessionId: 'A' }), { level: 1, word: 'quality' });
   assert.deepStrictEqual(resolveLevel({ env: {}, home, sessionId: 'U' }), { level: 0, word: 'turbo' });
 });
 test('an unsafe session id never reads a file outside the status dir', () => {
@@ -100,7 +100,7 @@ test('an unsafe session id never reads a file outside the status dir', () => {
 test('a session-file DIRECTORY is not a file: falls through', () => {
   const { home, dir } = fixture({ machine: 'light\n' });
   fs.mkdirSync(path.join(dir, 'A.level'));
-  assert.deepStrictEqual(resolveLevel({ env: {}, home, sessionId: 'A' }), { level: 1, word: 'light' });
+  assert.deepStrictEqual(resolveLevel({ env: {}, home, sessionId: 'A' }), { level: 1, word: 'quality' });
 });
 
 // --- repo default: <cwd>/runtime/worker-mode sits between BAJZI_SESSION_LEVEL and the machine file; src names the tier ---
@@ -116,7 +116,7 @@ test('src names the tier that decided: env / session / inherited / repo / machin
   assert.strictEqual(resolveFull({ env: { CC_WORKER_MODE: 'claude' }, home, sessionId: 'A', cwd }).src, 'env');
   assert.strictEqual(resolveFull({ env: {}, home, sessionId: 'A', cwd }).src, 'session');
   assert.strictEqual(resolveFull({ env: { BAJZI_SESSION_LEVEL: 'glm' }, home, cwd }).src, 'inherited');
-  assert.deepStrictEqual(resolveFull({ env: {}, home, cwd }), { level: 1, word: 'light', src: 'repo' });
+  assert.deepStrictEqual(resolveFull({ env: {}, home, cwd }), { level: 1, word: 'quality', src: 'repo' });
   assert.strictEqual(resolveFull({ env: {}, home }).src, 'machine');
   assert.strictEqual(resolveFull({ env: {}, home, cwd: repo(null) }).src, 'machine');
   assert.deepStrictEqual(resolveFull({ env: {}, home: tmpDir('bajzi-lvl-') }), { level: 0, word: 'claude', src: 'none' });
@@ -124,8 +124,8 @@ test('src names the tier that decided: env / session / inherited / repo / machin
 test('the session file and BAJZI_SESSION_LEVEL beat the repo file; the repo file beats the machine file', () => {
   const { home } = fixture({ machine: 'glm\n', sessions: { A: 'light\n' } });
   const cwd = repo('tight\n');
-  assert.strictEqual(resolveFull({ env: {}, home, sessionId: 'A', cwd }).word, 'light');
-  assert.strictEqual(resolveFull({ env: { BAJZI_SESSION_LEVEL: 'light' }, home, cwd }).word, 'light');
+  assert.strictEqual(resolveFull({ env: {}, home, sessionId: 'A', cwd }).word, 'quality');
+  assert.strictEqual(resolveFull({ env: { BAJZI_SESSION_LEVEL: 'light' }, home, cwd }).word, 'quality');
   assert.strictEqual(resolveFull({ env: {}, home, sessionId: 'B', cwd }).word, 'tight');
 });
 test('a repo-file DIRECTORY is not a file; a relative or empty cwd with no file falls through', () => {

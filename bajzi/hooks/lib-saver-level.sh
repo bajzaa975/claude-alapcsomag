@@ -140,6 +140,7 @@ saver_resolve() { # $1 = cwd, $2 = session id (optional)
     [ -z "$SAVER_LEVEL" ] && [ -n "$_proj" ] && SAVER_LEVEL=$(saver_read_word "$_proj/runtime/worker-mode")
     [ -z "$SAVER_LEVEL" ] && SAVER_LEVEL=$(saver_read_word "${HOME:-}/.claude/worker-mode")
     [ -z "$SAVER_LEVEL" ] && SAVER_LEVEL="claude"
+    case "$SAVER_LEVEL" in light|1) SAVER_LEVEL="quality" ;; esac
     # Mechanical: a non-Anthropic session is always L3 (the level of the GLM-SESSION.md / GPT-SESSION.md text).
     [ "$SAVER_NON_ANTHROPIC" = "yes" ] && SAVER_LEVEL="tight"
     return 0

@@ -12,9 +12,9 @@ const crypto = require('node:crypto');
 const { readInput, runHook, writeAll } = require('./lib/hook-io');
 
 const MATCH = /^\s*\/bajzi:level(\s|$)/;
-const WORDS = ['claude', 'light', 'glm', 'tight'];
+const WORDS = ['claude', 'quality', 'glm', 'tight'];
 const SCOPES = ['session', 'repo', 'global'];
-const USAGE = 'usage: /bajzi:level [<0-3|L0-L3|claude|light|glm|tight> [session|repo|global]] | /bajzi:level unset [session|repo|global]';
+const USAGE = 'usage: /bajzi:level [<0-3|L0-L3|claude|quality|light|glm|tight> [session|repo|global]] | /bajzi:level unset [session|repo|global]';
 const NOSWITCH = ' The level does not switch the provider of a session that is already running: a GLM session starts with glm.';
 
 function atomicWrite(target, text) {
@@ -34,6 +34,7 @@ function atomicWrite(target, text) {
 function parseLevel(t) {
   const m = /^l?([0-3])$/.exec(t);
   if (m) return WORDS[Number(m[1])];
+  if (t === 'light') return 'quality';
   return WORDS.includes(t) ? t : null;
 }
 

@@ -92,12 +92,14 @@ test('unsafe session id: session scope refused, nothing leaves the status dir', 
 });
 test('repo scope without a safe id still writes the repo file', () => {
   const t = fx(); t.run('/bajzi:level 1 repo', { session_id: '../x' });
-  assert.equal(t.get(t.f.repo), 'light\n');
+  assert.equal(t.get(t.f.repo), 'quality\n');
+  t.run('/bajzi:level light repo');
+  assert.equal(t.get(t.f.repo), 'quality\n');
 });
 test('status lists the effective level and all three scopes', () => {
   const t = fx(); t.put(t.f.repo, 'light\n'); t.put(t.f.global, 'tight\n');
   const lines = t.run('/bajzi:level').json.reason.split('\n');
-  assert.equal(lines[0], 'This session: L1 (light) from repo.');
+  assert.equal(lines[0], 'This session: L1 (quality) from repo.');
   assert.equal(lines[1], 'session: -');
   assert.equal(lines[2], `repo: L1 (${t.f.repo})`);
   assert.equal(lines[3], 'global: L3 (~/.claude/worker-mode)');
