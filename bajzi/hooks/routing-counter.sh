@@ -1,25 +1,15 @@
 #!/usr/bin/env bash
 # PostToolUse(Agent) hook -- count sub-agent dispatches that bypass the saver
-# level's GLM rung. It only COUNTS: it never blocks, never fails, and always
+# level's routing table. It only COUNTS: it never blocks, never fails, and always
 # prints exactly {} and exits 0, whatever arrives on stdin.
 #
-# A VIOLATION is a dispatch whose tool_input.model is
-#   haiku   at level light, glm or tight (L1-L3: flash work belongs on GLM), or
-#   sonnet  at level light, glm or tight (L1-L3: code belongs on GLM), or
-#   opus    at level light, glm or tight (L1-L3: Claude keeps the main agent
-#           only; a review goes to the external reviewer, its Claude fallback
-#           to Sonnet),
-# A GLM, Kimi or GPT model id (a router id `codex,<model>` or one containing `gpt`) is a non-Claude
-# provider: never a violation.
-# UNLESS a GLM peak refusal (cc-router, exit 75) was logged in the last 10
-# minutes: then GLM was not available and falling back to Claude is correct.
-# ONE exemption: subagent_type=bajzi:reviewer with model sonnet (an id of
-# theirs too) is the card-approved Sonnet fallback review at L2 (dispatch.md
-# `## External reviewer`; no Claude reviewer at L1/L3) -- so it
-# is never a violation, at any level. Only that pair counts as exempt: the
-# reviewer on haiku, and any other agent on sonnet (the writer agents,
-# bajzi:implementer-risk included), is still counted. Model names match as
-# substrings, so a full id (claude-haiku-4-5) counts like the alias.
+# L1 (quality, alias light): GPT writes. Count Claude dispatches except the
+# explicit opus reviewer, Fable plan critic and Haiku Explore/Plan/web-fetch.
+# Neither a GLM peak nor a fallback card excuses a Claude writer at L1.
+# L2/L3 (glm/tight): count haiku, sonnet and opus unless a GLM peak refusal
+# was logged in the last 10 minutes. Preserve the Sonnet reviewer exemption
+# on both levels (the card-approved review fallback is at L2 only).
+# A GLM, Kimi or GPT model id is a non-Claude provider: never a violation.
 #
 # NO MODEL on the dispatch = the model the AGENT DEFINITION pins. For
 # tool_input.subagent_type=<name> (or <plugin>:<name>) the hook reads ONLY the
@@ -56,7 +46,7 @@
 # CARD-GATED FALLBACK: the three writer agents on haiku or sonnet are a violation like
 # any other, UNLESS the owner's marker ~/.claude/bajzi/fallback-ok.json has `until`
 # in the future (worker --fallback-ok writes it during a GLM peak or limit
-# episode) and the model fits L2 (haiku or sonnet at L2 only; no Claude fallback at L1/L3).
+# episode) and the model fits L2 (haiku or sonnet at L2 only; no writer fallback at L1/L3).
 # Then the line is the same with fallback=<model>: a fallback the owner approved.
 #
 # Writes one line per violation to <cwd>/runtime/routing-violations.log:
@@ -92,6 +82,8 @@ fi
 
 model="" cwd="" sub=""
 { IFS= read -r model; IFS= read -r cwd; IFS= read -r sub; } <<< "$fields" || true
+# L1 passes require an explicit dispatch model, not an inferred frontmatter value.
+requested=$(printf '%s' "$model" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
 # Log-safe model: lowercase, a conservative charset, capped.
 model=$(printf '%s' "$model" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9._-' | head -c 64)
 [ -z "$cwd" ] && cwd="${CLAUDE_PROJECT_DIR:-$PWD}"
@@ -146,25 +138,31 @@ fi
 
 # Still no model = the session default (inherit, built-ins, not found): never counted.
 v="no"
-case "$level:$model" in
-    light:*haiku* | glm:*haiku* | tight:*haiku* | light:*sonnet* | glm:*sonnet* | tight:*sonnet*) v="yes" ;;
-    light:*opus* | glm:*opus* | tight:*opus*) v="yes" ;;
+agent=$(printf '%s' "$sub" | tr '[:upper:]' '[:lower:]')
+case "$level" in
+    quality|light)
+        case "$model" in *haiku*|*sonnet*|*opus*|*fable*|claude-*) v="yes" ;; esac
+        case "$agent:$requested" in bajzi:reviewer:opus) v="no" ;; esac
+        if [[ "$agent" = bajzi:plan-critic && "$requested" =~ ^(claude-)?fable(-[0-9].*)?(\[1m\])?$ ]]; then v="no"; fi
+        case "$sub" in Explore|Plan|web-fetch)
+            if [[ "$requested" =~ ^(claude-)?haiku(-[0-9].*)?(\[1m\])?$ ]]; then v="no"; fi ;;
+        esac ;;
+    glm|tight)
+        case "$model" in *haiku*|*sonnet*|*opus*) v="yes" ;; esac
+        # The log-safe pass drops brackets: sonnet[1m] arrives as sonnet1m.
+        if [ "$agent" = bajzi:reviewer ]; then
+            case "$model" in sonnet|sonnet1m|claude-sonnet-*) v="no" ;; esac
+        fi ;;
 esac
-# A GPT route (the `gpt` launcher): a router id `codex,<model>` or any id with `gpt` in it (the log-safe pass drops the
-# comma, so `codex,gpt-6.2-sol` arrives as codexgpt-6.2-sol). A non-Claude provider like GLM and Kimi: never a violation.
+# The log-safe pass drops the comma in a codex,<model> router id.
 case "$model" in codex* | *gpt*) v="no" ;; esac
-# REVIEWER EXEMPTION (see header): bajzi:reviewer on sonnet is the review the level mandates.
-# `sonnet[1m]` arrives as sonnet1m: the log-safe pass above drops its brackets.
-if [ "$v" = "yes" ] && [ "$(printf '%s' "$sub" | tr '[:upper:]' '[:lower:]')" = "bajzi:reviewer" ]; then
-    case "$model" in sonnet | sonnet1m | claude-sonnet-*) v="no" ;; esac
-fi
 
 # CARD-GATED FALLBACK: while the owner's approval ~/.claude/bajzi/fallback-ok.json has `until` in the
 # future (worker --fallback-ok writes it during a GLM peak or limit episode; the saver guard reads the
-# same marker), a writer agent dispatch that fits L2 (haiku or sonnet at L2 only; no Claude fallback at L1/L3) is a
+# same marker), a writer agent dispatch that fits L2 (haiku or sonnet at L2 only; no writer fallback at L1/L3) is a
 # fallback the owner approved: it is logged as fallback=<model>, not as a violation.
 tag="model"
-case "$(printf '%s' "$sub" | tr '[:upper:]' '[:lower:]')" in
+case "$agent" in
     implementer | *:implementer | implementer-risk | *:implementer-risk | fixer | *:fixer)
         until=$(sed -n 's/.*"until"[ \t]*:[ \t]*"\([^"]*\)".*/\1/p' "${HOME:-}/.claude/bajzi/fallback-ok.json" 2>/dev/null | head -n 1)
         until_s=$(date -u -d "$until" +%s 2>/dev/null || echo 0)
@@ -173,7 +171,7 @@ case "$(printf '%s' "$sub" | tr '[:upper:]' '[:lower:]')" in
         if [ "$v" = "yes" ] && [ "$fits" = 1 ] && [ "$until_s" -gt "$(date -u +%s 2>/dev/null || echo 0)" ]; then tag="fallback"; fi ;;
 esac
 
-if [ "$v" = "yes" ]; then
+if [ "$v" = "yes" ] && [[ "$level" = glm || "$level" = tight ]]; then
     peak="${CC_PEAK_LOG:-${HOME:-}/.claude/glm-peak-refusals.log}"
     if [ -f "$peak" ]; then
         last=$(tail -n 1 "$peak" 2>/dev/null | tr -d '\r' | cut -c1-19)
@@ -198,7 +196,7 @@ fi
 # node/lib/reviewer-models.js --off-list-served reads the payload, prints each
 # off-list served id (log-safe) and its cause. BAJZI_HOME defaults to this hook's
 # HOME, as in day-run-mode.sh. No node, or any failure -> nothing counted.
-case "$(printf '%s' "$sub" | tr '[:upper:]' '[:lower:]')" in bajzi:reviewer)
+case "$agent" in bajzi:reviewer)
     off=$(printf '%s' "$input" | BAJZI_HOME="${BAJZI_HOME:-${HOME:-}}" \
         node "$hookdir/node/lib/reviewer-models.js" --off-list-served 2>/dev/null | head -n 8) || off=""
     if [ -n "$off" ]; then

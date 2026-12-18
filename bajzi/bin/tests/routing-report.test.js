@@ -53,7 +53,7 @@ test('M2: a closed-gate heartbeat at L1+ fails; open, L0 and non-Anthropic ones 
   assert.ok(rep.lines.some(l => l.trim().startsWith(T(9))), rep.lines.join('\n'));   // evidence line
   const ok = sandbox();
   write(ok, [hb(9, 'light', 'open'), hb(9, 'claude', 'closed'), hb(9, 'tight', 'closed', 'z.ai.example', 's9')].join('\n') + '\n',
-    `${T(9)} entry=glm provider=glm asked=sonnet model=glm-5.4 headless\n`);   // M7 wants a launch on an L1/L3 day
+    `${T(9)} entry=gpt provider=gpt model=sol headless\n`);   // M7 wants a launch on an L1/L3 day
   assert.strictEqual(run(ok).worst, 0);
 });
 
@@ -63,7 +63,7 @@ test('M3: a cause=error line fails, none passes', () => {
   const rep = run(bad);
   assert.ok(rep.lines.some(l => l.startsWith('M3 FAIL')));
   const ok = sandbox();
-  write(ok, hb(9, 'light', 'open') + '\n', `${T(9)} entry=glm provider=glm asked=sonnet model=glm-5.4 headless\n`);
+  write(ok, hb(9, 'light', 'open') + '\n', `${T(9)} entry=gpt provider=gpt model=sol headless\n`);
   assert.strictEqual(run(ok).worst, 0);
 });
 
@@ -79,6 +79,48 @@ test('M4: counter violations fail at L1/L3 and non-haiku at L2; fallback, review
   assert.ok(rok.lines.some(l => l.startsWith('M4 OK')), rok.lines.join('\n'));
   assert.strictEqual(rok.worst, 0);
 });
+
+for (const level of ['quality', 'light']) {
+  test(`M4: ${level} counter exempts only allowed pairs, never a writer or Sonnet reviewer`, t => {
+    const s = sandbox();
+    t.after(() => fs.rmSync(s.dir, { recursive: true, force: true }));
+    const counter = path.resolve(__dirname, '../../hooks/routing-counter.sh');
+    const log = path.join(s.proj, 'runtime', 'routing-violations.log');
+    const env = { ...process.env, HOME: s.home, BAJZI_HOME: s.home, CC_WORKER_MODE: level,
+      ANTHROPIC_BASE_URL: '', CC_PEAK_LOG: path.join(s.home, 'peak.log') };
+    fs.writeFileSync(env.CC_PEAK_LOG, `${new Date().toISOString()} entry=glm\n`);
+    function dispatch(subagent_type, model) {
+      const input = JSON.stringify({ cwd: s.proj, tool_name: 'Agent', tool_input: { subagent_type, model } });
+      const r = spawnSync('bash', [counter], { cwd: s.proj, env, input, encoding: 'utf8' });
+      assert.strictEqual(r.status, 0, r.stderr);
+      assert.strictEqual(r.stdout, '{}');
+    }
+    dispatch('bajzi:reviewer', 'opus');
+    dispatch('bajzi:plan-critic', 'fable');
+    for (const agent of ['Explore', 'Plan', 'web-fetch']) dispatch(agent, 'haiku');
+    assert.ok(!fs.existsSync(log));
+    dispatch('bajzi:reviewer', 'sonnet');
+    dispatch('bajzi:implementer', 'opus');
+    dispatch('general-purpose', 'haiku');
+    const entries = parseLines(fs.readFileSync(log, 'utf8'));
+    assert.deepStrictEqual(entries.map(e => e.kv.model), ['sonnet', 'opus', 'haiku']);
+    assert.ok(entries.every(e => e.kv.level === 'quality'));
+    assert.ok(run(s, { now: new Date() }).lines.some(l => /^M4 FAIL .*n=3$/.test(l)));
+    write(s, ['agent=bajzi:reviewer model=opus', 'agent=Explore model=haiku', 'agent=Plan model=haiku',
+      'agent=web-fetch model=haiku'].map(pair => `${T(9)} level=${level} ${pair}`).join('\n'));
+    assert.ok(run(s).lines.some(l => l.startsWith('M4 OK')));
+  });
+
+  test(`M7: ${level} needs GPT even on a mixed L1/L3 day`, () => {
+    const s = sandbox();
+    for (const days of [hb(9, level, 'open'), [hb(9, 'tight', 'open'), hb(9, level, 'open')].join('\n')]) {
+      write(s, days, `${T(9)} entry=glm provider=glm headless\n`);
+      assert.ok(run(s).lines.some(l => l.startsWith('M7 FAIL')));
+      write(s, days, `${T(9)} entry=gpt provider=gpt headless\n`);
+      assert.ok(run(s).lines.some(l => l.startsWith('M7 OK')));
+    }
+  });
+}
 
 test('M5: three same-sid denials in 10 min warn, three such episodes fail, two lines stay OK', () => {
   const blk = (h, m) => `${T(h, m)}\tlevel=light\tcause=blocked\trule=r2-edit\ttool=Agent\tsid=s1`;
@@ -112,14 +154,14 @@ test('M6: zero warns across >=3 live sessions fails; >20 per session warns; a lo
   const counting = { r3Probe: () => { calls++; return true; } };
   const loud = sandbox();
   write(loud, [hb(9, 'light', 'open')].concat(Array.from({ length: 25 }, () => ev(9, 'warn', 'r3-bulk', 'line=a\tword=cat'))).join('\n') + '\n',
-    `${T(9)} entry=glm provider=glm asked=sonnet model=glm-5.4 headless\n`);   // keep M7 out of the verdict
+    `${T(9)} entry=gpt provider=gpt model=sol headless\n`);   // keep M7 out of the verdict
   const rl = run(loud, counting);
   assert.ok(rl.lines.some(l => l.startsWith('M6 WARN')), rl.lines.join('\n'));
   assert.ok(rl.lines.some(l => l.includes('top: cat=25')));
   assert.strictEqual(rl.worst, 1);
   const ok = sandbox();
   write(ok, [hb(9, 'light', 'open'), ev(9, 'warn', 'r3-bulk', 'line=a\tword=cat')].join('\n') + '\n',
-    `${T(9)} entry=glm provider=glm asked=sonnet model=glm-5.4 headless\n`);
+    `${T(9)} entry=gpt provider=gpt model=sol headless\n`);
   assert.strictEqual(run(ok, counting).worst, 0);
   assert.strictEqual(calls, 0, 'the probe ran outside the zero-warns branch');
 });
@@ -133,7 +175,7 @@ test('runSelftest: the refusal-3 warn case passes against the repo pre-tool.js (
 test('M6: a probe that throws, or a selftest that cannot create its temp dirs, is an M6 FAIL row, not a thrown report', () => {
   const s = sandbox();   // built before the patch below: it needs the real mkdtempSync
   write(s, [1, 2, 3].map(i => hb(9, 'light', 'open', 'anthropic', `s${i}`)).join('\n') + '\n',
-    `${T(9)} entry=glm provider=glm asked=sonnet model=glm-5.4 headless\n`);   // keep M7 out of the verdict
+    `${T(9)} entry=gpt provider=gpt model=sol headless\n`);   // keep M7 out of the verdict
   const check = rep => {
     assert.strictEqual(rep.worst, 2);
     const fails = rep.lines.filter(l => /^M\w* FAIL/.test(l));
@@ -157,7 +199,7 @@ test('M6: a probe that throws, or a selftest that cannot create its temp dirs, i
   } finally { fs.mkdtempSync = orig; }
 });
 
-test('M7: an L1/L3 day without a glm/gpt launch fails; with one it passes; an L0-only day is ignored', () => {
+test('M7: an L3 day without a glm/gpt launch fails; with one it passes; an L0-only day is ignored', () => {
   const bad = sandbox();
   write(bad, hb(9, 'tight', 'open') + '\n');
   assert.ok(run(bad).lines.some(l => l.startsWith('M7 FAIL')));
@@ -225,7 +267,7 @@ test('selftest: the canned payloads pass against the repo pre-tool.js', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-self-'));
   const r = spawnSync(process.execPath, [REPORT, '--selftest'], { encoding: 'utf8', cwd: dir });
   assert.strictEqual(r.status, 0, r.stdout + '\n' + r.stderr);
-  assert.strictEqual((r.stdout.match(/^PASS /gm) || []).length, 8, r.stdout);
+  assert.strictEqual((r.stdout.match(/^PASS /gm) || []).length, SELFTEST.length, r.stdout);
 });
 
 // routing-full r1 F5: the SessionStart hook runs the self-test once per plugin version and never again at every start.

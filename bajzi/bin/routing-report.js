@@ -13,8 +13,8 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const USAGE = 'usage: routing-report.js [--since 24h|7d|<ISO>] [--all-projects] [--out <file>]   (--selftest: canned payloads through the installed pre-tool.js)';
-const LIVE = new Set(['light', 'glm', 'tight']);   // level words L1+ (claude|light|glm|tight = L0..L3)
-const L1L3 = new Set(['light', 'tight']);
+const L1 = new Set(['quality', 'light']);
+const LIVE = new Set([...L1, 'glm', 'tight']);
 const HAIKU = /^(?:claude-)?haiku(?:-\d.*)?(?:\[1m\])?$/i;   // the family shape saver-guard matches
 // Fable (c): the static change row each FAIL carries onto an owner card.
 const CHANGE = {
@@ -25,7 +25,7 @@ const CHANGE = {
   M5: { rule: 'M5', file: 'bajzi/hooks/node/saver-guard.js', knob: 'deny text', change: 'make that rule deny text actionable, or narrow the rule' },
   M6: { rule: 'M6', file: 'bajzi/hooks/node/saver-guard.js', knob: 'bulk() / pre-tool.js CHECKS row', change: 'the refusal-3 selftest case failed: the installed guard does not warn on a whole 400-line Read; check bulk() and the saver-guard row in pre-tool.js' },
   'M6+': { rule: 'M6', file: 'bajzi/hooks/node/saver-guard.js', knob: 'threshold / runner regex', change: 'warns too dense: tune the bulk() thresholds; top command words printed' },
-  M7: { rule: 'M7', file: 'bajzi/skills/mode/SAVER-L1.md', knob: 'delegation', change: 'no glm/gpt launch on an L1/L3 day: provider outage (M7b) or the L1 text is not followed' },
+  M7: { rule: 'M7', file: 'bajzi/skills/mode/SAVER-L1.md', knob: 'delegation', change: 'missing GPT launch at L1 or GLM/GPT at L3: check provider health (M7b) and the delegation table' },
 };
 
 // '24h' | '7d' | '12h' | any Date-parsable ISO string. Unparsable input = the 24h default.
@@ -101,10 +101,15 @@ function report({ since, projects, home, now, r3Probe } = {}) {
   const err = evs.filter(e => e.kv.cause === 'error');
   row('M3', err.length ? 'FAIL' : 'OK', `guard error lines (failed open): n=${err.length}`, err.map(e => e.raw));
 
-  // M4: the counter's model= lines are dispatches that RAN (no guard deny stopped them): any at L1/L3,
-  // non-haiku at L2. fallback= is the owner-approved fallback; reviewer-model= the reviewer allow-list.
-  const leaks = evs.filter(e => !e.kv.cause && e.kv.model
-    && (L1L3.has(e.kv.level) || (e.kv.level === 'glm' && !HAIKU.test(e.kv.model))));
+  // M4: counter model= lines have no cause. At L1 the counter omits permitted pairs;
+  // never forgive an unlabelled writer leak just because it used Opus or Haiku.
+  const leaks = evs.filter(({ kv }) => {
+    if (kv.cause || !kv.model) return false;
+    if (kv.level === 'glm') return !HAIKU.test(kv.model);
+    if (!L1.has(kv.level)) return kv.level === 'tight';
+    if (kv.agent?.toLowerCase() === 'bajzi:reviewer' && kv.model.toLowerCase() === 'opus') return false;
+    return !(['Explore', 'Plan', 'web-fetch'].includes(kv.agent) && HAIKU.test(kv.model));
+  });
   row('M4', leaks.length ? 'FAIL' : 'OK', `counter violations (refusal-1 leak): n=${leaks.length}`, leaks.map(e => e.raw));
 
   // M5: deny loops: clusters of >=3 blocked lines of one sid+rule whose gaps stay <=10 min are one episode.
@@ -151,14 +156,18 @@ function report({ since, projects, home, now, r3Probe } = {}) {
     warns.filter(w => w.kv.sid === loud[0]).map(w => w.raw), CHANGE['M6+']);
   else row('M6', 'OK', `refusal-3 warns=${warns.length} across ${live.size} live session(s)`);
 
-  // M7: an L1/L3 day without a single glm/gpt launch: the work was not delegated.
+  // M7: an L1 heartbeat makes GPT mandatory for that UTC day, even on a mixed L1/L3 day.
   const day = e => e.ts.toISOString().slice(0, 10);
-  const launchDays = new Set(rlog.filter(e => e.kv.provider === 'glm' || e.kv.provider === 'gpt').map(day));
-  const l13 = {};
-  for (const e of hb) if (L1L3.has(e.kv.level)) (l13[day(e)] = l13[day(e)] || []).push(e);
-  const m7 = Object.keys(l13).filter(d => !launchDays.has(d));
-  row('M7', m7.length ? 'FAIL' : 'OK', `L1/L3 days without a glm/gpt launch: n=${m7.length} of ${Object.keys(l13).length}`,
-    m7.slice(0, 3).map(d => (l13[d][0] || {}).raw).filter(Boolean));
+  const launches = rlog.filter(e => e.kv.exit === undefined);
+  const gptDays = new Set(launches.filter(e => e.kv.provider === 'gpt').map(day));
+  const glmDays = new Set(launches.filter(e => e.kv.provider === 'glm').map(day));
+  const required = new Map();
+  for (const e of hb) {
+    if (L1.has(e.kv.level) || (e.kv.level === 'tight' && !required.has(day(e)))) required.set(day(e), e);
+  }
+  const m7 = [...required].filter(([d, e]) => !gptDays.has(d) && (L1.has(e.kv.level) || !glmDays.has(d)));
+  row('M7', m7.length ? 'FAIL' : 'OK', `days missing a launch (L1: gpt, L3: glm/gpt): n=${m7.length} of ${required.size}`,
+    m7.map(([, e]) => e.raw));
 
   // M7b: launch exit health from the router log's exit lines (75 peak window, 76 the 5-hour limit).
   const exits = rlog.filter(e => e.kv.exit !== undefined).map(e => parseInt(e.kv.exit, 10) || 0);
@@ -178,9 +187,13 @@ function report({ since, projects, home, now, r3Probe } = {}) {
 // and a temp project dir (real logs untouched). Deny = the envelope on stdout; allow = exit 0 without it;
 // the warn case also checks the log line. ---
 const SELFTEST = [
-  { name: 'L1 Explore denied', mode: 'light', want: 'deny', calls: [{ tool_name: 'Agent', tool_input: { subagent_type: 'Explore' } }] },
+  { name: 'L1 Explore without a model denied', mode: 'light', want: 'deny', calls: [{ tool_name: 'Agent', tool_input: { subagent_type: 'Explore' } }] },
   { name: 'L1 web-fetch on haiku allowed', mode: 'light', want: 'allow', calls: [{ tool_name: 'Agent', tool_input: { subagent_type: 'web-fetch', model: 'haiku' } }] },
   { name: 'L1 plan-critic on fable allowed', mode: 'light', want: 'allow', calls: [{ tool_name: 'Agent', tool_input: { subagent_type: 'bajzi:plan-critic', model: 'fable' } }] },
+  { name: 'L1 Explore on haiku allowed', mode: 'light', want: 'allow', calls: [{ tool_name: 'Agent', tool_input: { subagent_type: 'Explore', model: 'haiku' } }] },
+  { name: 'L1 Opus reviewer allowed', mode: 'quality', want: 'allow', calls: [{ tool_name: 'Agent', tool_input: { subagent_type: 'bajzi:reviewer', model: 'opus' } }] },
+  { name: 'L1 reviewer without a model denied', mode: 'quality', want: 'deny', calls: [{ tool_name: 'Agent', tool_input: { subagent_type: 'bajzi:reviewer' } }] },
+  { name: 'L1 Sonnet reviewer denied', mode: 'quality', want: 'deny', calls: [{ tool_name: 'Agent', tool_input: { subagent_type: 'bajzi:reviewer', model: 'sonnet' } }] },
   { name: 'L2 Explore on haiku allowed', mode: 'glm', want: 'allow', calls: [{ tool_name: 'Agent', tool_input: { subagent_type: 'Explore', model: 'haiku' } }] },
   { name: 'L2 Explore on sonnet denied', mode: 'glm', want: 'deny', calls: [{ tool_name: 'Agent', tool_input: { subagent_type: 'Explore', model: 'sonnet' } }] },
   { name: 'L1 Edit of a .js denied', mode: 'light', want: 'deny', calls: [{ tool_name: 'Edit', tool_input: { file_path: '<proj>/app.js', old_string: 'a', new_string: 'b' } }] },

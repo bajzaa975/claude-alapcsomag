@@ -9,9 +9,8 @@
 // over the whole project, a test/lint/build runner, a whole-file read in the shell. Warn mode (the default) allows and logs
 // cause=warn; <home>/.claude/bajzi/saver-refusal3 with `deny` on its first line turns it into a deny. Lines starting with glm,
 // gpt, kimi, worker, claude -p or git are never flagged.
-// - L1, and a Claude main at L3 (both run the L1 table): no Claude helper at all, main thread or sub-agent, the only
-//   exceptions the plan critic on Fable (the harm-plan verdict needs it) and a web-fetch on Haiku (it only reads pages);
-//   worker --fallback-ok opens nothing there.
+// - L1 Quality: GPT writes; Claude reads on Haiku, reviews on explicit opus and critiques plans on Fable.
+// - L3 on Claude: only the Fable critic and a web-fetch on Haiku. No fallback writers at L1 or L3.
 // - L2: the read-only helpers of the table (Explore/Plan and web-fetch on Haiku, bajzi:reviewer, bajzi:plan-critic) and
 //   the card-gated fallback: while ~/.claude/bajzi/fallback-ok.json has `until` in the future (the owner approved a GLM
 //   peak or limit episode: worker --fallback-ok), the Claude fallback writers (FALLBACK_WRITERS) pass with model haiku or
@@ -37,7 +36,7 @@ const BAJZI_AGENTS = new Set(['bajzi:reviewer', 'bajzi:plan-critic']);   // case
 // The Claude fallback writers, card-gated: during a GLM peak or limit episode the owner approves them (worker --fallback-ok
 // writes ~/.claude/bajzi/fallback-ok.json) and they pass at L2 until the episode ends (fallbackOpen). Model haiku or
 // sonnet stated on the dispatch (an id of theirs too): no model or opus is refused. Without a valid marker they are
-// refused like every other writer, and at L1 and L3 always (the L1 table has no Claude helper). The same names, read
+// refused like every other writer, and at L1 and L3 always. The same names, read
 // from `agent_type`, let that sub-agent's own Edit/Write through at L2 (inside the project only): a writer that may be
 // dispatched may write.
 const FALLBACK_WRITERS = /(?:^|:)(?:implementer|implementer-risk|fixer)$/i;
@@ -71,14 +70,21 @@ const NOT_TEXT = /\.(?:pdf|png|jpe?g|gif|webp|ico|bmp|zip|gz)$/i;   // read as a
 const BULK = { a: 'a Read of a whole file over 300 lines', b: 'a Grep/Glob over the whole project', c: 'a test, lint or build run', d: 'a whole file over 300 lines read in the shell' };
 
 const blockedReason = n => `saver-guard: this session is at L${n} but runs on Claude. Writing code is GLM's job here: run it as glm -p with the brief on stdin (Bash run_in_background). Risk slices (Tier 1) and debugging: glm -p on glm_model (glm-5.4). GLM peak or limit: the owner approves on a card, then run worker --fallback-ok, and the Claude fallback writers pass until the episode ends: bajzi:implementer, bajzi:implementer-risk or bajzi:fixer with model haiku or sonnet stated on the dispatch (never without a model, never opus). Shell writes reach <project>/runtime/ (review briefs, test output). A design doc or spec you author yourself: write it under runtime/ (allowed), then have glm -p copy it byte-for-byte to its place (cp, then cmp). Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md) and files the owner lists in ~/.claude/bajzi/saver-data-paths are allowed. Owner override: type ! worker --level 0 in the prompt.`;
-// L1, and a Claude main at L3 (the L1 table, unchanged): the L2 text would send the session through a card approval that
+// L1 and a Claude main at L3: the L2 text would send the session through a card approval that
 // still ends in this deny. The texts name the ready worker forms of their table row; {{WORKER_SETTINGS}} is the package
 // deny list when the guard can find it, the placeholder as is when it cannot.
 const denyList = env => [env.CLAUDE_PLUGIN_ROOT, path.join(__dirname, '..', '..')].filter(Boolean).map(r => path.join(r, 'lib', 'worker-deny.settings.json')).find(f => fs.existsSync(f)) || '{{WORKER_SETTINGS}}';
-const WORKER_FORMS = env => `FLASH: glm -p --permission-mode bypassPermissions --settings "${denyList(env)}" --model haiku --effort high "<task>". GPT: GPT_MODEL=sol GPT_EFFORT=low gpt -p --permission-mode bypassPermissions --settings "${denyList(env)}" "<task>".`;
+const GPT_FORM = env => `GPT: GPT_MODEL=sol GPT_EFFORT=low gpt -p --permission-mode bypassPermissions --settings "${denyList(env)}" "<task>".`;
+const QUALITY_CODE = env => `Code goes to gpt -p per SAVER-L1.md (GPT_MODEL=sol for simple changes, GPT_MODEL=astra for programming; Tier 1: GPT_EFFORT=high). ${GPT_FORM(env)} GPT unavailable: park the task and post ONE info card per episode; no Claude writer fallback.`;
+const QUALITY_READ = 'Use Explore, Plan or web-fetch with model haiku for read-only work.';
+const WORKER_FORMS = env => `FLASH: glm -p --permission-mode bypassPermissions --settings "${denyList(env)}" --model haiku --effort high "<task>". ${GPT_FORM(env)}`;
 const G54_FORM = env => `G54: glm -p --permission-mode bypassPermissions --settings "${denyList(env)}" --effort high "<task>".`;
 const PARK = 'GLM down (exit 75, the peak window, or 76, the 5-hour limit): GPT. GLM and GPT both down: the task parks and ONE info card is posted per episode; never a Claude helper, and worker --fallback-ok opens nothing here. Owner override: type ! worker --level 0 in the prompt.';
-const tableReason = (n, word, env) => `saver-guard: this session is at L${n} (${word}) but runs on Claude, so it writes no code itself: code goes to a headless worker. ${WORKER_FORMS(env)} Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md), files the owner lists in ~/.claude/bajzi/saver-data-paths, <project>/runtime/, ~/.claude and the tmpdir are allowed. ${PARK}`;
+const tableReason = (n, word, env) => {
+  const route = n === 1 ? QUALITY_CODE(env) : `code goes to a headless worker. ${WORKER_FORMS(env)}`;
+  const end = n === 1 ? 'Owner override: type ! worker --level 0 in the prompt.' : PARK;
+  return `saver-guard: this session is at L${n} (${word}) but runs on Claude, so it writes no code itself: ${route} Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md), files the owner lists in ~/.claude/bajzi/saver-data-paths, <project>/runtime/, ~/.claude and the tmpdir are allowed. ${end}`;
+};
 // The deny of an Agent/Task call at L1 and at L3 on a Claude main, by the class of helper asked for.
 const HELPER_CLASS = {
   'bajzi:plan-critic': 'a plan critic: only bajzi:plan-critic with model fable passes here (Fable, at L1 and L3; the harm-plan verdict needs Fable)',
@@ -92,6 +98,12 @@ const HELPER_CLASS = {
 // own-thread way out (a read of <= 300 lines, a note) or the flash rung.
 const r1Reason = (n, word, env, type) => {
   const t = typeof type === 'string' ? type : ''; const low = t.toLowerCase(); const writer = FALLBACK_WRITERS.test(t);
+  if (n === 1) {
+    const route = low === 'bajzi:reviewer' ? 'at L1 the reviewer runs with model opus; state it explicitly on the dispatch. No reviewer fallback.'
+      : low === 'bajzi:plan-critic' ? 'dispatch bajzi:plan-critic with model fable.'
+      : writer || low === 'general-purpose' ? QUALITY_CODE(env) : `${QUALITY_READ} ${QUALITY_CODE(env)}`;
+    return `saver-guard: this session is at L1 (${word}) but runs on Claude: dispatch refused by SAVER-L1.md: ${route}`;
+  }
   const route = low === 'bajzi:reviewer' ? 'Reviews here run on the Kimi external reviewer (dispatch.md `## External reviewer`), effort high, Tier 1 max.'
     : low === 'bajzi:plan-critic' ? `Its fallback G54 high -> park: ${G54_FORM(env)}`
     : writer ? `Hand it to a headless worker: ${WORKER_FORMS(env)}`
@@ -99,7 +111,10 @@ const r1Reason = (n, word, env, type) => {
   return `saver-guard: this session is at L${n} (${word}) but runs on Claude: this is ${writer ? 'a Claude writer sub-agent' : HELPER_CLASS[low] || 'a Claude sub-agent'}, refused here whatever its model, in the Z.ai peak window as outside it. ${route} ${PARK}`;
 };
 const GPT_BUILDER_REASON = 'saver-guard: a headless GPT builder runs alone: do the work yourself in this session, never start a sub-agent (Agent/Task).';
-const bulkReason = (n, word, env, line) => `saver-guard: this session is at L${n} (${word}) but runs on Claude, so its main thread does no bulk work itself: ${BULK[line]} goes to a headless worker. ${WORKER_FORMS(env)} Read a long file with limit 300 or less, search with a path inside the project. Owner override: type ! worker --level 0 in the prompt.`;
+const bulkReason = (n, word, env, line) => {
+  const route = n === 1 ? `is delegated per SAVER-L1.md. ${QUALITY_READ}` : `goes to a headless worker. ${WORKER_FORMS(env)}`;
+  return `saver-guard: this session is at L${n} (${word}) but runs on Claude, so its main thread does no bulk work itself: ${BULK[line]} ${route} Read a long file with limit 300 or less, search with a path inside the project. Owner override: type ! worker --level 0 in the prompt.`;
+};
 // Refusal 3 mode from <home>/.claude/bajzi/saver-refusal3 (a protected file, the owner writes it): `deny` on the first line denies, anything else or a missing file warns.
 function refusal3Deny(claude) {
   try { return fs.readFileSync(path.join(claude, 'bajzi', 'saver-refusal3'), 'latin1').split('\n')[0].replace(WS, '').toLowerCase() === 'deny'; } catch { return false; }
@@ -418,7 +433,7 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
     // A headless GPT builder (gpt -p, set by the router) runs alone: every level, gate open or closed, any provider.
     if (isAgent && String(env.CC_GPT_BUILDER || '').replace(WS, '') === '1') return blocked(GPT_BUILDER_REASON, 'gpt-builder', 'blocked', agentKv());
     if (idle && isAgent) return null;
-    // Card-gated fallback at L2 (L1 and L3 run the L1 table: no fallback writer): the owner's marker is valid, so the three writer agents
+    // Card-gated fallback at L2 (no fallback writer at L1 or L3): the owner's marker is valid, so the three writer agents
     // pass with model haiku or sonnet stated on the dispatch.
     const open = level === 2 && fallbackOpen(home, now.getTime());
     const fallbackDispatch = open && isAgent
@@ -566,12 +581,13 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
     } else if (isAgent) {
       const t = typeof ti.subagent_type === 'string' ? ti.subagent_type : '';
       const model = typeof ti.model === 'string' ? ti.model.trim() : '';
-      // Refusal 1 on Claude. Every level: a web-fetch on Haiku (it only reads pages). L1 and a Claude main at L3: besides that only the plan critic
-      // on Fable (the harm-plan verdict needs it), nothing else, fallback writers included. L2: the read-only helpers of the table (Explore/Plan on
-      // Haiku, whenever the table says so, peak or not; bajzi:reviewer and bajzi:plan-critic, any model) and the card-gated fallback writers.
-      const passes = (t === 'web-fetch' && HAIKU_MODEL.test(model))
-        || (level === 2 ? BAJZI_AGENTS.has(t.toLowerCase()) || ((t === 'Explore' || t === 'Plan') && HAIKU_MODEL.test(model)) || fallbackDispatch
-          : t.toLowerCase() === 'bajzi:plan-critic' && FABLE_MODEL.test(model));
+      // L1 requires the explicit opus alias: the reviewer's frontmatter defaults to Sonnet.
+      const type = t.toLowerCase();
+      const reader = t === 'web-fetch' || ((level === 1 || level === 2) && (t === 'Explore' || t === 'Plan'));
+      const passes = (reader && HAIKU_MODEL.test(model))
+        || (level === 1 && type === 'bajzi:reviewer' && model.toLowerCase() === 'opus')
+        || (level !== 2 && type === 'bajzi:plan-critic' && FABLE_MODEL.test(model))
+        || (level === 2 && (BAJZI_AGENTS.has(type) || fallbackDispatch));
       if (passes) {   // an allowed dispatch is counted too: a session with allow lines and no deny is a leak only next to a deny loop, never alone
         logLine(proj, now, word, 'allow', { tool, rule: 'r1-agent', sid, agent: t, model });
         return null;
@@ -594,7 +610,7 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
     }
     if (!write) return null;
     // Inside the Z.ai peak window the block stays a block; only the log word tells the peak-time denies apart.
-    // L1 and a Claude main at L3 run the L1 table: no card-gated fallback, so their texts promise none.
+    // L1 and a Claude main at L3 have no card-gated fallback, so their texts promise none.
     const inPeak = peakStatus(now.getTime()).inPeak ? 'peak' : 'blocked';
     const more = agentKv();
     if (isAgent) return blocked(level === 2 ? blockedReason(level) : r1Reason(level, word, env, more.agent), 'r1-agent', inPeak, more);

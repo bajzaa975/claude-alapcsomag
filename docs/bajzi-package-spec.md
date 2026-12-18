@@ -205,11 +205,15 @@ from PowerShell: always launch bash suites from **Git Bash itself**, not from th
    `runtime/HANDOFF.md`, the `bajzi:handoff` skill, Read/Grep/Glob, the exact
    `git symbolic-ref --quiet --short HEAD` and `brain digest|note|find` stay allowed above the limit (`context-guard.js`
    `allowedAtHard`, `hard_*` tests).
-3. Every diff review and every whole-branch review runs on a reviewer that is a claude- id from `reviewer_models`, or the provider the reviewer switch names (switch `kimi` reviews every tier; an explicit Tier 1 slice stays on the Agent reviewer only under switch `glm` or `opus`); never the provider that wrote the code (never the implementing model's own choice). No review is
-    dispatched on Opus or on entry [0] of the allow-list: entry [0] is the MAIN-SESSION launch default only; the Claude fallback of the external
-    reviewer is Sonnet (`bajzi:reviewer`, effort high). Known cost: a review run on entry [0] passes the served-model check unflagged (the routing
-    counter still logs an Opus sub-agent dispatch at L1-L3). The **reviewer
-   allow-list** is ONE config
+3. Every diff and whole-branch review uses a Claude reviewer from `reviewer_models` or the provider
+   the reviewer switch names, never the provider that wrote the code. **L1 Quality**, by owner order,
+   uses `bajzi:reviewer` with explicit `model: opus` in both rounds: medium effort at Tier 2/3,
+   high at Tier 1 or unknown tier, no fallback. GPT writes. **L0/L2/L3** never dispatch review on
+   Opus or entry [0] of the allow-list (a main-session launch default). The reviewer switch applies
+   there: `kimi` reviews every tier; an explicit Tier 1 slice stays on the Agent reviewer only under
+   `glm` or `opus`. The external reviewer's Claude fallback is Sonnet (`bajzi:reviewer`, effort high).
+   Entry [0] still passes the served-model check; the counter logs Opus dispatches at L2/L3.
+   The **reviewer allow-list** is ONE config
    key, read by the day-run rule injection, the routing counter's reviewer check, the setup drift
    check and the night-run skill; no model
    id literal appears in code, prompts, rules files or CLAUDE.md. Swapping the Opus version, or
@@ -217,7 +221,7 @@ from PowerShell: always launch bash suites from **Git Bash itself**, not from th
    The key is `reviewer_models` in `~/.claude/bajzi/config.json` (§7.3), written by `/bajzi:setup`
    from the manifest's `bajzi_config` (Invariant 5); its default lives only there. The list is
    **ordered**: entry [0] is launched wherever ONE id must be (the night-run skill's
-   orchestrator `MODEL` and review dispatch, the supervisor and the triage tick's escalation sub-agent, the day-run "Restart with" line). Valid = a non-empty
+   orchestrator `MODEL` outside L1, the supervisor and the triage tick's escalation sub-agent, the day-run "Restart with" line). Valid = a non-empty
    JSON array of `claude-` ids (`^claude-[A-Za-z0-9._-]+$`); ANY other entry, a missing file,
    malformed JSON, a missing key or an empty list makes the WHOLE list invalid (never filtered).
    Invalid: the day-run injection
@@ -1163,11 +1167,16 @@ A non-Anthropic session gets no day-run table, so no DESIGN line. Tests: `mode.s
 
 **Level/provider mismatch line**: with the gate open, level L2 or L3 and an Anthropic provider, the hook puts `L<n> but this session runs on Claude: the saver guard blocks code writing here. GLM writes the code: glm -p.` into the systemMessage and as the first line of the injected saver block. Absent on a non-Anthropic provider. Present even when no saver block is injected (L2 with the launcher missing). On Linux (`uname -s`; `BAJZI_UNAME` overrides it, a test seam) without `BAJZI_SANDBOX=1` the systemMessage also says `strict tier needs the split launcher: restart this session with: split` (§6.2 entry `split`); when `BAJZI_SPLIT=1` is set (the session already is a split one, the sandbox did not start) it says instead `this split session has no OS sandbox: bubblewrap or socat is missing, or bwrap cannot create a namespace (on Ubuntu add an AppArmor profile for /usr/bin/bwrap); guard tier only`, never "restart with split". With `BAJZI_SANDBOX=1` (keyed on the sandbox like the saver guard's split rule, not on `BAJZI_SPLIT`) the injected saver block, never the systemMessage, also gets the last line `Split session: write scratch/temp files with the Bash tool; Write/Edit reach only <project>/runtime/ and ~/.claude/projects/*/memory/ here.` (§6.16). Tests: `mode.sh` cases 11q, 11q2, 11q4, 11q5.
 
-**routing-counter.sh**: counts (never blocks) a sub-agent dispatch that bypasses its saver rung —
-haiku dispatched at L1-L3, sonnet dispatched at L1-L3 (GLM-only coders, 1.63.0: code belongs on
-GLM), or opus dispatched at L1-L3 (Claude keeps the main agent only; a review goes to the external
-reviewer, its Claude fallback to Sonnet) — unless a GLM peak refusal was logged
-in the last 10 minutes (then falling back to Claude was correct). One exemption, since 1.63.0: `subagent_type=bajzi:reviewer` (any case) with model `sonnet`, an id of theirs, `sonnet[1m]`, or no model where the reviewer definition pins sonnet, is the review the level itself mandates (the card-approved Sonnet fallback review at L2; since the 3+1 full routing there is no Claude reviewer at L1 or L3, so the exemption matters at L2 and L0; `dispatch.md` `## External reviewer`), so it is never a violation, at any level; the model arrives after the log-safe pass, which drops the brackets, so `sonnet[1m]` is matched as `sonnet1m`; the reviewer on haiku or opus is counted, and no writer agent is exempt (a `bajzi:implementer-risk` dispatch is counted like any other writer; before 1.63.0 it was the saver level's Claude exception). Tests: `mode.sh` case 12u.
+**routing-counter.sh**: counts (never blocks) a sub-agent dispatch that bypasses its saver rung.
+At L1 (`quality`, alias `light`, logged as `quality`) GPT writes. Explicit Opus `bajzi:reviewer`,
+Fable `bajzi:plan-critic` and Haiku Explore/Plan/web-fetch are not violations. Sonnet (including
+reviewer frontmatter), Claude writers and other disallowed Claude model/agent pairs count even
+following a GLM peak refusal. The served-model allow-list check remains independent.
+At L2/L3 Haiku, Sonnet and Opus count unless a GLM peak refusal was logged in the last 10 minutes.
+Both retain the `bajzi:reviewer` (any case) Sonnet exemption (`sonnet`, `sonnet[1m]`, a full
+`claude-sonnet-` id or a Sonnet frontmatter default); the guard permits the fallback review only at
+L2. The log-safe pass drops brackets (`sonnet[1m]` becomes `sonnet1m`). No writer is exempt.
+Tests: `mode.sh` case 12u and `routing-report.test.js`.
 A GLM, Kimi or GPT model id is a non-Claude provider and is never counted: a GPT route is a router id `codex,<model>`
 or any id containing `gpt`, judged after the log-safe pass (which drops the comma, so `codex,gpt-6.2-sol` arrives as
 `codexgpt-6.2-sol`). The counter has no limit note: a GPT limit shows only in the child's own output. Tests: `mode.sh` case 12v.
@@ -1278,14 +1287,14 @@ tab-separated lines and `routing-counter.sh`'s space-separated lines; a missing 
 `~/.claude/cc-router.log` (launch and child-exit lines) since `--since 24h|7d|<ISO>` (unparsable =
 24 h). Metrics, each printed `OK`/`WARN`/`FAIL` (M8 info only): M1 (SKIP: the transcript walker is
 not exported - sessions without a heartbeat, unavailable until it is), M2 closed-gate heartbeats at
-L1+ on a Claude host (FAIL), M3 guard `cause=error` lines (FAIL), M4 counter `model=` lines at L1/L3
-or non-haiku at L2 = a refusal-1 leak (FAIL), M5 deny-loop episodes (>= 3 same `sid`+`rule` blocked
+L1+ on a Claude host (FAIL), M3 guard `cause=error` lines (FAIL), M4 counter `model=` violations at L1/L3
+(the L1 counter omits allowed pairs; an unlabelled Opus or Haiku leak still counts) or non-haiku at L2 = a refusal-1 leak (FAIL), M5 deny-loop episodes (>= 3 same `sid`+`rule` blocked
 lines within 10 min; >= 3 episodes FAIL, 1-2 WARN), M6 refusal-3 warns (zero warns across >= 3 live
 sessions runs the selftest's refusal-3 case through the plugin's pre-tool.js: pass = OK, "rule proven
 live by selftest" (zero warns only means the main threads delegated bulk work), fail = FAIL, the rule is
 silently off; a selftest that cannot run (no temp dir, a throwing probe) counts as fail, never a thrown
 report; > 20 warns in one session = too dense, WARN, with the top
-command words), M7 an L1/L3 day without a single glm/gpt launch (FAIL), M7b launch-exit health from
+command words), M7 a UTC day with L1 activity but no `gpt` launch, or L3 activity without `glm` or `gpt` (FAIL; L1 takes precedence on mixed days), M7b launch-exit health from
 the router log's `exit=` lines (> 30 % non-zero, or >= 3 exits 75/76, WARN), M8 Claude weighted share
 (info only: run `worker --usage --by-project`). A FAIL line carries up to 3 evidence lines and the
 static owner-card row `rule=<id> file=<file> knob=<knob> change=<proposed change>`. Exit 0 all OK,
@@ -1293,10 +1302,11 @@ static owner-card row `rule=<id> file=<file> knob=<knob> change=<proposed change
 the session status records (`<status dir>/<sid>.event.json`) plus the current cwd; `--out <file>`
 writes the report there (best-effort). No command text and no paths in the output.
 
-**`routing-report.js --selftest`**: pipes ~8 canned `PreToolUse` payloads as real child processes
+**`routing-report.js --selftest`**: pipes canned `PreToolUse` payloads as real child processes
 through the INSTALLED `pre-tool.js` (`CLAUDE_PLUGIN_ROOT`, else the script's own plugin root), each
-with its level's launch env (`light`/`glm`/`tight`/none) and a temp project dir (real logs
-untouched): L1 Explore denied; L1 web-fetch on haiku allowed; L1 plan-critic on fable allowed; L2
+with its level's launch env (`quality`/`light`/`glm`/none) and a temp project dir (real logs
+untouched): L1 Explore without a model denied; L1 Explore and web-fetch on Haiku allowed; L1
+plan-critic on Fable allowed; L1 reviewer on Opus allowed, with no model or Sonnet denied; L2
 Explore on haiku allowed; L2 Explore on sonnet denied; L1 Edit of a .js denied; L1 whole Read of a
 400-line file warned (the `cause=warn rule=r3-bulk line=a` log line checked); L0 everything allowed.
 Prints `PASS`/`FAIL` per case; exit 0 or 2.
@@ -2786,15 +2796,16 @@ on a sub-agent's call). `check(input, {env, home, now, tmpdir})` defaults to `pr
    `FALLBACK_MODEL` (`haiku` or `sonnet`, an id of theirs, the `[1m]` suffix; case-insensitive,
    trimmed) while the marker is valid - the card-gated Claude fallback (§6.1, `worker
    --fallback-ok`); without the marker, with no model, opus or another model they are denied, and
-   `general-purpose` always is. L1, and L3 on a Claude main (the L1 table): only `bajzi:plan-critic`
-   with model `fable` (`FABLE_MODEL`, `^claude-fable` included) - the harm-plan verdict needs
-   Fable (Q5); every other Claude helper is denied whatever its model (`Explore`, `Plan`,
-   `claude-code-guide`, `bajzi:reviewer`, the three writer agents, `general-purpose`; a missing
-   type counts as `general-purpose`), the fallback writers included. A dispatch that passes is
-   logged `cause=allow rule=r1-agent agent=<type> model=<model>`; a deny names the class and its
-   route (`r1Reason`): `bajzi:reviewer` -> the Kimi external reviewer (§2 "External reviewer",
-   effort `high`, Tier 1 `max`), `bajzi:plan-critic` -> its G54 fallback, a writer agent -> the
-   headless worker forms alone, a reader -> its own thread (files <= 300 lines) or FLASH/GPT; the
+   `general-purpose` always is. L1 (`quality`, alias `light`) and L3 on a Claude main also pass
+   `bajzi:plan-critic` on Fable (`FABLE_MODEL`). **L1 only** adds Explore and Plan on Haiku and
+   `bajzi:reviewer` with explicit `model: opus` (alias only, no frontmatter default or fallback).
+   No other Claude helper passes at L1 or L3: this includes the three writer agents and
+   `general-purpose` (also the default for a missing type), even with a valid marker.
+   A pass logs `cause=allow rule=r1-agent agent=<type> model=<model>`. The L1 deny (`r1Reason`)
+   points to `SAVER-L1.md`: Opus review, Fable critic, Haiku readers, GPT code. L3 keeps its
+   class-specific route: `bajzi:reviewer` -> Kimi (§2 "External reviewer", effort `high`, Tier 1
+   `max`), `bajzi:plan-critic` -> G54 fallback, a writer -> headless workers, a reader -> its own
+   thread (files <= 300 lines) or FLASH/GPT. The
    ready FLASH and `gpt -p` command forms carry the real worker-deny settings path
    (`{{WORKER_SETTINGS}}` resolved from `CLAUDE_PLUGIN_ROOT` or the plugin root, the literal text
    when unknown). A headless GPT builder (`CC_GPT_BUILDER=1`, set by the router for `gpt -p`) is
@@ -2812,8 +2823,8 @@ on a sub-agent's call). `check(input, {env, home, now, tmpdir})` defaults to `pr
    header line is scanned, so `cat <<EOF > src/x.js` is still a write) and quoted text is made
    inert, so a `glm -p <<'EOF'` brief or `git commit -m "a -> b"` holds no redirect. Reads, `git commit`, `glm` and
    `worker --status`/`--usage` pass, and so does `worker --fallback-ok` (no level change).
-   A target under `<project>/runtime/` passes, so a Claude session at L1-L3 writes the Kimi review
-   brief and its test output there: `cat > runtime/briefs/x.kimi.txt <<EOF`, `>>`, `tee`, a `2>&1`
+   A target under `<project>/runtime/` passes, so a Claude session at L1-L3 writes
+   briefs and test output there (Kimi example outside L1): `cat > runtime/briefs/x.kimi.txt <<EOF`, `>>`, `tee`, a `2>&1`
    redirect, a `cp`/`mv` into it. The destination of a `cp`/`mv` that is the command word of its
    segment is judged the same way (`copyDest`: the `-t`/`--target-directory` value, else the last
    operand): `cp a runtime/briefs/../../bajzi/x.js` and a destination that does not resolve (a
@@ -2836,8 +2847,8 @@ on a sub-agent's call). `check(input, {env, home, now, tmpdir})` defaults to `pr
    by `bulk()`. A hit warns by default: the call is allowed, one line `cause=warn rule=r3-bulk
    tool=<tool> line=<a|b|c|d>` (plus `word=<the runner's command word>` for line c) is appended to
    the log, and every other rule still judges the same call. The first line `deny` in
-   `~/.claude/bajzi/saver-refusal3` turns the warn into a deny whose text names the ready FLASH /
-   `gpt -p` form (the file is a protected control file, rule 0b, so only the owner flips it). The
+   `~/.claude/bajzi/saver-refusal3` turns the warn into a deny whose text names the Haiku readers
+   at L1 and the ready FLASH / `gpt -p` forms at L2/L3 (the file is a protected control file, rule 0b, so only the owner flips it). The
    hits: (a) a `Read` with no `limit` or a `limit` > 300 of a file with more than 300 lines (the
    line count: stat first; a file under 8 KB, a non-text extension, and any stat or read error are
    never a hit; at most 2 MB is read); (b) a `Grep`/`Glob` with no `path`, or a `path` that
@@ -2877,7 +2888,10 @@ on a sub-agent's call). `check(input, {env, home, now, tmpdir})` defaults to `pr
 "saver-guard: this session is at L<n> but runs on Claude. Writing code
 is GLM's job here: run it as glm -p with the brief on stdin (Bash run_in_background). Risk slices (Tier 1) and debugging: glm -p on glm_model (glm-5.4). GLM peak or limit: the owner approves on a card, then run worker --fallback-ok, and the Claude fallback writers pass until the episode ends: bajzi:implementer, bajzi:implementer-risk or bajzi:fixer with model haiku or sonnet stated on the dispatch (never without a model, never opus). Shell writes reach <project>/runtime/ (review briefs, test output). A design doc or spec you author
 yourself: write it under runtime/ (allowed), then have glm -p copy it byte-for-byte to its place
-(cp, then cmp). Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md) and files the owner lists in ~/.claude/bajzi/saver-data-paths are allowed. Owner override: type ! worker --level 0 in the prompt." At L1, and at L3 on a Claude main, the Edit/shell deny is `tableReason` instead (the L1 table, so it promises no card-gated fallback): it names the level, sends code to a headless worker, prints the ready FLASH and `gpt -p` forms (with `{{WORKER_SETTINGS}}` resolved to the real worker-deny settings path), allows .md notes, the owner's data files, `<project>/runtime/`, `~/.claude` and the tmpdir, and states the park rule: GLM down -> GPT, GLM and GPT both down -> the task parks with ONE info card per episode, never a Claude helper, `worker --fallback-ok` opens nothing there. An Agent deny at L1/L3 is `r1Reason` (rule 2); an Agent deny at L2 stays `blockedReason`. Level deny: "saver-guard: only the owner may change the saver level. Ask
+(cp, then cmp). Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md) and files the owner lists in ~/.claude/bajzi/saver-data-paths are allowed. Owner override: type ! worker --level 0 in the prompt." At L1 and at L3 on a Claude main, the Edit/shell deny is `tableReason` instead, without a card-gated fallback.
+At L1 it directs code to `gpt -p` with explicit worker-deny settings (`GPT_MODEL=sol` for simple changes,
+`GPT_MODEL=astra` for programming, high effort at Tier 1); if GPT is unavailable the task parks with
+ONE info card per episode, never a Claude writer. At L3 it names the level, sends code to a headless worker, prints the ready FLASH and `gpt -p` forms (with `{{WORKER_SETTINGS}}` resolved to the real worker-deny settings path), allows .md notes, the owner's data files, `<project>/runtime/`, `~/.claude` and the tmpdir, and states the park rule: GLM down -> GPT, GLM and GPT both down -> the task parks with ONE info card per episode, never a Claude helper, `worker --fallback-ok` opens nothing there. An Agent deny at L1/L3 is `r1Reason` (rule 2); an Agent deny at L2 stays `blockedReason`. Level deny: "saver-guard: only the owner may change the saver level. Ask
 the owner to type ! worker --level <n> in the prompt (it bypasses hooks), or /bajzi:level <n>." Every deny, every Agent/Task dispatch that passes at L1-L3, every refusal-3 warn, one heartbeat per session and every internal error appends a line
 `<ISO-UTC>\tlevel=<word>\tcause=<cause>\t<key>=<value>...` to `<project>/runtime/routing-violations.log`
 (§6.3): the fields that were always there first (`level=`, `cause=`), then the call's keys - `tool=`,
