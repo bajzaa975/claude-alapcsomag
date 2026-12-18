@@ -53,8 +53,8 @@
     QUEUE_TABLE          rendered queue table, inlined into section 8
     RUN_DATE             ISO date of the night this brief was rendered
     CI_TAIL_SH           absolute path of ci-tail.sh beside run.sh in the running plugin copy
-    DELEGATION_TABLE     the six table rows of section 2 "What must ALWAYS be
-                         delegated", from the variant below (L0/L1 or L2/L3)
+    DELEGATION_TABLE     the table rows and dispatch rules of section 2 "What must ALWAYS be
+                         delegated", from the variant below (L0, L1 or L2/L3)
     DELEGATION_MODELS    the model sentence of section 7, same variant
 
     LOCAL_ONLY_RULES     select by LOCAL_ONLY (default 0); copy between the
@@ -139,7 +139,37 @@ there is no Claude fallback.
   summarising tests.
   ```
 
-  DELEGATION VARIANT L0/L1 (the default):
+  DELEGATION VARIANT L1 (Quality):
+
+  DELEGATION_TABLE:
+  ```
+| locate code, explore layout   | Haiku low (Explore/Plan) | paths plus <= 10 lines, no file contents |
+| implement a slice, TDD        | GPT per the rows below | files changed, test counts, <= 15 lines |
+| run tests, lint, read > 300 lines | Haiku low (read only) | counts and failing test names only |
+| review a diff                 | Agent `bajzi:reviewer`, model opus | section 4 verdict, <= 20 lines |
+| fix review findings           | original GPT model and effort (Tier 1: astra high) | changes, <= 10 lines |
+| write a document > 100 lines  | GPT sol medium | path plus <= 5 lines |
+
+**Quality: only GPT writes code.** No Claude writer or GLM fallback. Use the story
+worktree, in the foreground, with the explicit deny file:
+`GPT_MODEL=<sol|astra> GPT_EFFORT=<low|medium|high> gpt -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" "<task>"`.
+Include the worktree and file paths, acceptance criteria, return budget and
+"do the work yourself, never start helper agents" in each task.
+
+- Simplest Tier 2/3 (rename, config, small wiring, test-only): sol low, then astra low after a failed attempt.
+- Real programming Tier 2/3: astra low, then astra medium after a failed attempt. Repo build gate: astra low.
+- Tier 1 or critical build/fix: astra high. Debugging with a repro: astra medium then high; without one: astra high.
+- GPT unreachable or at its limit: do not escalate or merge. Finalize and end
+  `RESULT <id> parked PR#<n or -> review=parked rounds=<n> reason=gpt` for the morning report.
+  ```
+
+  DELEGATION_MODELS:
+  ```
+Keep section 2 routing even if the runner switches from Fable to Opus.
+  Use the normal section 5 squash-merge gate after clean in-story review and green CI.
+  ```
+
+  DELEGATION VARIANT L0 (the default):
 
   DELEGATION_TABLE:
   ```
@@ -159,6 +189,10 @@ Sonnet for implementation, TDD, fixes (`bajzi:implementer`, `bajzi:fixer` where 
   and running or summarising tests.
   ```
 
+  QUALITY / OTHERWISE blocks select L1 / all other levels. The non-L1
+  model policy retains its historical note for byte-compatible renders.
+  GPT_REASON = gpt| only at L1, otherwise empty; WORKER_SETTINGS is the
+  plugin's absolute lib/worker-deny.settings.json path. L1 REVIEWER_MODEL = opus.
   Renderer: substitute every placeholder, then strip this comment. Detecting an
   unsubstituted placeholder is the SKILL's job in PHASE C, before any session is
   launched — deliberately NOT a duty of the story session, which cannot tell a
@@ -235,7 +269,7 @@ to resume. Finishing early and parked is strictly better than late and dead.
 2. **Your output's very last line is the `RESULT` line, alone, exactly:**
 
    ```
-   RESULT <id> <merged|open|parked|blocked> PR#<n or -> review=<pass|parked> rounds=<n> reason=<review|timeout|context|ci|forbidden|merge-forbidden|tests|->
+   RESULT <id> <merged|open|parked|blocked> PR#<n or -> review=<pass|parked> rounds=<n> reason=<review|{{GPT_REASON}}timeout|context|ci|forbidden|merge-forbidden|tests|->
    ```
 
    Every field is defined in section 9, item 5. Nothing follows that line.
@@ -545,12 +579,21 @@ that produces PRs and one that produces CORRECT PRs.
 
 | role        | model                | sees                                  |
 |-------------|----------------------|---------------------------------------|
+<!-- QUALITY -->
+| implementer | GPT (section 2) | the story, the code |
+| reviewer | Agent `bajzi:reviewer`, model opus | the diff and criteria it reads itself |
+| fixer | GPT (section 2) | the findings, the code |
+
+- Dispatch `bajzi:reviewer` with model opus, effort medium for Tier 2/3 only,
+  high for Tier 1 or unknown, on both rounds. No fallback reviewer.
+<!-- OTHERWISE -->
 | implementer | Sonnet (`bajzi:implementer`) | the story, the code           |
 | reviewer    | **`{{REVIEWER_MODEL}}`, ALWAYS** | the diff, and the criteria it reads itself |
 | fixer       | Sonnet (`bajzi:fixer`)       | the findings, the code        |
 
 - The reviewer is **always `{{REVIEWER_MODEL}}`** (the reviewer allow-list's first entry),
   even when `{{MODEL}}` is the same model.
+<!-- END QUALITY -->
   Independence means a separate context that never saw the implementer's
   reasoning — not a different model name. Pass the model explicitly on every
   reviewer dispatch; do not rely on inheriting it.
@@ -877,6 +920,11 @@ report session and the 30-minute supervisor carry them out.
 
 ## 7. Model policy
 
+<!-- QUALITY -->
+- You orchestrate on Fable medium or, after a model limit, Opus medium.
+- {{DELEGATION_MODELS}}
+- State the model and reason on the first line of every dispatch prompt.
+<!-- OTHERWISE -->
 - **You, the orchestrator**, run on `{{MODEL}}`. The runner set this; do not
   attempt to change it.
 - **The reviewer is ALWAYS `{{REVIEWER_MODEL}}`**, on every round, regardless of `{{MODEL}}`
@@ -889,6 +937,7 @@ report session and the 30-minute supervisor carry them out.
   does not apply — route every row through the L1 table (`SAVER-L1.md`): headless
   GLM/GPT workers (its `FLASH`/`G54`/`GPT` commands), reviews on the external
   Kimi path; GLM and GPT both down -> park.
+<!-- END QUALITY -->
 
 ---
 
@@ -961,7 +1010,7 @@ morning cannot use.
 5. **The final line.** The very last line of your output, alone, exactly:
 
    ```
-   RESULT <id> <merged|open|parked|blocked> PR#<n or -> review=<pass|parked> rounds=<n> reason=<review|timeout|context|ci|forbidden|merge-forbidden|tests|->
+   RESULT <id> <merged|open|parked|blocked> PR#<n or -> review=<pass|parked> rounds=<n> reason=<review|{{GPT_REASON}}timeout|context|ci|forbidden|merge-forbidden|tests|->
    ```
 
    - `<id>` is your queue id. `PR#-` when no PR was opened.
@@ -975,6 +1024,10 @@ morning cannot use.
      | token       | when                                                        |
      |-------------|-------------------------------------------------------------|
      | `review`    | blocking findings survived; an unmet `needs:` dependency; an empty or `-` acceptance-criteria cell; a closed decision you would have had to reopen |
+<!-- QUALITY -->
+     | `gpt`       | GPT unreachable or at its limit: park, never substitute a writer |
+<!-- OTHERWISE -->
+<!-- END QUALITY -->
      | `timeout`   | the FINALIZE instant at the top of this brief was reached    |
      | `context`   | the section 2 context threshold fired first                  |
      | `ci`        | the CI wait bound was reached with the run still queued or running |

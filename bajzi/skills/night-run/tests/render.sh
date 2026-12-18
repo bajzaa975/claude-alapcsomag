@@ -183,7 +183,26 @@ BAJZI_SESSION_LEVEL=glm render
 grep -qx 'CLAUDE_BIN="glm"' "$NIGHT_DIR/config.env"
 grep -Fq 'Bash(*gh pr merge*)' "$settings"
 grep -q 'glm -p' "$BRIEF"
-render
+for level in light quality; do
+  BAJZI_SESSION_LEVEL=$level render
+  grep -qx 'CLAUDE_BIN="claude"' "$NIGHT_DIR/config.env"
+  grep -qx 'MODEL="fable"' "$NIGHT_DIR/config.env"
+  [[ $(grep -cx 'STORY_EFFORT="medium"' "$NIGHT_DIR/config.env") == 1 ]]
+  grep -Fq 'Bash(gpt *)' "$settings"
+  grep -Fq 'Bash(gh pr merge * --squash)' "$settings"
+  grep -Fq "gpt -p --permission-mode bypassPermissions --settings \"$(realpath "$skill/../../lib/worker-deny.settings.json")\"" "$BRIEF"
+  grep -Fq 'bajzi:reviewer` with model opus, effort medium' "$BRIEF"
+  grep -Fq 'high for Tier 1 or unknown' "$BRIEF"
+  for phrase in 'sol low' 'astra low' 'astra medium' 'astra high' 'reason=gpt' 'squash-merge'; do
+    grep -Fq "$phrase" "$BRIEF"
+  done
+  if grep -Eq 'glm -p|Sonnet|Kimi|bajzi:(implementer|fixer)|<!-- QUALITY' "$BRIEF"; then exit 1; fi
+  ok "$level: GPT writers, Opus review, merge allowed"
+done
+for level in glm tight claude; do
+  BAJZI_SESSION_LEVEL=$level render
+  if grep -q '^STORY_EFFORT=' "$NIGHT_DIR/config.env" || grep -Fq 'Bash(gpt *)' "$settings"; then exit 1; fi
+done
 grep -qx 'WATCH_TRIAGE=1' "$NIGHT_DIR/config.env"
 grep -qx 'MODEL="claude-fixture"' "$NIGHT_DIR/config.env"
 [[ $(grep -c '^WATCH_MAX_RESTARTS="6"' "$NIGHT_DIR/config.env") == 1 ]]

@@ -127,7 +127,8 @@ test('step 8 is gated on L1-L3 through the shared saver resolver; L0 runs nothin
   const s = flat(step(8));
   has(s, '. "${CLAUDE_PLUGIN_ROOT}/hooks/lib-saver-level.sh"');
   has(s, 'saver_resolve "<BASE>"');
-  has(s, 'light|glm|tight)');
+  has(s, 'light|quality)');
+  has(s, 'glm|tight)');
   has(s, 'L1-L3');
   has(s, 'At L0 nothing in this step runs');
 });
@@ -375,11 +376,11 @@ test('step 8 snippets: the gate prints run/skip per level; the key grep matches 
       cleanEnv({ HOME: posix(home), USERPROFILE: home, CLAUDE_PLUGIN_ROOT: posix(PLUGIN_ROOT) }));
     if (want === null) {
       // Quality (including its legacy alias) never runs GLM preflight.
-      assert.match(r.stdout.trim(), /quality.*: skip step 8$/, `${lvl}: ${r.stderr}`);
+      assert.match(r.stdout.trim(), /^SAVER quality: GPT preflight only$/, `${lvl}: ${r.stderr}`);
     } else assert.strictEqual(r.stdout.trim(), want, `${lvl}: ${r.stderr}`);
   }
 
-  const launch = step8Block((b) => b.includes('command -v'));
+  const launch = step8Block((b) => b.includes('for c in glm worker'));
   const onlyWorker = stubBin(['worker'], 'exit 0');
   assert.strictEqual(bash(`PATH=${binPath(onlyWorker)}\n${launch}`, cleanEnv({})).stdout.trim(), 'BLOCKER: glm not on PATH');
   const both = stubBin(['glm', 'worker'], 'exit 0');
@@ -396,7 +397,7 @@ test('step 8 snippets: the gate prints run/skip per level; the key grep matches 
 
 // A scratch origin + base clone. /usr/bin/git is replaced by `git` (Git Bash has no /usr/bin/git).
 test('step 8 (c) setup clears a registered-but-deleted or unregistered SMOKE-GLM leftover; cleanup removes the worktree', () => {
-  const setup = step8Block((b) => b.includes('worktree add'));
+  const setup = step8Block((b) => b.includes('worktree add') && b.includes('SMOKE-GLM'));
   const cleanup = step8Block((b) => b.includes('worktree remove') && !b.includes('worktree add'));
   const gcfg = path.join(tmp('gcfg'), 'gitconfig');
   fs.writeFileSync(gcfg, '');
@@ -445,4 +446,37 @@ test('GLM smoke launch passes a settings file with only the channel plugins off'
   assert.deepStrictEqual(Object.keys(j).filter((k) => k !== '_comment' && k !== 'enabledPlugins'), []);
   const line = flat(SKILL).split('timeout 1500 glm -p')[1].split('echo "exit=')[0];
   has(line, '--settings "${CLAUDE_PLUGIN_ROOT}/lib/no-channels.settings.json"');
+});
+
+
+test('Quality probes sol low once in a scratch tree, blocks on bad routing or key and cleans up', () => {
+  const base = tmp('quality-base');
+  const night = tmp('quality-night');
+  const probe = step8Block(b => b.includes('command -v gpt'));
+  assert.doesNotMatch(probe, /glm|worker --status|peak/i);
+  const script = probe
+    .replaceAll('<BASE>', posix(base)).replaceAll('<NIGHT_DIR>', posix(night))
+    .replaceAll('origin/<BASE_BRANCH>', 'main');
+  const init = bash(`cd '${posix(base)}' && git init -q -b main && git -c user.email=test@example.invalid -c user.name=Fixture commit -qm smoke --allow-empty`, cleanEnv({}));
+  assert.strictEqual(init.status, 0, init.stderr);
+  const bin = stubBin(['gpt'], `
+    test -f .git && test "$GPT_MODEL:$GPT_EFFORT" = sol:low || exit 99
+    test "$1 $2 $3 $4 $5" = "-p --permission-mode bypassPermissions --settings $CLAUDE_PLUGIN_ROOT/lib/worker-deny.settings.json" || exit 99
+    test "$6 $7" = '--max-turns 1' || exit 99
+    echo "$REPLY"
+    exit "$CODE"`);
+  const env = cleanEnv({ CLAUDE_PLUGIN_ROOT: posix(PLUGIN_ROOT) });
+  const missing = bash(`PATH=${binPath(night)}\n${script}`, env);
+  assert.match(missing.stdout, /BLOCKER: gpt not on PATH/);
+  for (const [code, reply, status, message] of [[0, 'GPT SMOKE OK', 0, /^$/],
+    [0, 'private-output', 1, /BLOCKER: GPT smoke unexpected/],
+    [78, 'private-output', 78, /BLOCKER: set GPT_ROUTER_KEY.*APIKEY/],
+    [64, 'private-output', 64, /BLOCKER: bad GPT_MODEL\/GPT_EFFORT/],
+    [1, 'private-output', 1, /BLOCKER: GPT smoke exit=1/]]) {
+    const r = bash(`PATH=${binPath(bin)}:"$PATH"\n${script}`, { ...env, CODE: String(code), REPLY: reply });
+    assert.strictEqual(r.status, status, r.stdout + r.stderr);
+    assert.match(r.stdout, message);
+    assert.doesNotMatch(r.stdout + r.stderr, /private-output/);
+    assert.ok(!fs.existsSync(path.join(night, 'wt', 'SMOKE-GPT')));
+  }
 });

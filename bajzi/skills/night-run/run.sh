@@ -336,7 +336,14 @@ PERM_MODE=${PERM_MODE:-auto}        # same mode as an interactive session, plus 
 RUN_DATE=${RUN_DATE_ARG:-$(date +%F)}
 RUN_MODE=queue; [ $REPORT_ONLY -eq 1 ] && RUN_MODE=report; [ $SMOKE -eq 1 ] && RUN_MODE=smoke
 STATE=$NIGHT_DIR/state-$RUN_DATE.txt   # THIS RUN's rows: <id> <rc|TOKEN> <ISO time> [reason]
-EXTRA=(--model "$MODEL")
+# Keep a Quality switch across watcher restarts and --report for this run date.
+MODEL_SWITCH=$(awk '$2=="DEFERRED-model" {print $4; exit}' "$STATE" 2>/dev/null)
+if [ "$MODEL" = fable ] && [ -n "$MODEL_SWITCH" ]; then MODEL=opus; fi
+model_args(){
+  EXTRA=(--model "$MODEL")
+  if [ -n "${STORY_EFFORT:-}" ]; then EXTRA+=(--effort "$STORY_EFFORT"); fi
+}
+model_args
 SETSID=$(command -v setsid 2>/dev/null || true)
 # Not cosmetic and no longer optional: the story is exec'd THROUGH setsid so
 # that the backgrounded pid IS the story's session id. Without it there is no
@@ -1164,6 +1171,13 @@ prompt_for(){ # id slug note brief_path deadline_epoch finalize_epoch budget_sec
 "
   fi
   local project_line prepare review_base gate finalize_steps ci_wait pr_field reasons
+  local delegation='Do the story with sub-agents' reviewer=' (the reviewer allow-list)' fixer='a different sub-agent' gpt_reason=''
+  if [ "${MODEL:-}" = fable ] || [ -n "${MODEL_SWITCH:-}" ]; then
+    delegation='Follow the Quality BRIEF delegation table (only gpt -p writes code)'
+    reviewer=' (Agent bajzi:reviewer, model opus)'
+    fixer='the GPT writer'
+    gpt_reason='gpt|'
+  fi
   if [ "$LOCAL_ONLY" = 1 ]; then
     project_line="Project: $PROJECT (local base branch $BASE_BRANCH). This is a LOCAL-ONLY night. Section \"LOCAL-ONLY NIGHT\" of the brief overrides every push, PR, CI, origin and gh instruction. No push, no PR, no CI wait."
     prepare="Continue in the existing worktree; if missing and the branch exists locally, git worktree add $NIGHT_DIR/wt/$1 $br; otherwise git worktree add $NIGHT_DIR/wt/$1 -b $br $BASE_BRANCH."
@@ -1179,6 +1193,7 @@ prompt_for(){ # id slug note brief_path deadline_epoch finalize_epoch budget_sec
     finalize_steps="push, open or update the PR, "; ci_wait=" Wait at most $CI_WAIT_MINUTES minutes for CI in total."; pr_field="PR number"
     reasons="ci = CI was red or never went green, context = you hit your context floor, timeout = you ran out of wall clock, review = the review loop never went green, merge-forbidden = the PR is green but merging is not allowed: the project's rules forbid the night session to merge, or the merge was refused after the base check printed $BASE_BRANCH OPEN (the PR stays open for the morning sweep); a MERGED print = already merged, end merged with reason -; a CLOSED print or another base = the PR was closed or retargeted, end blocked (review=pass) with this reason and name the printed value in the report."
   fi
+  if [ -n "$gpt_reason" ]; then reasons="gpt = GPT unavailable or at limit (park; no substitute writer), $reasons"; fi
   cat <<P
 Invoke the bajzi:autopilot skill first (scope: $PROJECT story $1 only), then read $4 in full and obey it.
 Your hard wall clock cap is $7 seconds: the runner's \`timeout\` kills this session at unix epoch $5 ($(date -d "@$5" '+%F %T %Z')), and SIGKILLs it 60 seconds later. At unix epoch $6 ($(date -d "@$6" '+%F %T %Z')) STOP taking new work and finalize — commit what is green, ${finalize_steps}write the handoff, emit the RESULT line. Compare \`date +%s\` with those two numbers, not a feeling, whenever the brief asks how much time is left.$ci_wait Commit as $GIT_USER_NAME <$GIT_USER_EMAIL> — a fresh worktree may have no git identity, so pin it with \`git -c user.name="\$GIT_AUTHOR_NAME" -c user.email="\$GIT_AUTHOR_EMAIL" commit ...\`.
@@ -1187,13 +1202,13 @@ $4 is the authoritative brief and the reviewer's criteria source. It is read-onl
 $project_line
 Story: $1 — $3
 ${plan_line}Branch: $br in worktree $NIGHT_DIR/wt/$1. $prepare$tsv Never create a worktree in a deployed tree and never use bare git stash.
-Do the story with sub-agents for every heavy step (explore, implement with TDD, run tests, review) so your own context stays small; never read a file over 300 lines yourself.
-End the story with the review-and-fix loop: a FRESH, INDEPENDENT sub-agent on the reviewer model BRIEF section 4 names (the reviewer allow-list) reviews the diff against $review_base (never your summary of it) and returns VERDICT pass|fail with BLOCKING / NON-BLOCKING findings and an EVIDENCE line; a different sub-agent fixes blocking findings; repeat with a new reviewer, at most 2 rounds (round 1 reviews the diff, round 2 verifies the fixes). Zero blocking findings = review-green. Still blocking after round 2, or the same finding twice with no change in the diff -> PARK with reason review; the third round is the owner's call, never yours, and never taken by rewriting a refused brief by hand. Never reach green by deleting or skipping a test, loosening an assertion or lowering a threshold.
+$delegation for every heavy step (explore, implement with TDD, run tests, review) so your own context stays small; never read a file over 300 lines yourself.
+End the story with the review-and-fix loop: a FRESH, INDEPENDENT sub-agent on the reviewer model BRIEF section 4 names$reviewer reviews the diff against $review_base (never your summary of it) and returns VERDICT pass|fail with BLOCKING / NON-BLOCKING findings and an EVIDENCE line; $fixer fixes blocking findings; repeat with a new reviewer, at most 2 rounds (round 1 reviews the diff, round 2 verifies the fixes). Zero blocking findings = review-green. Still blocking after round 2, or the same finding twice with no change in the diff -> PARK with reason review; the third round is the owner's call, never yours, and never taken by rewriting a refused brief by hand. Never reach green by deleting or skipping a test, loosening an assertion or lowering a threshold.
 Whatever your LAST action depends on runs in the FOREGROUND: the final gate and any command whose result you must act on before ending the turn are run without run_in_background; long intermediate runs may still go to the background. A headless session that ends its turn to wait for a background task exits right there, the task is killed, and the RESULT line below is never written.
 $gate
 Watch your own context: at 40% of it stop taking new scope, at 50% finalize — commit what is green, ${finalize_steps}write the handoff and park with reason context.
 Then, in $BASE: append a section for $1 to runtime/AUTOPILOT-REPORT.md ($pr_field, merged or open, tests run and counts, plan / backlog progress, decisions, PARKED/BLOCKED with reasons, what the owner should review), write YOUR OWN per-story handoff at runtime/handoff/night-$1.md (<= 40 lines) and NEVER touch another story's handoff or a shared runtime/handoff/night.md — every other story of tonight is writing its own, record each non-trivial decision in the report, and finish with ONE line in exactly this grammar:
-RESULT $1 <merged|open|parked|blocked> PR#<number or -> review=<pass|parked> rounds=<n> reason=<review|timeout|context|ci|forbidden|tests|merge-forbidden|->
+RESULT $1 <merged|open|parked|blocked> PR#<number or -> review=<pass|parked> rounds=<n> reason=<review|timeout|context|ci|forbidden|tests|${gpt_reason}merge-forbidden|->
 Use reason=- only when the story is merged with nothing to flag; forbidden = a forbidden-zone rule stopped you, tests = a test failure you could not fix, $reasons
 Never ask questions; the owner is asleep. Write everything in English. Exit when done.
 P
@@ -1213,6 +1228,8 @@ run_story(){ # id slug note
   # stop of the night, so a story may never be given a cap that runs past it.
   now=$(date +%s)
   budget=$PER_STORY_TIMEOUT
+  # A model retry still shares the original per-story deadline.
+  if [ -n "${4:-}" ]; then budget=$(( $4 - now )); fi
   if [ -n "$DEADLINE_EPOCH" ]; then
     remain=$(( DEADLINE_EPOCH - now ))
     [ "$remain" -lt "$budget" ] && budget=$remain
@@ -1327,6 +1344,17 @@ run_story(){ # id slug note
   STORY_PID=""; STORY_ID=""; STORY_SID=""
   lock_release   # any rc, after the drain: the session can no longer touch the branch
   classify_result "$id" "$rc" "$LOGS/$id.log"
+  if [ "$MODEL" = fable ] && [ "$CLASS_TOKEN" = DEFERRED-quota ]; then
+    # Not a shared weekly cap. Leave the first attempt non-terminal; re-enter
+    # the normal deadline, liveness and lock checks once, now on Opus.
+    MODEL_SWITCH=$CLASS_REASON
+    record_state "$id" DEFERRED-model "$MODEL_SWITCH"
+    log "MODEL-SWITCH fable->opus ($MODEL_SWITCH) — retry $id and continue on opus"
+    MODEL=opus
+    model_args
+    run_story "$id" "$slug" "$note" "$epoch"
+    return $?
+  fi
   # shellcheck disable=SC2086  # an EMPTY reason must not become an empty argument
   record_state "$id" "$CLASS_TOKEN" $CLASS_REASON
   log "END $id rc=$rc token=$CLASS_TOKEN $(grep -o 'RESULT .*' "$LOGS/$id.log" | tail -1)"
@@ -1403,6 +1431,9 @@ report_deterministic(){ # out
       printf '| %s | %s | %s | %s | %s |\n' "$rid" "$tok" "${iso:--}" "${reason:--}" "${rcline:--}"
     done
     printf '\n## Quota\n\n'
+    if [ -n "$MODEL_SWITCH" ]; then
+      printf 'MODEL-SWITCH fable->opus (%s) — retried on Opus and kept it for the remaining stories.\n' "$MODEL_SWITCH"
+    fi
     if grep -q ' DEFERRED-quota' "$STATE" 2>/dev/null; then
       printf 'The model usage limit cut this night short. These queue lines did NOT run and must be re-queued (their rows are non-terminal on purpose):\n\n'
       awk '$2 ~ /^DEFERRED-quota/ { printf "- `%s` — %s, %s (recorded %s)\n", $1, $2, ($4==""?"reset time unknown":$4), $3 }' "$STATE" 2>/dev/null
@@ -1410,7 +1441,7 @@ report_deterministic(){ # out
         printf '\nNo session was allowed to start before %s (the announced reset plus QUOTA_MARGIN_SEC=%s).\n' \
           "$(date -u -d "@$(quota_until)" +%FT%TZ 2>/dev/null || echo unknown)" "$QUOTA_MARGIN_SEC"
       fi
-    else
+    elif [ -z "$MODEL_SWITCH" ]; then
       printf 'No usage limit was hit tonight.\n'
     fi
     # shellcheck disable=SC2016  # the backticks are markdown code spans
@@ -1446,7 +1477,7 @@ write_report(){ # the deterministic report FIRST, then one fresh session for the
     blocked_needs="BLOCKED-needs (the needs column held no PR number), BLOCKED-needs-unknown (gh could not say whether the dependency PR is merged)"
     dependency=PR
   fi
-  ( exec 9>&-; cd "$BASE" && env -u CLAUDECODE timeout -k 60 1800 "$CLAUDE_BIN" -p "Write the night report for the $PROJECT overnight run of $RUN_DATE. Read these with Bash (change nothing else, except what the 'End of night:' items of section 6a of $BRIEF ask for): $STATE; $LOGS/runner.log; the RESULT lines from grep -h 'RESULT ' $LOGS/*.log; $BASE/runtime/AUTOPILOT-REPORT.md; $BASE/runtime/handoff/night-*.md; $BASE/runtime/DECISIONS.md if present; and $inputs. Write $out in English with: $STATE holds THIS run's rows only, one or more per queue line, as '<id> <rc|TOKEN> <ISO time> [reason]'. A numeric second field is a story that ran and its exit code. Every other second field is a runner-side outcome with the reason in the rest of the line: BLOCKED-queue (malformed queue line), BLOCKED-criteria (the queue line carried no acceptance criteria), $blocked_needs, BLOCKED-brief (the per-story brief could not be rendered, so the story was never launched), BLOCKED-deadline (no time left before the hard deadline), BLOCKED-lock (the external branch lock command failed or timed out, or the story worktree could not be prepared, so the story was never launched), DEFERRED-locked (someone else holds the story branch's external lock, or the story's own leftover lock could not be released; the reason names the holder — re-queue it), DEFERRED-needs (the dependency $dependency was not merged in time), DEFERRED-alive (a session from an earlier pass or an earlier runner was still alive in that story's worktree, so it was not started a second time) and INTERRUPTED (the runner was signalled and killed that story mid-flight — say so, and say the story must be re-queued). When an id has several rows the LAST one is its outcome and the earlier ones are its history. Every id in $STATE is a queue line that MUST appear in the table and in section 4, never be omitted, and so is every id the deterministic '## Stories' table above lists as 'not reached' — those are queue lines the run never got to and they must be re-queued. 1) a one-paragraph summary (stories attempted, merged, open, parked, blocked, plus blocked-before-start); 2) one table row per story: id, result, PR, merged or open, review verdict and rounds, tests run; 3) decisions taken on the owner's behalf; 4) PARKED and BLOCKED items with reasons, naming which floor was hit (review, timeout, context, ci, forbidden, tests or merge-forbidden); 5) any story reported merged or open with reason=review, flagged as a contradiction; 6) LET'S REVIEW THIS TOGETHER in priority order, one numbered line per owner question: '<n>. <question> -> recommended: <answer> (<why, <= 1 sentence>)', all in ONE round; the owner's 'yes' accepts all, 'yes except <n>: <answer>' overrides single rows; 7) worktrees under $NIGHT_DIR/wt that are dirty, unpushed or parked and must be kept; 8) what the add-on rules say comes next, if any. Then read section 6a (add-on rules) of $BRIEF and carry out its 'End of night:' items, if any. Do NOT rewrite or delete what is already in $out — it was written from the state rows and it is the ground truth; APPEND your narrative to it under the heading '## Narrative'. Finish with the line REPORT WRITTEN $out" \
+  ( exec 9>&-; cd "$BASE" && env -u CLAUDECODE timeout -k 60 1800 "$CLAUDE_BIN" -p "Write the night report for the $PROJECT overnight run of $RUN_DATE. Read these with Bash (change nothing else, except what the 'End of night:' items of section 6a of $BRIEF ask for): $STATE; $LOGS/runner.log; the RESULT lines from grep -h 'RESULT ' $LOGS/*.log; $BASE/runtime/AUTOPILOT-REPORT.md; $BASE/runtime/handoff/night-*.md; $BASE/runtime/DECISIONS.md if present; and $inputs. Write $out in English with: $STATE holds THIS run's rows only, one or more per queue line, as '<id> <rc|TOKEN> <ISO time> [reason]'. A numeric second field is a story that ran and its exit code. Every other second field is a runner-side outcome with the reason in the rest of the line: BLOCKED-queue (malformed queue line), BLOCKED-criteria (the queue line carried no acceptance criteria), $blocked_needs, BLOCKED-brief (the per-story brief could not be rendered, so the story was never launched), BLOCKED-deadline (no time left before the hard deadline), BLOCKED-lock (the external branch lock command failed or timed out, or the story worktree could not be prepared, so the story was never launched), DEFERRED-locked (someone else holds the story branch's external lock, or the story's own leftover lock could not be released; the reason names the holder — re-queue it), DEFERRED-needs (the dependency $dependency was not merged in time), DEFERRED-alive (a session from an earlier pass or an earlier runner was still alive in that story's worktree, so it was not started a second time) and INTERRUPTED (the runner was signalled and killed that story mid-flight — say so, and say the story must be re-queued). When an id has several rows the LAST one is its outcome and the earlier ones are its history. Every id in $STATE is a queue line that MUST appear in the table and in section 4, never be omitted, and so is every id the deterministic '## Stories' table above lists as 'not reached' — those are queue lines the run never got to and they must be re-queued. 1) a one-paragraph summary (stories attempted, merged, open, parked, blocked, plus blocked-before-start); 2) one table row per story: id, result, PR, merged or open, review verdict and rounds, tests run; 3) decisions taken on the owner's behalf; 4) PARKED and BLOCKED items with reasons, naming which floor was hit (review, timeout, context, ci, forbidden, tests, gpt or merge-forbidden); 5) any story reported merged or open with reason=review, flagged as a contradiction; 6) LET'S REVIEW THIS TOGETHER in priority order, one numbered line per owner question: '<n>. <question> -> recommended: <answer> (<why, <= 1 sentence>)', all in ONE round; the owner's 'yes' accepts all, 'yes except <n>: <answer>' overrides single rows; 7) worktrees under $NIGHT_DIR/wt that are dirty, unpushed or parked and must be kept; 8) what the add-on rules say comes next, if any. Then read section 6a (add-on rules) of $BRIEF and carry out its 'End of night:' items, if any. Do NOT rewrite or delete what is already in $out — it was written from the state rows and it is the ground truth; APPEND your narrative to it under the heading '## Narrative'. Finish with the line REPORT WRITTEN $out" \
       --permission-mode "$PERM_MODE" "${EXTRA[@]}" --output-format text </dev/null ) >"$LOGS/report.log" 2>&1 &
   # BACKGROUNDED AND POLLED, exactly like a story: this session may run for up
   # to 1800 s, and in the foreground the runner beat NOT ONCE in that window —

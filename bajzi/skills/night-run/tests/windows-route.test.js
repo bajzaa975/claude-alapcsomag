@@ -27,7 +27,7 @@ test('Windows PHASE E reads hold.log before the runner check; exit codes 6, 7 an
 });
 
 test('launcher answers: mode and who-starts mappings, never re-ask', () => {
-  assert.match(skill, /mode: Claude\|Mix\|GLM` -> saver L0\|L2\|L3/);
+  assert.match(skill, /mode: Claude\|Quality\|Mix\|GLM` -> saver L0\|L1\|L2\|L3/);
   assert.ok(skill.includes('`who starts: Claude after my go` -> PHASE E launches on the owner\'s go'));
   assert.ok(skill.includes('`who starts: me, with the Start button` -> PHASE E hands the launch command'));
   assert.ok(skill.includes('NEVER re-ask'));

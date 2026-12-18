@@ -119,7 +119,8 @@ def judgment(inputs, rules):
     return list(dict.fromkeys(floor + j['deny'])), j['allow']
 
 
-def edit_config(path, c, glm, hours):
+def edit_config(path, c, variant, hours):
+    glm = variant == 'L2/L3'
     lines = path.read_text().splitlines()
     switches = ('WATCH_TRIAGE', 'SUPERVISE')
     off = '# off: triage and supervisor run on Claude only (supervise.sh scrubs the router env), a GLM night runs without them'
@@ -136,7 +137,8 @@ def edit_config(path, c, glm, hours):
 
     c['WATCH_MAX_RESTARTS'] = str(max(2, math.ceil(hours / 12)))
     c['CLAUDE_BIN'] = 'glm' if glm else 'claude'
-    c['MODEL'] = 'opus' if glm else c['REVIEWER_MODEL']
+    c['MODEL'] = {'L0': c['REVIEWER_MODEL'], 'L1': 'fable', 'L2/L3': 'opus'}[variant]
+    replace('STORY_EFFORT', 'STORY_EFFORT="medium"' if variant == 'L1' else None)
     for key in ('WATCH_MAX_RESTARTS', 'CLAUDE_BIN', 'MODEL'):
         note = f'   # max(2, ceil(run_hours / 12)), run_hours={hours:.2f}' if key == 'WATCH_MAX_RESTARTS' else ''
         replace(key, f'{key}="{c[key]}"' + note)
@@ -187,7 +189,7 @@ def fill(src, values, permitted=()):
     return src
 
 
-def render_prompts(stage, c, rules, inputs, glm):
+def render_prompts(stage, c, rules, inputs, variant):
     night = c['NIGHT_DIR']
     runner = SKILL / 'run.sh'
     launch = stage / 'launch.sh'
@@ -219,7 +221,12 @@ def render_prompts(stage, c, rules, inputs, glm):
         section = comment.split('  ' + variant, 1)[1]
         section = re.split(r'^  \w+ VARIANT ', section, flags=re.M)[0]
         return section.split(f'  {key}:\n  ```\n', 1)[1].split('\n  ```', 1)[0]
-    variant = 'DELEGATION VARIANT ' + ('L2/L3' if glm else 'L0/L1')
+    quality = variant == 'L1'
+    # Select the role and policy passages before inserting any project text.
+    src = re.sub(r'^<!-- QUALITY -->\n(.*?)^<!-- OTHERWISE -->\n(.*?)^<!-- END QUALITY -->\n',
+                 lambda m: m[1] if quality else m[2], src, flags=re.M | re.S)
+    src = src.replace('{{GPT_REASON}}', 'gpt|' if quality else '')
+    variant = 'DELEGATION VARIANT ' + variant + ' '
     for k in ('DELEGATION_TABLE', 'DELEGATION_MODELS'):
         src = src.replace('{{%s}}' % k, block(variant, k))
     src = src.replace('{{LOCAL_ONLY_RULES}}', block('LOCAL_ONLY VARIANT ' + c['LOCAL_ONLY'], 'LOCAL_ONLY_RULES'))
@@ -235,13 +242,16 @@ def render_prompts(stage, c, rules, inputs, glm):
     remaining = ('STORY_DEADLINE_EPOCH', 'STORY_FINALIZE_EPOCH', 'CI_WAIT_MINUTES', 'GIT_USER_NAME', 'GIT_USER_EMAIL')
     keys = ('PROJECT', 'REPO', 'BASE', 'BASE_BRANCH', 'BRANCH_PREFIX', 'NIGHT_DIR', 'MODEL',
             'REQUIRED_CHECK', 'PER_STORY_TIMEOUT', 'BRANCH_NAMESPACE', 'RUN_DATE', 'REVIEWER_MODEL', 'CI_TAIL_SH')
-    body = fill(brief.read_text(), {k: c[k] for k in keys}, remaining)
+    values = {k: c[k] for k in keys}
+    if quality:
+        values.update(REVIEWER_MODEL='opus', WORKER_SETTINGS=str(SKILL.parents[1] / 'lib/worker-deny.settings.json'))
+    body = fill(brief.read_text(), values, remaining)
     if not body.lstrip().startswith('# ' + c['PROJECT'] + ' night run'):
         raise ValueError('BRIEF header missing after comment strip')
     brief.write_text(body)
 
 
-def render_settings(stage, c, md, denies, addon, glm):
+def render_settings(stage, c, md, denies, addon, variant):
     night, base, local = c['NIGHT_DIR'], c['BASE'], c['LOCAL_ONLY']
     settings = json.loads((TEMPLATES / 'settings.local.json.tmpl').read_text())
     settings['_comment_placeholders'] = fill(settings['_comment_placeholders'], c)
@@ -251,6 +261,12 @@ def render_settings(stage, c, md, denies, addon, glm):
         for rule in perms[key]:
             if rule.startswith('<addon-allow:') or any(marker in rule for marker in (
                     '<PR number ', '<absolute path of the deployed tree', '<one Edit line ')):
+                continue
+            if rule.startswith('<quality-allow: '):
+                if variant != 'L1':
+                    continue
+                rule = rule[len('<quality-allow: '):-1]
+            if variant == 'L1' and rule in ('Bash(glm *)', 'Bash(worker --usage*)', 'Bash(worker --status*)'):
                 continue
             if rule.startswith('<local-only-allow: '):
                 if local != '1':
@@ -272,7 +288,7 @@ def render_settings(stage, c, md, denies, addon, glm):
     run(*PY, HERE / 'check.py', out, base, night, md, *branch, addon, local)
     if status.startswith('docker: denied') and re.search(r'(?m)^\s*-\s*docker:\s*`?allowed', md.read_text()):
         raise ValueError('DOCKER RULE MISMATCH: expected docker: allowed, container prefix <prefix>')
-    if glm:
+    if variant == 'L2/L3':
         run(*PY, HERE / 'glm_deny.py', out)
     if not set(denies).issubset(json.loads(out.read_text())['permissions']['deny']):
         raise ValueError('missing required deny')
@@ -315,14 +331,14 @@ def main():
         rendered.write_text(''.join(r + '\n' for r in allows))
         level = run('bash', '-c', '. "$1" && CLAUDE_PROJECT_DIR= saver_resolve "$2" && printf %s "$SAVER_LEVEL"',
                     'render', HOOKS / 'lib-saver-level.sh', c['BASE'])
-        glm = level in ('glm', 'tight')
+        variant = {'light': 'L1', 'quality': 'L1', 'glm': 'L2/L3', 'tight': 'L2/L3'}.get(level, 'L0')
         c.update(DEADLINE=args.deadline, RUN_DATE=args.date, CI_TAIL_SH=str(SKILL / 'ci-tail.sh'),
                  RUN_SH=str(SKILL / 'run.sh'), REVIEWER_MODEL=run('node', HOOKS / 'node/lib/reviewer-models.js', '--first'))
         hours = (deadline.timestamp() - dt.datetime.now().timestamp()) / 3600
-        (stage / 'config.env').write_text(edit_config(path, c, glm, hours))
+        (stage / 'config.env').write_text(edit_config(path, c, variant, hours))
         (stage / 'config.env').chmod(path.stat().st_mode & 0o777)
-        render_prompts(stage, c, rules, inputs, glm)
-        status = render_settings(stage, c, md, denies, rendered, glm)
+        render_prompts(stage, c, rules, inputs, variant)
+        status = render_settings(stage, c, md, denies, rendered, variant)
         (night / 'logs').mkdir(exist_ok=True)
         files = ['config.env', 'launch.sh', 'WATCHER-BRIEF.md', 'SUPERVISE-PROMPT.md',
                  'supervise.settings.json', 'settings.local.json', 'BRIEF.md', 'render-base.sha', 'allow-rendered.txt']

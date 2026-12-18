@@ -288,10 +288,10 @@ test('PHASE C config.env render at L2/L3: CLAUDE_BIN glm, MODEL opus, triage and
   has(c, '# off: triage and supervisor run on Claude only (supervise.sh scrubs the router env), a GLM night runs without them');
 });
 
-test('PHASE C BRIEF render: GLM delegation variant at L2/L3, Claude-tier variant at L0/L1', () => {
+test('PHASE C BRIEF render: three delegation variants', () => {
   const c = flat(phase('## PHASE C', '## PHASE D'));
   has(c, '`{{DELEGATION_TABLE}}` and `{{DELEGATION_MODELS}}`');
-  has(c, 'GLM variant at L2/L3, Claude-tier variant at L0/L1');
+  has(c, 'GLM variant at L2/L3, Quality variant at L1, Claude-tier variant at L0');
 });
 
 test('PHASE D gate at L2/L3: two BLOCKER greps and the 06:00 UTC deadline check', () => {
@@ -303,10 +303,10 @@ test('PHASE D gate at L2/L3: two BLOCKER greps and the 06:00 UTC deadline check'
   has(d, 'the deadline in UTC and in local time');
 });
 
-test('BRIEF.md.tmpl: GLM variant names glm -p, L0/L1 variant keeps Haiku/Sonnet, body uses the placeholders', () => {
+test('BRIEF.md.tmpl: GLM variant names glm -p, L0 variant keeps Haiku/Sonnet, body uses the placeholders', () => {
   const head = BRIEF.slice(0, BRIEF.indexOf('\n-->'));
-  const g = flat(head.split('DELEGATION VARIANT L2/L3')[1].split('DELEGATION VARIANT L0/L1')[0]);
-  const l = flat(head.split('DELEGATION VARIANT L0/L1')[1]);
+  const g = flat(head.split('DELEGATION VARIANT L2/L3')[1].split('DELEGATION VARIANT L1 ')[0]);
+  const l = flat(head.split('DELEGATION VARIANT L0 ')[1]);
   has(g, 'glm -p --model haiku');
   has(g, '| implement a slice, TDD | `glm -p`');
   has(g, '{{BASE}}/runtime/review-queue/<id>.md');
@@ -317,7 +317,7 @@ test('BRIEF.md.tmpl: GLM variant names glm -p, L0/L1 variant keeps Haiku/Sonnet,
   has(l, 'and documents over 100 lines; `{{MODEL}}` only for a judgment call');
   const body = BRIEF.slice(BRIEF.indexOf('\n-->'));
   assert.strictEqual(body.split('{{DELEGATION_TABLE}}').length, 2);
-  assert.strictEqual(body.split('{{DELEGATION_MODELS}}').length, 2);
+  assert.strictEqual(body.split('{{DELEGATION_MODELS}}').length, 3); // Quality and default policy passages
   assert.ok(!/\| Haiku /.test(body), 'no hard-coded Haiku row left in the body');
 });
 
@@ -331,7 +331,7 @@ test('config.env.tmpl documents CLAUDE_BIN next to MODEL', () => {
 // ---- nr-glm-night round 1 ----
 const variant = (name, level) => {   // the documented rule: lines strictly between the two fence lines, joined by \n, no trailing newline
   const head = BRIEF.slice(0, BRIEF.indexOf('\n-->'));
-  const part = level === 'glm' ? head.split('DELEGATION VARIANT L2/L3')[1].split('DELEGATION VARIANT L0/L1')[0] : head.split('DELEGATION VARIANT L0/L1')[1];
+  const part = level === 'glm' ? head.split('DELEGATION VARIANT L2/L3')[1].split('DELEGATION VARIANT L1 ')[0] : head.split('DELEGATION VARIANT L0 ')[1];
   const lines = part.split('\n');
   const at = lines.findIndex((l) => l.trim() === `${name}:`);
   assert.ok(at >= 0, name);
@@ -360,6 +360,10 @@ test('PHASE C sets the four config.env keys at EVERY level: replace an uncomment
 test('PHASE D at L0/L1 refuses a config.env that still holds CLAUDE_BIN="glm"', () => {
   const d = flat(phase('## PHASE D', '## PHASE E'));
   has(d, 'At L0/L1 only');
+  has(d, 'At L1 only');
+  has(d, `grep -Fq 'gpt -p' <NIGHT_DIR>/BRIEF.md`);
+  has(d, `grep -qx 'MODEL="fable"'`);
+  has(d, `grep -qx 'STORY_EFFORT="medium"'`);
   has(d, "BLOCKER when `grep -qx 'CLAUDE_BIN=\"glm\"' <NIGHT_DIR>/config.env` succeeds");
 });
 
@@ -386,7 +390,7 @@ test('GLM variant: absolute queue file under BASE with the rq header and status 
 
 test('GLM variant: the story ends with a RESULT line that is valid under the section 9 grammar', () => {
   const body = BRIEF.slice(BRIEF.indexOf('\n-->'));
-  const gram = body.match(/^ {3}RESULT <id> <([a-z|]+)> PR#<n or -> review=<([a-z|]+)> rounds=<n> reason=<([a-z|-]+)>$/m);
+  const gram = body.replaceAll('{{GPT_REASON}}', '').match(/^ {3}RESULT <id> <([a-z|]+)> PR#<n or -> review=<([a-z|]+)> rounds=<n> reason=<([a-z|-]+)>$/m);
   assert.ok(gram, 'grammar line');
   const [states, reviews, reasons] = gram.slice(1).map((x) => x.split('|'));
   const m = flat(GLM_TABLE).match(/RESULT <id> (\S+) PR#<n or -> review=([a-z]+) rounds=0 reason=([a-z-]+)/);
@@ -433,9 +437,10 @@ test('peak check parses the deadline as LOCAL time: TZ-independent result', () =
   has(d, 'append the local offset (`date +%z`, e.g. `2026-10-07 04:30 +0900`) to `<deadline>`');
 });
 
-test('L0/L1 variant extracted by the documented rule reproduces the Claude-tier text around both placeholders', () => {
+test('L0 variant extracted by the documented rule reproduces the Claude-tier text around both placeholders', () => {
   has(flat(phase('## PHASE C', '## PHASE D')), "the lines strictly between the two fence lines, joined with a single newline, no trailing newline, and the closing fence's indent is not part of it");
   const body = BRIEF.slice(BRIEF.indexOf('\n-->'))
+    .replace(/<!-- QUALITY -->[\s\S]*?<!-- OTHERWISE -->\n/g, '').replaceAll('<!-- END QUALITY -->\n', '')
     .replace('{{DELEGATION_TABLE}}', variant('DELEGATION_TABLE', 'l0'))
     .replace('{{DELEGATION_MODELS}}', variant('DELEGATION_MODELS', 'l0'));
   has(body, [

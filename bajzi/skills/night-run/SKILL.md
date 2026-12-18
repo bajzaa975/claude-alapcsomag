@@ -73,7 +73,7 @@ Text after ` -- ` in the arguments is the owner's answers from a launcher (e.g. 
 orchestrator app's Night-run wizard). Use them as given and NEVER re-ask them:
 
 - `length: Claude recommends[, at most N h (GLM peak)]` -> propose hours within N; `hours:<n>` stays the arg.
-- `mode: Claude|Mix|GLM` -> saver L0|L2|L3.
+- `mode: Claude|Quality|Mix|GLM` -> saver L0|L1|L2|L3.
 - `final Opus review: yes|no`.
 - `who starts: Claude after my go` -> PHASE E launches on the owner's go;
   `who starts: me, with the Start button` -> PHASE E hands the launch command to the owner as
@@ -435,17 +435,47 @@ only where the `owner/name` value is wanted. There is no third spelling.
    prefix as the hit. `USER SETTINGS NOT PARSED: <file>: <error>` is reported at the gate, not
    fatal; the other file is still checked. Never recommend a bracket class. Never edit the
    user's settings yourself; the owner does.
-8. **Saver level: GLM preflight, only at L1-L3.** Resolve the level with the resolver the bajzi
+8. **Saver level: provider preflight, only at L1-L3.** Resolve the level with the resolver the bajzi
    hooks share (`CC_WORKER_MODE`, else `<BASE>/runtime/worker-mode` (the repo default: a night session runs in its own dir, so it applies only where that dir holds the file), else `~/.claude/worker-mode`, forced to `tight` on a
    non-Anthropic `ANTHROPIC_BASE_URL`):
 
    ```bash
    . "${CLAUDE_PLUGIN_ROOT}/hooks/lib-saver-level.sh"; CLAUDE_PROJECT_DIR= saver_resolve "<BASE>"
-   case "$SAVER_LEVEL" in light|glm|tight) echo "SAVER $SAVER_LEVEL: run step 8" ;; *) echo "SAVER L0 ($SAVER_LEVEL): skip step 8" ;; esac
+   case "$SAVER_LEVEL" in
+     light|quality) echo "SAVER $SAVER_LEVEL: GPT preflight only" ;;
+     glm|tight) echo "SAVER $SAVER_LEVEL: run step 8" ;;
+     *) echo "SAVER L0 ($SAVER_LEVEL): skip step 8" ;;
+   esac
    ```
 
-   At L0 nothing in this step runs (an unknown word counts as L0, as in `day-run-mode.sh`). At
-   L1-L3 (`light`/`glm`/`tight`) the night dispatches work to `glm`, so prove it can work:
+   At L0 nothing in this step runs (an unknown word counts as L0, as in `day-run-mode.sh`).
+
+   **L1 only (Quality, `quality` or `light`): GPT preflight.** Skip the GLM launchers,
+   worker key check, GLM smoke and peak gate. Run this one-turn sol low probe on the
+   night machine. For LOCAL_ONLY=1 substitute `<BASE_BRANCH>` for `origin/<BASE_BRANCH>`.
+   Never print a key or raw router output. A nonzero exit is a BLOCKER (exit 78 = no key;
+   exit 64 = bad GPT_MODEL/GPT_EFFORT); fix and retry before planning. After success go to step 9.
+
+   ```bash
+   (
+     command -v gpt >/dev/null || { echo "BLOCKER: gpt not on PATH; run bash ${CLAUDE_PLUGIN_ROOT}/bin/install.sh"; exit 1; }
+     wt="<NIGHT_DIR>/wt/SMOKE-GPT"
+     /usr/bin/git -C "<BASE>" worktree add -q --detach "$wt" origin/<BASE_BRANCH> || exit 1
+     trap '/usr/bin/git -C "<BASE>" worktree remove --force "$wt" || exit 1' EXIT
+     prompt=$(cat "${CLAUDE_PLUGIN_ROOT}/skills/night-run/templates/GPT-SMOKE-PROMPT.md.tmpl") || exit 1
+     reply=$(cd "$wt" && GPT_MODEL=sol GPT_EFFORT=low timeout 300 gpt -p --permission-mode bypassPermissions --settings "${CLAUDE_PLUGIN_ROOT}/lib/worker-deny.settings.json" --max-turns 1 --output-format text "$prompt" 2>/dev/null)
+     rc=$?
+     case "$rc" in
+       0) [ "$reply" = 'GPT SMOKE OK' ] && exit 0; echo 'BLOCKER: GPT smoke unexpected reply'; exit 1 ;;
+       78) echo 'BLOCKER: set GPT_ROUTER_KEY in the environment or ~/.claude/cc-router.env, or APIKEY in ~/.config/ccr-gpt/config.json (GPT_ROUTER_CONFIG override)' ;;
+       64) echo 'BLOCKER: bad GPT_MODEL/GPT_EFFORT' ;;
+       *) echo "BLOCKER: GPT smoke exit=$rc; check router connectivity and quota" ;;
+     esac
+     exit "$rc"
+   )
+   ```
+
+   **L2/L3 only (`glm`/`tight`): GLM preflight (a)-(c).**
 
    **(a) Launchers.** Any line is a BLOCKER with the fix
    `bash "${CLAUDE_PLUGIN_ROOT}/bin/install.sh"` (print it with the plugin root resolved);
@@ -723,12 +753,17 @@ Write the `# off:` line and the two `# was-` lines once, saving the owner's prev
 entry (the reviewer allow-list id is not reachable on GLM; `{{REVIEWER_MODEL}}` in BRIEF.md is
 unchanged and the review is queued instead, below).
 
-At L0/L1 set `CLAUDE_BIN="claude"` and `MODEL="<reviewer allow-list entry [0]>"` (the `--first` read
-PHASE A step 0 wrote), and for triage and supervisor, ONLY when the `# off:` marker line is present (the GLM render's), delete the `WATCH_TRIAGE="0"` / `SUPERVISE="0"` lines and the `# off:` line
+At L0 set `CLAUDE_BIN="claude"` and `MODEL="<reviewer allow-list entry [0]>"` (the `--first` read
+PHASE A step 0 wrote). At L1 set `CLAUDE_BIN="claude"`, `MODEL="fable"` and `STORY_EFFORT="medium"`;
+remove the STORY_EFFORT override at every other level. Only L1 renders `Bash(gpt *)` in the allowlist;
+keep `gh pr merge` as at L0. At L0/L1 for triage and supervisor, ONLY when the `# off:` marker line is present (the GLM render's), delete the `WATCH_TRIAGE="0"` / `SUPERVISE="0"` lines and the `# off:` line
 the L2/L3 render added, put back each `# was-` line that is not `none` as the owner's own line, then delete the `# was-` lines. Without the `# off:` marker leave both keys exactly as they are (they are the owner's own).
 
-The BRIEF.md render below takes the GLM delegation variant at L2/L3 and the Claude-tier variant at
-L0/L1.
+The BRIEF.md render takes the Quality variant at L1: GPT writers with the worker deny settings,
+`bajzi:reviewer` model opus (medium for Tier 2/3, high for Tier 1 or unknown), then the L0 merge flow.
+If GPT is unavailable or at limit, park with `reason=gpt`; never substitute a Claude writer.
+A Fable session/model limit switches the runner to Opus for one immediate retry and the remaining
+stories. Weekly limits still stop the run.
 
 At L2/L3 only, after the rules check and before `supervise.settings.json`, `render/glm_deny.py`
 must strip every `gh pr merge` allow rule and deny `"Bash(gh pr merge:*)", "Bash(*gh pr merge*)"`.
@@ -798,11 +833,11 @@ must strip every `gh pr merge` allow rule and deny `"Bash(gh pr merge:*)", "Bash
   verbatim, in `ADDON_SKILLS` order, joined with one blank line — exactly
   `(no add-on rules)` when there is none (see "Add-on skills");
   `{{RUN_DATE}}` is `date +%F` of the night being planned;
-  `{{REVIEWER_MODEL}}` is entry [0] of the reviewer allow-list (the `--first` read above);
+  `{{REVIEWER_MODEL}}` is `opus` at L1, otherwise entry [0] of the reviewer allow-list (the `--first` read above);
   `{{CI_TAIL_SH}}` = the absolute path of `ci-tail.sh` beside `run.sh` in the plugin copy that is running (`$(dirname "$RUN_SH")/ci-tail.sh`, `RUN_SH` as resolved for launch.sh);
   `{{DELEGATION_TABLE}}` and `{{DELEGATION_MODELS}}` are the two blocks of the `DELEGATION
-  VARIANT` section in the template's opening comment (GLM variant at L2/L3, Claude-tier variant at
-  L0/L1; the level is the one PHASE A step 8 resolved): the block is the lines strictly between the two fence lines, joined with a single newline, no trailing newline, and the closing fence's indent is not part of it
+  VARIANT` section in the template's opening comment (GLM variant at L2/L3, Quality variant at L1, Claude-tier variant at
+  L0; the level is the one PHASE A step 8 resolved): the block is the lines strictly between the two fence lines, joined with a single newline, no trailing newline, and the closing fence's indent is not part of it
   (the indent of continuation lines inside the block is part of it); copy it verbatim,
   and substitute these two FIRST, so the `{{MODEL}}` inside them is filled by the same pass;
   `{{QUEUE_TABLE}}` is the ordered queue as a markdown table whose header row is exactly
@@ -1047,6 +1082,10 @@ for hours while the owner sleeps, so the gate is not optional. Show:
    evidence queued in `<BASE>/runtime/review-queue/<id>.md` (header and `status: open` line written by the story; no ledger
    line), never merged, and that nothing is merged unattended; this replaces the "Opus review-and-fix loop" line
    of item 2 at L2/L3. Triage and the supervisor are off (`WATCH_TRIAGE="0"`, `SUPERVISE="0"`).
+11. **At L1 only**, BLOCKER unless `grep -Fq 'gpt -p' <NIGHT_DIR>/BRIEF.md`,
+    `grep -qx 'MODEL="fable"' <NIGHT_DIR>/config.env` and `grep -qx 'STORY_EFFORT="medium"' <NIGHT_DIR>/config.env`
+    all succeed and the settings allow `Bash(gpt *)`. Fix: re-run PHASE C.
+
 The owner approves or edits once. Then, on the owner's go, run PHASE E yourself.
 
 ## PHASE E — Launch (you run it, on the owner's go)
@@ -1267,6 +1306,9 @@ unpushed or parked.
 **Review order by reversibility.** List `Door: one-way` PRs first in the review order and quote each
 PR's `Door:` and `Blast radius:` lines next to it in the report. A PR body missing the lines is listed
 as `Door: unknown` and treated like one-way; never guess the value.
+
+**Quality night (L1).** List every `parked` story with `reason=gpt` for retry. Include the runner's
+`MODEL-SWITCH fable->opus` line once if present; a switch changes only the orchestrator.
 
 **List the night's open review-queue items (a GLM night, L2/L3).** Every story of such a night leaves its
 review in `<BASE>/runtime/review-queue/<id>.md` and its PR open; `<BASE>` is the `config.env` value. Run
