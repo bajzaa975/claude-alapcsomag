@@ -4,7 +4,12 @@ set -eu
 . "$(dirname "$0")/lib.sh"
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
+# Start like a scrubbed night launcher, without day-run or worker-mode files.
+export HOME="$t/home" SAVER_GUARD="$NR_SKILL_DIR/../../hooks/node/saver-guard.js"
+mkdir -p "$HOME"
+unset CC_WORKER_MODE CC_WORKER_MODE_FILE CC_GPT_BUILDER BAJZI_SESSION_LEVEL CLAUDE_PROJECT_DIR ANTHROPIC_BASE_URL
 nr_make_base "$t/base"
+mkdir -p "$t/base/runtime"
 cat >"$t/claude" <<'FAKE'
 #!/usr/bin/env bash
 set -eu
@@ -18,10 +23,29 @@ case "$prompt" in
   *'Story: Q2 '*) id=Q2 ;;
   *) exit 2 ;;
 esac
-printf '%s\n' "$id" >>"$CALLS.ids"
 if [[ $* == *'--effort medium'* ]]; then
   [[ $prompt == *'gpt -p'* && $prompt == *'gpt|merge-forbidden'* ]] || exit 2
+  node <<'JS'
+const assert = require('node:assert/strict');
+const { check } = require(process.env.SAVER_GUARD);
+assert.equal(process.env.CC_WORKER_MODE, 'quality');
+// The fixture checkout lives under /tmp, normally an exempt write target.
+const opts = { tmpdir: process.env.HOME + '/tmp', posixTmp: '' };
+for (const [tool_name, tool_input, rule] of [
+  ['Agent', { subagent_type: 'bajzi:implementer', model: 'sonnet' }, 'r1-agent'],
+  ['Edit', { file_path: process.cwd() + '/app.js' }, 'r2-edit'],
+]) {
+  const result = check({ cwd: process.cwd(), tool_name, tool_input }, opts);
+  assert.equal(result?.kind, 'deny');
+  assert.equal(result.rule, 'saver-guard');
+  const log = require('node:fs').readFileSync('runtime/routing-violations.log', 'utf8');
+  assert.ok(log.trimEnd().split('\n').at(-1).split('\t').includes(`rule=${rule}`));
+}
+JS
+else
+  [[ ! -v CC_WORKER_MODE ]] || exit 2
 fi
+printf '%s\n' "$id" >>"$CALLS.ids"
 if [[ $* == *'--model fable'* || ${LIMIT:-} == repeated ]]; then
   printf "You've hit your %s limit · resets unknown\n" "$LIMIT"
   exit 1

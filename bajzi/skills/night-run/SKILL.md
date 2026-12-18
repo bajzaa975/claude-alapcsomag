@@ -1131,7 +1131,8 @@ strips the launching session's provider and session env (the set `supervise.sh` 
 `ANTHROPIC_*`, `CC_ROUTER_*`, `CC_WORKER_MODE`, the session identity, `BAJZI_SESSION_LEVEL`,
 `BAJZI_SPLIT`, `BAJZI_SANDBOX`), so the runner and its stories do not inherit it;
 starts `run.sh` with `setsid nohup`, stdin from `/dev/null`, output to `logs/console.log`;
-shows the first `runner.log` lines. A plain `cp` of the settings would replace the owner's
+shows the first `runner.log` lines. At L1 only, `run.sh` sets `CC_WORKER_MODE=quality` for each story,
+including Opus retries, so the saver guard applies without day-run mode. A plain `cp` of the settings would replace the owner's
 project settings silently, which is why the backup comes first.
 
 > **Success:** `ls` lists `settings.local.json`, plus a `settings.local.json.pre-night-<stamp>`

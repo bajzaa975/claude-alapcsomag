@@ -336,6 +336,10 @@ PERM_MODE=${PERM_MODE:-auto}        # same mode as an interactive session, plus 
 RUN_DATE=${RUN_DATE_ARG:-$(date +%F)}
 RUN_MODE=queue; [ $REPORT_ONLY -eq 1 ] && RUN_MODE=report; [ $SMOKE -eq 1 ] && RUN_MODE=smoke
 STATE=$NIGHT_DIR/state-$RUN_DATE.txt   # THIS RUN's rows: <id> <rc|TOKEN> <ISO time> [reason]
+# Only Quality renders Fable with a story effort. Pin its guard for stories
+# only, before a saved or live switch to Opus changes MODEL.
+STORY_ENV=()
+if [ "$MODEL" = fable ] && [ "${STORY_EFFORT:-}" = medium ]; then STORY_ENV+=(CC_WORKER_MODE=quality); fi
 # Keep a Quality switch across watcher restarts and --report for this run date.
 MODEL_SWITCH=$(awk '$2=="DEFERRED-model" {print $4; exit}' "$STATE" 2>/dev/null)
 if [ "$MODEL" = fable ] && [ -n "$MODEL_SWITCH" ]; then MODEL=opus; fi
@@ -1319,7 +1323,7 @@ run_story(){ # id slug note
   # A known --session-id per story: once the session is drained its (possibly non-closed) status record is listed in
   # tick-sids, so the watcher does not count a killed story as a live session in BASE.
   story_uuid=$(uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null)
-  ( exec 9>&-; cd "$BASE" && exec env -u CLAUDECODE BAJZI_NIGHT_STORY=1 \
+  ( exec 9>&-; cd "$BASE" && exec env -u CLAUDECODE "${STORY_ENV[@]}" BAJZI_NIGHT_STORY=1 \
       STORY_DEADLINE_EPOCH="$epoch" STORY_FINALIZE_EPOCH="$finalize" CI_WAIT_MINUTES="$CI_WAIT_MINUTES" \
       GIT_USER_NAME="$GIT_USER_NAME" GIT_USER_EMAIL="$GIT_USER_EMAIL" \
       GIT_AUTHOR_NAME="$GIT_USER_NAME" GIT_AUTHOR_EMAIL="$GIT_USER_EMAIL" \

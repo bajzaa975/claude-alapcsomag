@@ -26,7 +26,7 @@ argument you pass to it or to git (`"<slice-id>"`); `FC` refuses slice ids and c
    **Denied** (the reason starts `dispatch-guard R<n>:`) -> print the reason with its rule id and
    STOP the skill. Never retry with a trimmed or reworded brief; the owner decides.
    **Exception, `saver-guard:`**: a refusal whose reason starts `saver-guard:` is NOT a stop (L1, L2
-   and L3 on a Claude session refuse every writer agent; at L2 only the card-approved fallback form passes: model `haiku` or `sonnet` at L2, stated on the dispatch). At L1 use `SAVER-L1.md` directly: GPT only for writes and fixes, no GLM or peak rule; GPT down or at limit -> park + ONE info card per episode naming `/bajzi:level 0`. At L2/L3 run the same brief on GLM: write the agent's own
+   and L3 on a Claude session refuse every writer agent; at L2 only the card-approved fallback form passes: model `haiku` or `sonnet` at L2, stated on the dispatch). At L1 use `SAVER-L1.md` directly: GPT only for writes and fixes, no GLM or peak rule; GPT down or at limit -> park + ONE info card per episode naming `/bajzi:level 0`. Any other `gpt -p` failure (non-zero exit, empty output) -> one fresh retry on the same rung, then park. At L2/L3 run the same brief on GLM: write the agent's own
    `${CLAUDE_PLUGIN_ROOT}/agents/<agent>.md` body without its frontmatter, a line `---`, then the brief
    file verbatim, to ONE file `runtime/briefs/<slice>-<class>.glm.txt` (a real-programming Tier 2/3 slice, the Rung below: that file starts with the line `Do the work yourself, never start helper agents.`). From the repo root run
    `glm -p --permission-mode bypassPermissions --settings "${CLAUDE_PLUGIN_ROOT}/lib/worker-deny.settings.json" < runtime/briefs/<slice>-<class>.glm.txt` with the Bash tool,
@@ -69,7 +69,7 @@ argument you pass to it or to git (`"<slice-id>"`); `FC` refuses slice ids and c
 ## External reviewer
 
 Used only by `/bajzi:review` (class `review` or `rereview`), decided per round, in this order. The
-"normal Agent reviewer" below is `bajzi:reviewer` with model `sonnet`: never Opus except at L1 (owner order 2026-12-18) and never entry [0] of the reviewer allow-list (the main-session launch default). Its effort is `high`. There is no Claude reviewer at L3 (rule 0 runs the external path there); at L2 it is only the card-approved Claude fallback of a check (`SAVER-RULES.md`).
+"normal Agent reviewer" below is `bajzi:reviewer` with model `sonnet`: never Opus except at L1 and never entry [0] of the reviewer allow-list (the main-session launch default). Its effort is `high`. There is no Claude reviewer at L3 (rule 0 runs the external path there); at L2 it is only the card-approved Claude fallback of a check (`SAVER-RULES.md`).
 
 **Checker != writer**: the model that wrote the code never checks it. Code the flash model wrote (a Tier 2/3 slice; an unknown tier counts as normal) -> GLM-5.4 may check it; code GLM-5.4 wrote (a Tier 1 slice, debugging, documents > 100 lines) -> Kimi checks it. One exception, at L2: a Kimi limit on a Tier 1 check - the GLM-5.4 xhigh step is then a self-check, which is enough for DONE, and the closing/release report says so in one line.
 

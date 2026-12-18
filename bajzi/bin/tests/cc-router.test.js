@@ -533,13 +533,14 @@ test('R5 per-dispatch effort: --effort on the command line passes once (haiku to
   assert.deepStrictEqual(nested(['-p', 'x', '--effort', 'max'], { GLM_EFFORT: 'low' }).rawArgv.slice(-2), ['--effort', 'max']);
   assert.ok(!nested(['-p', 'x', '--model', 'haiku'], { GLM_EFFORT: 'max' }).rawArgv.includes('--effort'));   // why the flash lines carry --effort themselves
   // every `glm -p` command in the level texts carries exactly the model + effort of its rung: the table rows of GLM-SESSION.md, and the
-  // COMMANDS line (FLASH, G54) of SAVER-L1.md and of SAVER-L3.md -- a Claude main at L3 runs the L1 table, which names rungs, not commands
+  // COMMANDS line (FLASH, G54) of SAVER-L3-CLAUDE.md and SAVER-L3.md. L1 has no GLM commands.
   const read = (f) => fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'mode', f), 'utf8');
   const rung = (cmd, model) => [model, (cmd.match(/--effort (\w+)/) || [])[1], cmd.split('--effort').length - 1, /--model haiku/.test(cmd)];
   const cmdsOf = (f) => [...read(f).matchAll(/^ +.* -> (glm_\w+) [^\n]*?: (glm -p [^\n]*?--effort \w+ "<task>")/gm)].map((m) => rung(m[2], m[1]));
   const formsOf = (f) => [...read(f).matchAll(/\b(FLASH|G54) = (glm -p [^\n]*?--effort \w+ "<task>") \((glm_\w+)\)/g)].map((m) => rung(m[2], m[3]));
-  assert.deepStrictEqual(formsOf('SAVER-L1.md'), [['glm_fast_model', 'high', 1, true], ['glm_model', 'high', 1, false]]);
-  assert.deepStrictEqual(formsOf('SAVER-L3.md'), formsOf('SAVER-L1.md'));   // the L1 table unchanged, its command forms included
+  assert.deepStrictEqual(formsOf('SAVER-L1.md'), []);
+  assert.deepStrictEqual(formsOf('SAVER-L3-CLAUDE.md'), [['glm_fast_model', 'high', 1, true], ['glm_model', 'high', 1, false]]);
+  assert.deepStrictEqual(formsOf('SAVER-L3.md'), formsOf('SAVER-L3-CLAUDE.md'));
   assert.deepStrictEqual(cmdsOf('GLM-SESSION.md'), [['glm_model', 'high', 1, false], ['glm_fast_model', 'high', 1, true], ['glm_fast_model', 'low', 1, true], ['glm_fast_model', 'high', 1, true], ['glm_model', 'max', 1, false]]);
   // the Kimi reviewer launch passes its --effort through unchanged
   const k = run('kimi', ['-p', 'x', '--effort', 'max'], { KIMI_API_KEY: 'k' });
@@ -1488,15 +1489,15 @@ test('the exit-75 message sends the task to gpt first, then kimi, then the fallb
   const r = run('worker', ['-p', 'x'], Object.assign(peakEnv('2026-09-23T07:00:00Z'), { CC_WORKER_MODE: 'tight' }));
   assert.strictEqual(r.code, 75);
   assert.match(r.stderr, /Run the task on the gpt launcher instead/);
-  // astra-low-split r1 F1: the same model and effort per task class as the GLM PEAK rows of SAVER-L1.md / SAVER-RULES.md
+  // astra-low-split r1 F1: the same model and effort per task class as the GLM PEAK rows of SAVER-L3-CLAUDE.md / SAVER-RULES.md
   // (check.test.js compares the two sides); high is for Tier 1 / critical work alone, glm_model-class work runs on astra low
   assert.match(r.stderr, /GPT_MODEL=astra GPT_EFFORT=high for Tier 1 or critical work only/);
   assert.match(r.stderr, /GPT_MODEL=astra GPT_EFFORT=low for writing, fixing and debugging \(including work that would have run on glm_model, GLM-5\.4\)/);
-  assert.match(r.stderr, /reading, search and test runs follow the GLM PEAK row of the level table \(L1: GPT_MODEL=sol GPT_EFFORT=low; L2: Claude Haiku\)/);
+  assert.match(r.stderr, /reading, search and test runs follow the GLM PEAK row of the level table \(L3 on a Claude main: GPT_MODEL=sol GPT_EFFORT=low; L2: Claude Haiku; L1 has no GLM\)/);
   assert.doesNotMatch(r.stderr, /GPT_EFFORT=high for critical work and work that would have run on glm_model|GPT_EFFORT=low for the rest/);
   assert.match(r.stderr, /If gpt is unreachable or at its limit: use kimi/);
   assert.match(r.stderr, /at saver level L2 then stop here and post the fallback card, and after the owner approves run worker --fallback-ok/);
-  assert.match(r.stderr, /at L1 and L3 the task parks, with ONE info card per episode on a Claude main \(worker --fallback-ok opens nothing there\); at L0 wait for the window to end, or ask Amy/);
+  assert.match(r.stderr, /at L3 on a Claude main the task parks, with ONE info card per episode \(worker --fallback-ok opens nothing there\); at L0 wait for the window to end, or ask Amy/);
   assert.match(r.stderr, /Never retry on GLM inside the window/);
   assert.doesNotMatch(r.stderr, /task on Claude/);
   assert.doesNotMatch(r.stderr, /no Claude fallback|fallback column/);
@@ -1543,8 +1544,8 @@ test('worker --fallback-ok: exit 64 outside any episode and no marker written; i
 });
 
 const LIMIT_LINE = 'API Error: Request rejected (429) · [1308][Usage limit reached for 5 hour. Your limit will reset at 2026-12-08 06:27:05][req-7f3a]\n';
-// routing-full r1: the line names the card at L2 only; at L1 and L3 (a Claude main) the task parks behind ONE info card
-const OUR_LINE = /\[glm\] GLM 5-hour limit until 2026-12-07T22:27:05\.000Z -- at saver level L2 post the fallback card for a Claude writer or reviewer step \(worker --fallback-ok after approval\); at L1 and L3 the task parks, with ONE info card per episode on a Claude main\n/;
+// routing-full r1: the line names the card at L2 only; at L3 on a Claude main the task parks behind ONE info card; L1 has no GLM
+const OUR_LINE = /\[glm\] GLM 5-hour limit until 2026-12-07T22:27:05\.000Z -- at saver level L2 post the fallback card for a Claude writer or reviewer step \(worker --fallback-ok after approval\); at L3 on a Claude main the task parks, with ONE info card per episode; L1 has no GLM\n/;
 test('GLM 5-hour limit: a print launch whose output carries [1308] (stdout, stderr, after other output, glm or worker -p, split across chunks) passes its bytes through, writes glm-limit.json with the reset time in UTC and exits 76', () => {
   for (const [entry, mode] of [['glm', ''], ['worker', 'tight']]) {
     for (const [out, err] of [[LIMIT_LINE, ''], ['', LIMIT_LINE], ['partial answer\n', 'warn\n' + LIMIT_LINE + 'after\n']]) {
@@ -1575,7 +1576,7 @@ test('GLM launch without a readable [1308]: the child exit code passes and no gl
   assert.strictEqual(jsonOf(stateFile(inter, 'glm-limit.json')), null);
   const bare = run('glm', ['-p', 'x'], noisyFake('[1308][Usage limit reached for 5 hour.]\n', '', 1));   // no reset time in the line
   assert.strictEqual(bare.code, 76, bare.stderr);
-  assert.match(bare.stderr, /\[glm\] GLM 5-hour limit -- at saver level L2 post the fallback card for a Claude writer or reviewer step \(worker --fallback-ok after approval\); at L1 and L3 the task parks, with ONE info card per episode on a Claude main\n$/);
+  assert.match(bare.stderr, /\[glm\] GLM 5-hour limit -- at saver level L2 post the fallback card for a Claude writer or reviewer step \(worker --fallback-ok after approval\); at L3 on a Claude main the task parks, with ONE info card per episode; L1 has no GLM\n$/);
   assert.strictEqual(jsonOf(stateFile(bare, 'glm-limit.json')), null);
 });
 test('the limit a print launch reported opens the fallback: worker --fallback-ok then runs until that reset time', () => {

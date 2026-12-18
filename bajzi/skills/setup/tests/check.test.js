@@ -961,18 +961,18 @@ test('the exit-75 message routes Tier 1, writing and reading as the GLM PEAK row
   assert.ok(msg.length > 0, 'the exit-75 message is not found in cc-router.js');
   const val = (text, re) => { const m = text.match(re); assert.ok(m, `no match for ${re}`); return m[1]; };
   const peak = (f) => rowOf(MODE(f), /^\s*GLM PEAK/);
-  const l1 = peak('SAVER-L3-CLAUDE.md'), l2 = peak('SAVER-RULES.md');
+  const l3 = peak('SAVER-L3-CLAUDE.md'), l2 = peak('SAVER-RULES.md');
   // Tier 1 and the writing rows -> GPT astra at the effort the message names; high for Tier 1 / critical work alone
   const tier1 = val(msg, /GPT_MODEL=astra GPT_EFFORT=(\w+) for Tier 1 or critical work only/);
   const writing = val(msg, /GPT_MODEL=astra GPT_EFFORT=(\w+) for writing, fixing and debugging/);
   assert.strictEqual([...msg.matchAll(/GPT_EFFORT=high/g)].length, 1, msg);
-  for (const [p, writingRows] of [[l1, [/G54 rows -> GPT astra (\w+)/, /flash writing row -> GPT astra (\w+)/]], [l2, [/glm_model rows -> GPT astra (\w+)/, /GPT astra (\w+) \(writing\)/]]]) {
+  for (const [p, writingRows] of [[l3, [/G54 rows -> GPT astra (\w+)/, /flash writing row -> GPT astra (\w+)/]], [l2, [/glm_model rows -> GPT astra (\w+)/, /GPT astra (\w+) \(writing\)/]]]) {
     assert.strictEqual(val(p, /\(Tier 1: GPT astra (\w+)\)/), tier1, 'Tier 1 effort');
     for (const re of writingRows) assert.strictEqual(val(p, re), writing, `writing effort: ${re}`);
   }
-  // reading (search, test runs): L1 GPT sol low, L2 Claude Haiku; a Claude main at L3 runs the L3 Claude-main table unchanged
-  const read = l1.match(/flash reading rows -> GPT (sol|astra) (\w+)/);
-  assert.ok(read && msg.includes(`L1: GPT_MODEL=${read[1]} GPT_EFFORT=${read[2]}; L2: Claude ${val(l2, /flash rows -> Claude (Haiku|Sonnet) \(reading\)/)}`), msg);
+  // reading (search, test runs): L3 on a Claude main uses GPT sol low, L2 Claude Haiku; L1 has no GLM
+  const read = l3.match(/flash reading rows -> GPT (sol|astra) (\w+)/);
+  assert.ok(read && msg.includes(`L3 on a Claude main: GPT_MODEL=${read[1]} GPT_EFFORT=${read[2]}; L2: Claude ${val(l2, /flash rows -> Claude (Haiku|Sonnet) \(reading\)/)}; L1 has no GLM`), msg);
 });
 
 // R5: L1 effort depends on tier; L2 stays high regardless of what
@@ -1059,7 +1059,7 @@ test('reviewer deny-list and external reviewer path: deny-only file, resolution 
   }
   assert.match(fs.readFileSync(path.join(BAJZI, 'skills/mode/DAY-RUN-RULES.md'), 'utf8'), /never the writer/);
   // GLM-only coders: no reviewer dispatch takes allow-list entry [0] (Opus, the main-session launch default)
-  assert.match(dispatch, /never Opus except at L1 \(owner order 2026-12-18\) and never entry \[0\] of the reviewer allow-list/);
+  assert.match(dispatch, /never Opus except at L1 and never entry \[0\] of the reviewer allow-list/);
   assert.match(dispatch, /the normal Agent reviewer \(Sonnet\)/);
   assert.doesNotMatch(dispatch, /the normal Agent reviewer \(Opus\)|which the guard\s+allows/);
   assert.match(fs.readFileSync(path.join(BAJZI, 'agents/reviewer.md'), 'utf8'), /^model: sonnet$/m);

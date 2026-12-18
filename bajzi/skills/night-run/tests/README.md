@@ -8,6 +8,7 @@ every check passed.
 cd bajzi/skills/night-run
 bash tests/lock-race.sh        # ~90 s   (40 race trials; `bash tests/lock-race.sh 8` for a quick pass)
 bash tests/quota.sh            # ~95 s
+bash tests/quality.sh          # Quality story guard and Fable limits (fake CLI)
 bash tests/watch.sh            # ~35 s   (night-watch.sh only: no run.sh, no claude)
 bash tests/deny-run-tree.sh     # ~1 s    (SKILL.md PHASE C rules check on the rendered settings template: no claude, no git)
 bash tests/launch-scheduled.sh  # ~12 s    (blocking launch, isolated signals, exit status, watcher replay and lock races)
@@ -60,6 +61,7 @@ Point them at another copy of the runner with `NR_SKILL_DIR=/path/to/skill`.
 |---|---|
 | `lib.sh` | fixtures, sourced by both tests: a git-initialised `BASE` with `.claude/settings.local.json`, a `NIGHT_DIR` with `queue.txt` + `BRIEF.md`, a `config.env` the runner accepts, the fake claude, and the stray-process sweep. `nr_config` writes `SUPERVISE="0"`, so the runner suites never spawn the supervisor |
 | `lock-race.sh` | the run lock and per-story session liveness |
+| `quality.sh` | fake story CLI: L0 stays unpinned; the L1 saver guard denies writer agents and code edits without day-run mode, including after Fable switches to Opus; quota gates and GPT parks appear in the report. |
 | `quota.sh` | what happens when the model says "You've hit your session limit" |
 | `watch.sh` | `night-watch.sh` alone: its statuses, its marker dating, its restart budget, its single-instance guard, its mode gate and the TICK FIXED relaunch cases (20c passes; 20d is an XFAIL: tier 0 ignores FIXED lines, the one-fix-per-fingerprint rule is brief prose only). Standalone — it sources nothing, fakes `run.sh` with stubs that record their argv (one of them also behaving like the real runner at queue start) |
 | `triage.sh` | `night-watch.sh`'s tier-1 triage tick. Standalone, like `watch.sh`, with its OWN fake `claude` first on `PATH` (records argv, cwd, pid and stdin; prints N hook lines, a configurable stream-json init record, optionally sleeps, then a result line). Proves the tick runs in `BASE` with `-p --model --permission-mode bypassPermissions --settings <BASE>/.claude/settings.local.json --output-format stream-json --verbose`, logs the decoded result plus `TICK CONFIG OK`, and fails closed with `TICK MISCONFIGURED` (result not logged) on a wrong model (the tick is killed mid-stream), a wrong permission mode, no init record, an init with no readable model, a missing settings file or a missing `BASE` (claude never started), an unsupported `WATCH_TRIAGE_MODEL` (opusplan, `sonnet[1m]`: refused before launch), and a pid file that cannot be written (claude never started). Also: a tick that ignores TERM is dead before `tick killed` is logged; a startup crash or a post-init crash is logged as `TICK MISCONFIGURED no init record` / `TICK FAILED` naming the `.err` file and the exit code, never a plain `CONFIG OK`. Teardown signals only a pid whose `/proc` command line still names the scratch dir, then sweeps `/proc` for any process mentioning it |

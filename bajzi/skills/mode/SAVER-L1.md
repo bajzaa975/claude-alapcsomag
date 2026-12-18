@@ -15,6 +15,7 @@ L1 TABLE, task -> first rung, effort -> fallbacks in order:
   plan critic -> bajzi:plan-critic on Fable, effort: medium.
 CHECKER != WRITER: GPT writes, Claude checks. Never use the external reviewer at L1.
 GPT down or at limit -> PARK the task. ONE info card per episode: "GPT unavailable; tasks parked. /bajzi:level 0 switches to all Claude." No Claude writer fallback.
+Any other `gpt -p` failure (non-zero exit, empty output) -> one fresh retry on the same rung, then park.
 ROUTED PROVIDERS: GPT is part of the toolchain, not an outside party; routed builds need no owner card.
   (run_in_background for anything over ~1 minute -- EXCEPT in a headless `claude -p` session, or when the result decides your last action: there wait in the foreground, or the turn ends and the task is killed before you act on it).
 The main session never runs search/map, tests/lint/build or reads a file > 300 lines itself: always a dispatch.
