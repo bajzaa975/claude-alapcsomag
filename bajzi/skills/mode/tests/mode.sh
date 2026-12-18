@@ -253,8 +253,8 @@ else
     fail "7 DAY-RUN-RULES.md line count" "$rules_lines"
 fi
 rules_bytes="$(wc -c < "$RULES_MD" | tr -d ' ')"
-if [ "$rules_lines" -le 48 ] && [ "$rules_bytes" -le 5320 ]; then   # 5320: the gpt build row, default build Astra low (48 lines, 5310 bytes)
-    pass "7 DAY-RUN-RULES.md <= 48 lines and <= 5320 bytes ($rules_lines/$rules_bytes)"
+if [ "$rules_lines" -le 48 ] && [ "$rules_bytes" -le 5430 ]; then   # 5430: owner request is the approval in rung 1 (48 lines, 5423 bytes)
+    pass "7 DAY-RUN-RULES.md <= 48 lines and <= 5430 bytes ($rules_lines/$rules_bytes)"
 else
     fail "7 DAY-RUN-RULES.md size budget" "$rules_lines lines $rules_bytes bytes"
 fi

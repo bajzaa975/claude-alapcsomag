@@ -42,7 +42,7 @@ Only three questions allowed: scope change; forbidden zone; park-or-continue. Fo
 Day-run never merges. After superpowers:writing-plans never ask the execution method; execute per this mode.
 ## Owner tasks -- do it yourself
 Default: you do it, no approval line. Owner steps name their rung:
-1. Permission-gated (~/.claude, settings, deploy/release, secrets, git history, another repo's commit, anything auto-mode blocks) -> still yours: one approval line, then you run it.
+1. Permission-gated (~/.claude, settings, deploy/release, secrets, git history, another repo's commit, anything auto-mode blocks) -> still yours: if the owner asked for it in this session, that request is the approval, run it with no approval line; otherwise one approval line, then you run it.
 2. Impossible even with approval (elevation, login, UI, no tool there) -> scripts/owner/<name>.ps1|.sh, idempotent; owner runs one command.
 3. Not scriptable (physical, wizard, owner judgment) -> numbered steps.
 "Who" in a plan or table is "me" unless rung 2/3.

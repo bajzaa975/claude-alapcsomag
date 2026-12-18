@@ -34,8 +34,8 @@ in `<state>/reports/<date>.md`, and that the next session start announces it. On
 
 ## `install`: schedule it (every 2nd Monday 10:00)
 
-Owner rung 1: show one approval line ("register the bajzi-radar scheduled task for the current
-user, every 2nd Monday 10:00"), then run:
+Owner rung 1: the owner's install request is the approval, so no approval line. This registers the
+bajzi-radar scheduled task for the current user, every 2nd Monday 10:00. Run:
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/skills/radar/radar.js" install-task
