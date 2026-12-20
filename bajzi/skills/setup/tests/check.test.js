@@ -631,8 +631,10 @@ test('real manifest: public autoMode rule, no broad glm -p allow rule, nothing t
   assert.strictEqual(sm.autoMode.allow[0], '$defaults');
   assert.strictEqual(sm.autoMode.allow.length, 2);
   assert.match(sm.autoMode.allow[1], /^\[bajzi\] saver-mode worker: .*`glm -p`/);
-  // no allow rule may pre-approve a bypassPermissions / skip-permissions glm -p run that has no --settings deny list
-  const risky = ['glm -p "x" --permission-mode bypassPermissions', 'glm -p "x" --dangerously-skip-permissions'];
+  for (const w of ['gpt -p', 'kimi -p']) assert.ok(sm.autoMode.allow[1].includes('`' + w + '`'), w);
+  assert.match(sm.autoMode.allow[1], /bypassPermissions` is allowed only together with `--settings`/);
+  // no allow rule may pre-approve a bypassPermissions / skip-permissions glm/gpt/kimi -p run that has no --settings deny list
+  const risky = ['glm', 'gpt', 'kimi'].flatMap((w) => [`${w} -p "x" --permission-mode bypassPermissions`, `${w} -p "x" --dangerously-skip-permissions`]);
   for (const e of sm.permissions.allow || []) {
     const mm = /^Bash\((.*?)(:\*|\*)?\)$/.exec(e);
     if (mm) for (const c of risky) assert.ok(!c.startsWith(mm[1].trim()) || /--settings/.test(e), `${e} approves: ${c}`);

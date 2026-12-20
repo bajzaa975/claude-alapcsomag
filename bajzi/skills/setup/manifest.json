@@ -249,7 +249,7 @@
     "autoMode": {
       "allow": [
         "$defaults",
-        "[bajzi] saver-mode worker: running the GLM headless worker `glm -p` (optionally `--model haiku`) with a task prompt given inline or read from a brief file this session wrote (e.g. under runtime/briefs/), in any git repository or worktree of the user's. `--permission-mode bypassPermissions` is allowed only together with `--settings` pointing at a deny-list settings file. Running it as a background task, waiting for it, reading its output and the read-only checks that follow are routine."
+        "[bajzi] saver-mode worker: running one of the user's subscribed, routed headless workers - GLM `glm -p` (optionally `--model haiku`), GPT `gpt -p` (optionally with `GPT_MODEL`/`GPT_EFFORT` set inline, or `--model <id>`) or Kimi `kimi -p` (optionally behind `CC_REVIEWER=1` and `timeout <n>`) - with a task prompt given inline or read from a brief file this session wrote (e.g. under runtime/briefs/), in any git repository, worktree or separate working copy of the user's. `--permission-mode bypassPermissions` is allowed only together with `--settings` pointing at a deny-list settings file. Running it as a background task, waiting for it, reading its output and the read-only checks that follow are routine."
       ]
     },
     "permissions": {
