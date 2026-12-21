@@ -16,7 +16,11 @@ test('pane set -> RULE as SessionStart context with the key phrases', () => {
     'set default_taken, carry on, do not wait', 'blocking=true', 'claude -p', 'never set blocking=true',
     'secret', 'or ask the owner to send one', 'a hook refuses blocking=true and AskUserQuestion', 'Artifact checklist', 'ask the way your other instructions say', 'mcp__orch-bus__owner_answered', 'so the panel card closes',
     'after "Now write only:"', "question -> 'Question for you in the panel: <title>'", "step -> 'Step for you in the panel (Your steps): <title>'", "info -> 'Info for you in the panel: <title>'"]) assert.ok(RULE.includes(s), s);
-  assert.ok(RULE.includes('- Never tell the owner something waits on them unless you posted its card in THIS session (you hold the id the ask_owner reply gave). A card known only from a handoff, a note or memory may be unseen or gone, and you cannot list panel cards: post it again now with ask_owner (same title, the question says it replaces the earlier one), then go on with all work that does not need its answer. An unanswered card never stops the whole session.'));
+  assert.match(RULE, /only as a deferred name: load it via ToolSearch `select:mcp__orch-bus__ask_owner` before treating it as absent/);
+  assert.match(RULE, /Report waiting only with a card id from ask_owner in THIS session/);
+  assert.match(RULE, /Repost handoff-, note- or memory-only cards now via ask_owner/);
+  assert.match(RULE, /If you have the earlier id, close it now via owner_answered with "replaced by the new card"/);
+  assert.match(RULE, /Attended risky reposts still block \(blocking=true, end turn\)\. Non-blocking cards never stop the session/);
 });
 test('pane unset or empty -> nothing', () => {
   for (const p of [undefined, '']) { const r = run(p); assert.deepEqual([r.code, r.stdout], [0, ''], String(p)); }

@@ -2246,13 +2246,28 @@ specified here.
   everything there (§6.6).
 - **Owner questions tool.** An orchestrator that wires an `orch-bus` MCP server with an `ask_owner`
   tool into a session sets `ORCH_BUS_PANE` (non-empty) in that session's env; `ask-owner.js` then
-  injects the owner-questions rule (route every owner question/decision and manual owner step
-  through the tool, one chat line, the owner's own typed request IS the approval (done at once, no card; cards only for decisions the owner did not request; a stale open card of the session's own that such a request answers is closed with `owner_answered` and a one-line note, never waited on), unrequested reversible = default taken and no wait, `blocking=true` only for
-  risky/irreversible (and the four owner-only limits money, keys/passwords, deleting, sending to an outside party keep `owner_only=true` cards when not requested) and never in a session without a person at the keyboard, no secrets in any
-  field, only report waiting for the owner with a card id returned by `ask_owner` this session.
-  Sessions cannot list panel cards. Repost cards known only from a handoff, note or memory
-  with the same title and a question stating that it replaces the earlier one. Continue all
-  work that does not need the answer; `owner_answered` called when the owner answers in chat so the card closes; tool absent = unchanged behaviour). Right after it comes `EDIT_RULE` (under 300 bytes, outside `RULE`'s 2300-byte cap): change files with the Edit/Write tools, never with `sed -i`, `cat >` or `cat >>` in Bash, which wait on a permission prompt nobody answers. Without that variable nothing is injected.
+  injects the owner-questions rule. Route all owner questions, decisions and manual steps through
+  `ask_owner`, not chat, dialogs or an Artifact checklist. If it appears only as a deferred name,
+  load it with ToolSearch `select:mcp__orch-bus__ask_owner` before treating it as absent. If the tool
+  is absent or fails, follow the other instructions for asking. After posting, write only the line
+  supplied after “Now write only:” or the kind-specific fallback. Keep secrets out of all fields
+  and never ask the owner to send one. If the owner answers in chat, close the card with
+  `owner_answered`, passing the id and answer.
+
+  A request typed by the owner in this session is approval to act now without an approval card,
+  including for merges, releases and deletions. Close your answered or stale cards via
+  `owner_answered` with a one-line note; never wait on or escalate stale cards. For unrequested
+  reversible decisions, set `default_taken` and continue without waiting. For risky or irreversible
+  decisions or owner-only limits, set `blocking=true` and end the turn. Set `owner_only=true` for
+  money, keys/passwords, deleting anything or sending to an outside party. In unattended sessions,
+  always post `blocking=false`, take no default if risky, park the decision and continue.
+
+  Report waiting only with a card id returned by `ask_owner` in this session. Sessions cannot list
+  panel cards. Repost handoff-, note- or memory-only cards now with the same title and say in the
+  question that the new card replaces the earlier one. If you have the earlier id, close it right
+  after reposting via `owner_answered` with “replaced by the new card”. Attended risky reposts still
+  use `blocking=true` and end the turn. Non-blocking cards never stop the session; continue
+  independent work. Right after it comes `EDIT_RULE` (under 300 bytes, outside `RULE`'s 2300-byte cap): change files with the Edit/Write tools, never with `sed -i`, `cat >` or `cat >>` in Bash, which wait on a permission prompt nobody answers. Without that variable nothing is injected.
 - **Mod layout.** The `nightrun-pane` mod reads an external orchestrator's `runtime/nightrun`
   layout, not the `NIGHT_DIR` of `/bajzi:night-run` (§2 row "Mods").
 
