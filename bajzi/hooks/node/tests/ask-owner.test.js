@@ -16,7 +16,7 @@ test('pane set -> RULE as SessionStart context with the key phrases', () => {
     'set default_taken, carry on, do not wait', 'blocking=true', 'claude -p', 'never set blocking=true',
     'secret', 'or ask the owner to send one', 'a hook refuses blocking=true and AskUserQuestion', 'Artifact checklist', 'ask the way your other instructions say', 'mcp__orch-bus__owner_answered', 'so the panel card closes',
     'after "Now write only:"', "question -> 'Question for you in the panel: <title>'", "step -> 'Step for you in the panel (Your steps): <title>'", "info -> 'Info for you in the panel: <title>'"]) assert.ok(RULE.includes(s), s);
-  assert.ok(RULE.includes('- Never claim a step or decision is waiting on the owner from a handoff alone: confirm it against current state (git, open PRs, panel cards, knowledge-store context) first.'));
+  assert.ok(RULE.includes('- Never tell the owner something waits on them unless you posted its card in THIS session (you hold the id the ask_owner reply gave). A card known only from a handoff, a note or memory may be unseen or gone, and you cannot list panel cards: post it again now with ask_owner (same title, the question says it replaces the earlier one), then go on with all work that does not need its answer. An unanswered card never stops the whole session.'));
 });
 test('pane unset or empty -> nothing', () => {
   for (const p of [undefined, '']) { const r = run(p); assert.deepEqual([r.code, r.stdout], [0, ''], String(p)); }

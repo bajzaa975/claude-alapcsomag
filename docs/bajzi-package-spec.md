@@ -385,7 +385,8 @@ SessionStart (matcher startup|clear|compact|resume)
   install-statusline.js refresh -> silently refreshes the installed status line and, independently,
                                the installed router and launchers (every source; §5.1)
   ask-owner.js             -> with ORCH_BUS_PANE set: the owner-questions rule as additionalContext
-                               (incl. never claim a step waits on the owner from a handoff alone);
+                               (only cards posted this session count as waiting; repost handoff-only cards
+                               and continue independent work);
                                silent otherwise (startup|clear|compact|resume; §6.11)
   concise-rule.sh          -> the concise-talk rule as additionalContext, word for word, in every
                                session; reads nothing, no gate (startup|clear|compact|resume)
@@ -2248,7 +2249,10 @@ specified here.
   injects the owner-questions rule (route every owner question/decision and manual owner step
   through the tool, one chat line, the owner's own typed request IS the approval (done at once, no card; cards only for decisions the owner did not request; a stale open card of the session's own that such a request answers is closed with `owner_answered` and a one-line note, never waited on), unrequested reversible = default taken and no wait, `blocking=true` only for
   risky/irreversible (and the four owner-only limits money, keys/passwords, deleting, sending to an outside party keep `owner_only=true` cards when not requested) and never in a session without a person at the keyboard, no secrets in any
-  field, never claim a step waits on the owner from a handoff alone (confirm against current state first), `owner_answered` called when the owner answers in chat so the card closes; tool absent = unchanged behaviour). Right after it comes `EDIT_RULE` (under 300 bytes, outside `RULE`'s 2300-byte cap): change files with the Edit/Write tools, never with `sed -i`, `cat >` or `cat >>` in Bash, which wait on a permission prompt nobody answers. Without that variable nothing is injected.
+  field, only report waiting for the owner with a card id returned by `ask_owner` this session.
+  Sessions cannot list panel cards. Repost cards known only from a handoff, note or memory
+  with the same title and a question stating that it replaces the earlier one. Continue all
+  work that does not need the answer; `owner_answered` called when the owner answers in chat so the card closes; tool absent = unchanged behaviour). Right after it comes `EDIT_RULE` (under 300 bytes, outside `RULE`'s 2300-byte cap): change files with the Edit/Write tools, never with `sed -i`, `cat >` or `cat >>` in Bash, which wait on a permission prompt nobody answers. Without that variable nothing is injected.
 - **Mod layout.** The `nightrun-pane` mod reads an external orchestrator's `runtime/nightrun`
   layout, not the `NIGHT_DIR` of `/bajzi:night-run` (§2 row "Mods").
 
@@ -3611,8 +3615,8 @@ Current versions (the `release.test.js` row reads the first line below):
 
 | Release unit | Current version | Where the version lives |
 |---|---|---|
-| bajzi plugin release | 1.72.1 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
-| `bajzi-cowork` variant | 1.72.1 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
+| bajzi plugin release | 1.72.2 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
+| `bajzi-cowork` variant | 1.72.2 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
 | `cache-timer`, `nightrun-pane` mods | 0.1.0 | each mod's own `.claude-plugin/plugin.json` and its marketplace entry |
 Skill descriptions stay short: purpose + trigger phrases only; they load into every session's start-up context.
 

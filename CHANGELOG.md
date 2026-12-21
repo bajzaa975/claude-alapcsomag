@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.72.2
+- Changed: A session no longer tells the owner it waits on a card it only knows from a handoff: it re-posts the card and keeps working on everything else (sessions stopped and claimed unseen cards were waiting).
+
 ## 1.72.1
 - Changed: The saver guard L2 refusal text names `gpt -p` as the first worker and says a refusal is never a stop (sessions stopped and asked the owner instead of dispatching to GPT).
 
