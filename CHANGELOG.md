@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.72.1
+- Changed: The saver guard L2 refusal text names `gpt -p` as the first worker and says a refusal is never a stop (sessions stopped and asked the owner instead of dispatching to GPT).
+
 ## 1.72.0
 - Changed: The auto-mode worker rule set up by `/bajzi:setup` now also allows the GPT (`gpt -p`) and Kimi (`kimi -p`) headless workers, also from a separate working copy, under the same condition as GLM: `bypassPermissions` only with a deny-list `--settings` file. Run `/bajzi:setup` on each machine to apply it.
 

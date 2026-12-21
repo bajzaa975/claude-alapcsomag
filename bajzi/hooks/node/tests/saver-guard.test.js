@@ -256,11 +256,11 @@ test('the writer-agent deny at L1 and L3 carries the level rule, with a valid ma
             assert.match(d.reason, /GPT: GPT_MODEL=sol GPT_EFFORT=low gpt -p --permission-mode bypassPermissions --settings "/);
             assert.match(d.reason, /GLM and GPT both down: the task parks and ONE info card is posted per episode; never a Claude helper, and worker --fallback-ok opens nothing here/);
           }
-          assert.doesNotMatch(d.reason, /fallback writers pass|Writing code is GLM's job/);
+          assert.doesNotMatch(d.reason, /fallback writers pass|never a reason to stop or to ask the owner/);
           assert.strictEqual(withModel(marked, t, 'sonnet', tool).reason, d.reason, `the marker changes nothing at ${lvl}, the text included`);
           if (n === 3) assert.strictEqual(withModel(l3, t, 'sonnet', tool).reason, d.reason);
           const r = withModel(l2, t, 'sonnet', tool).reason;
-          assert.match(r, /Writing code is GLM's job here.*then run worker --fallback-ok, and the Claude fallback writers pass/);
+          assert.match(r, /never a reason to stop or to ask the owner.*gpt -p first: GPT_MODEL=astra GPT_EFFORT=low gpt -p --permission-mode bypassPermissions --settings ".*then run worker --fallback-ok, and the Claude fallback writers pass/);
           assert.notStrictEqual(r, d.reason, 'glm keeps its own text');
         }
       }
@@ -511,8 +511,13 @@ test('L2 and L3 on Anthropic: file-edit tools deny outside runtime/, ~/.claude/ 
       const c = ctx(env);
       const d = edit(c, 'src/x.js');
       isDeny(d, lvl);
-      if (n === 2) assert.strictEqual(d.reason, `saver-guard: this session is at L${n} but runs on Claude. Writing code is GLM's job here: run it as glm -p with the brief on stdin (Bash run_in_background). Risk slices (Tier 1) and debugging: glm -p on glm_model (glm-5.4). GLM peak or limit: the owner approves on a card, then run worker --fallback-ok, and the Claude fallback writers pass until the episode ends: bajzi:implementer, bajzi:implementer-risk or bajzi:fixer with model haiku or sonnet stated on the dispatch (never without a model, never opus). Shell writes reach <project>/runtime/ (review briefs, test output). A design doc or spec you author yourself: write it under runtime/ (allowed), then have glm -p copy it byte-for-byte to its place (cp, then cmp). Notes in .md files (not under skills/agents/commands/hooks, not SKILL.md) and files the owner lists in ~/.claude/bajzi/saver-data-paths are allowed. Owner override: type ! worker --level 0 in the prompt.`);
-      else assert.match(d.reason, /^saver-guard: this session is at L3 \(tight\) but runs on Claude, so it writes no code itself: code goes to a headless worker\. FLASH: glm -p /);   // L3 on Claude: the L1 table text
+      if (n === 2) {
+        assert.match(d.reason, /^saver-guard: this session is at L2 but runs on Claude\. The main session stays on Claude and writes no code/);
+        assert.match(d.reason, /gpt -p first/);
+        assert.match(d.reason, /gpt -p --permission-mode bypassPermissions --settings "[^"]+worker-deny\.settings\.json"/);
+        assert.match(d.reason, /Real programming that failed on astra low: retry once with GPT_EFFORT=medium; GPT still failing: glm -p on glm_model \(glm-5\.4\)/);
+        assert.match(d.reason, /Owner override: type ! worker --level 0 in the prompt\.$/);
+      } else assert.match(d.reason, /^saver-guard: this session is at L3 \(tight\) but runs on Claude, so it writes no code itself: code goes to a headless worker\. FLASH: glm -p /);   // L3 on Claude: the L1 table text
       isDeny(call(c, 'Write', { file_path: path.join(c.cwd, 'a.js'), content: 'x' }), 'Write');
       isDeny(call(c, 'MultiEdit', { file_path: 'a.js', edits: [] }), 'MultiEdit');
       isDeny(call(c, 'NotebookEdit', { notebook_path: 'n.ipynb' }), 'NotebookEdit');
