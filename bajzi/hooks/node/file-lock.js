@@ -3,7 +3,8 @@
 // time edits a given file of a git repo. The first editor takes <common git dir>/bajzi/file-locks/<key>.json
 // (created 'wx', never held open); another session is denied while the holder is live. Sub-agents share the parent's
 // session_id; cc-router.js sets BAJZI_LOCK_OWNER for glm/worker headless children so they share their parent's locks.
-// Stop/StopFailure/SessionEnd call releaseAll (session-signal.js). No git spawn, no sleep, no wait. Fails open.
+// Stop/StopFailure/SessionEnd release the owner's locks, limited to the exiting process on takeover (session-signal.js).
+// No git spawn, no sleep, no wait. Fails open.
 // ponytail: the holder refreshes the mtime with a plain utimes, a reclaimer unlinks after its own re-read: an edit that
 // lands exactly between that re-read and the unlink loses its refresh (both sessions may then edit). Same for a stale
 // `.reclaim` mutex removed by two callers at once. A lock record rewrite under the mutex if it ever matters.
@@ -177,9 +178,9 @@ function check(input, env = process.env, now = Date.now()) {
   }
 }
 
-// Stop/StopFailure/SessionEnd: unlink every lock of this session's owner in the repo of input.cwd. A headless child
-// (BAJZI_LOCK_OWNER set and different from its own session_id) releases nothing. Never throws.
-function releaseAll(input, env = process.env) {
+// Release this owner's locks in the repo of input.cwd. On takeover, onlyPid restricts release to that pid on this host.
+// A headless child (BAJZI_LOCK_OWNER set and different from its own session_id) releases nothing. Never throws.
+function releaseAll(input, env = process.env, onlyPid) {
   try {
     if (!input || typeof input.cwd !== 'string' || !input.cwd) return;
     if (env.BAJZI_LOCK_OWNER && env.BAJZI_LOCK_OWNER !== input.session_id) return;
@@ -191,7 +192,9 @@ function releaseAll(input, env = process.env) {
       if (!f.endsWith('.json')) continue;
       try {
         const j = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
-        if (j && j.owner === owner) fs.unlinkSync(path.join(dir, f));
+        if (!j || j.owner !== owner) continue;
+        if (onlyPid !== undefined && (j.pid !== onlyPid || j.ident !== ident())) continue;
+        fs.unlinkSync(path.join(dir, f));
       } catch { /* unreadable or gone: leave it */ }
     }
   } catch { /* release never changes the caller */ }

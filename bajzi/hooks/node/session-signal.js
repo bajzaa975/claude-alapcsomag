@@ -49,8 +49,8 @@ function artifact(ss, input, nowMs, dir, id) {
 }
 
 // The turn ended: free this session's file locks (file-lock.js). Never changes the hook's behaviour.
-function release(input, env) {
-  try { require('./file-lock').releaseAll(input, env); } catch { /* fail-open */ }
+function release(input, env, onlyPid) {
+  try { require('./file-lock').releaseAll(input, env, onlyPid); } catch { /* fail-open */ }
 }
 
 // After a compaction the context shrank, so the status line's bridge (lib/bridge.js) is no lower
@@ -113,7 +113,7 @@ function handle(input, env, nowMs, dir, bridgeDir = os.tmpdir()) {
       const { ident, claudePid, pidGone } = require('./lib/proc');
       const pid = claudePid(e).claude_pid, p = prev();
       if (pid && Number.isInteger(p.claude_pid) && p.claude_pid > 0 && p.claude_pid !== pid &&
-          p.ident === ident() && !pidGone(p.claude_pid)) return;
+          p.ident === ident() && !pidGone(p.claude_pid)) return release(input, e, pid);
       put('closed', str(input.reason), true); release(input, e); return;
     }
     case 'PostToolUse':

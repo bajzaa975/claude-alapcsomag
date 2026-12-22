@@ -383,14 +383,16 @@ test('Stop, StopFailure and SessionEnd release the session file locks; a headles
   const session = () => {
     const repo = mkrepo(), d = tmp()
     const send = (name, env, extra) => sig.handle({ session_id: 's1', hook_event_name: name, cwd: repo, ...extra }, env, Date.now(), d)
-    const lock = () => {
-      assert.equal(require('../file-lock').check({ session_id: 's1', cwd: repo, tool_name: 'Write', tool_input: { file_path: 'x.js' } }, b), null)
+    const edit = (env, file_path = 'x.js', session_id = 's1') =>
+      require('../file-lock').check({ session_id, cwd: repo, tool_name: 'Write', tool_input: { file_path } }, env)
+    const lock = (env = b, file = 'x.js') => {
+      assert.equal(edit(env, file), null)
       const dir = path.join(repo, '.git', 'bajzi', 'file-locks')
-      const files = fs.readdirSync(dir)
-      assert.equal(files.length, 1)
-      return path.join(dir, files[0])
+      const held = fs.readdirSync(dir).map(f => path.join(dir, f)).find(f => JSON.parse(fs.readFileSync(f, 'utf8')).file === file)
+      assert.ok(held)
+      return held
     }
-    return { repo, d, send, lock }
+    return { repo, d, send, edit, lock }
   }
   test('late SessionEnd after resume preserves the live session, registry and lock', () => {
     const { repo, d, send, lock } = session()
@@ -405,6 +407,32 @@ test('Stop, StopFailure and SessionEnd release the session file locks; a headles
     assert.ok(fs.existsSync(held))
     send('Notification', b, { notification_type: 'idle_prompt' })
     assert.equal(ev(d).state, 'appears')
+  })
+  test('takeover: a lock taken by the old process still protects the file for the resumed session', () => {
+    const child = spawnSync(process.execPath, ['-e', ''])
+    assert.equal(child.status, 0)
+    const old = { CLAUDE_PID: String(child.pid) }
+    const { send, edit, lock } = session()
+    send('SessionStart', old)
+    lock(old)
+    send('SessionStart', b, { source: 'resume' })
+    send('SessionEnd', old)
+    assert.equal(edit(b), null)
+    assert.equal(edit({}, 'x.js', 's2')?.kind, 'deny')
+  })
+  test('takeover: only the exiting process’s locks are released', () => {
+    const { send, lock } = session()
+    send('SessionStart', a)
+    const old = lock(a)
+    const foreign = lock(a, 'foreign.js')
+    fs.writeFileSync(foreign, JSON.stringify({ ...JSON.parse(fs.readFileSync(foreign, 'utf8')), ident: 'other' }))
+    send('SessionStart', b, { source: 'resume' })
+    const live = lock(b, 'live.js'), unknown = lock({}, 'unknown.js')
+    send('SessionEnd', a)
+    assert.ok(!fs.existsSync(old))
+    assert.ok(fs.existsSync(live))
+    assert.ok(fs.existsSync(unknown))
+    assert.ok(fs.existsSync(foreign))
   })
   test('SessionEnd before resume closes the old session, then the new one appears', () => {
     const { d, send } = session()
