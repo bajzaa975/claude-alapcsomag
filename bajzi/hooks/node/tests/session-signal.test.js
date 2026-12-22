@@ -379,6 +379,67 @@ test('Stop, StopFailure and SessionEnd release the session file locks; a headles
   const fire = (repo, name, env = {}, extra = {}) =>
     sig.handle({ session_id: 's1', hook_event_name: name, cwd: repo, ...extra }, env, 1759340000000, tmp())
 
+  const a = { CLAUDE_PID: String(process.pid + 1) }, b = { CLAUDE_PID: String(process.pid) }
+  const session = () => {
+    const repo = mkrepo(), d = tmp()
+    const send = (name, env, extra) => sig.handle({ session_id: 's1', hook_event_name: name, cwd: repo, ...extra }, env, Date.now(), d)
+    const lock = () => {
+      assert.equal(require('../file-lock').check({ session_id: 's1', cwd: repo, tool_name: 'Write', tool_input: { file_path: 'x.js' } }, b), null)
+      const dir = path.join(repo, '.git', 'bajzi', 'file-locks')
+      const files = fs.readdirSync(dir)
+      assert.equal(files.length, 1)
+      return path.join(dir, files[0])
+    }
+    return { repo, d, send, lock }
+  }
+  test('late SessionEnd after resume preserves the live session, registry and lock', () => {
+    const { repo, d, send, lock } = session()
+    send('SessionStart', a)
+    send('SessionStart', b, { source: 'resume' })
+    const held = lock(), event = () => fs.readFileSync(path.join(d, 's1.event.json'), 'utf8')
+    const before = event(), registered = reg(repo)
+    send('SessionEnd', a)
+    assert.equal(event(), before, 'late SessionEnd changed the event file')
+    assert.equal(ev(d).state, 'appears')
+    assert.deepEqual(reg(repo), registered)
+    assert.ok(fs.existsSync(held))
+    send('Notification', b, { notification_type: 'idle_prompt' })
+    assert.equal(ev(d).state, 'appears')
+  })
+  test('SessionEnd before resume closes the old session, then the new one appears', () => {
+    const { d, send } = session()
+    send('SessionStart', a)
+    send('SessionEnd', a)
+    assert.equal(ev(d).state, 'closed')
+    send('SessionStart', b, { source: 'resume' })
+    assert.equal(ev(d).state, 'appears')
+  })
+  test('SessionEnd from the live pid closes the session and releases its lock', () => {
+    const { d, send, lock } = session()
+    send('SessionStart', b)
+    const held = lock()
+    send('SessionEnd', b)
+    assert.equal(ev(d).state, 'closed')
+    assert.ok(!fs.existsSync(held))
+  })
+  test('SessionEnd closes without evidence of a different live process on this host', () => {
+    const child = spawnSync(process.execPath, ['-e', ''])
+    assert.equal(child.status, 0)
+    const { ident } = require('../lib/proc')
+    const live = { ident: ident(), claude_pid: process.pid }
+    for (const [label, env, record] of [
+      ['no env pid', {}, live], ['no record pid', a, { ident: live.ident }],
+      ['invalid record pid', a, { ...live, claude_pid: 'bad' }],
+      ['other ident', a, { ...live, ident: 'other' }], ['gone', a, { ...live, claude_pid: child.pid }],
+      ['missing', a, null], ['corrupt', a, '{']
+    ]) {
+      const d = tmp()
+      if (record) fs.writeFileSync(path.join(d, 's1.event.json'), typeof record === 'string' ? record : JSON.stringify(record))
+      sig.handle({ session_id: 's1', hook_event_name: 'SessionEnd' }, env, 1, d)
+      assert.equal(ev(d).state, 'closed', label)
+    }
+  })
+
   test('registry record on the five events, exact format', () => {
     const repo = mkrepo()
     const env = { WSL_DISTRO_NAME: 'Ubuntu', ORCH_PANE_ID: 'p-1', CLAUDE_CODE_ENTRYPOINT: 'cli' }

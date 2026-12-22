@@ -59,8 +59,7 @@ function clearBridge(id, nowMs, bridgeDir) {
   try { require('./lib/bridge').clearBridge(id, nowMs, bridgeDir); } catch { /* fail-open: the cost is an over-block */ }
 }
 
-// The event file is written whole on every row of the contract table; it is read only by the idle
-// rule and the resume rule.
+// The event file is written whole; only the idle, resume and takeover rules read it.
 function handle(input, env, nowMs, dir, bridgeDir = os.tmpdir()) {
   if (!input || typeof input !== 'object') return;
   const ss = require('./lib/session-status');
@@ -109,7 +108,14 @@ function handle(input, env, nowMs, dir, bridgeDir = os.tmpdir()) {
       put('problem', cut(str(input.last_assistant_message) || str(input.error_details) || str(input.error), 500), true);
       release(input, e);
       return;
-    case 'SessionEnd': put('closed', str(input.reason), true); release(input, e); return;
+    case 'SessionEnd': {
+      // A late exit after --resume must not close the live replacement or free its locks.
+      const { ident, claudePid, pidGone } = require('./lib/proc');
+      const pid = claudePid(e).claude_pid, p = prev();
+      if (pid && Number.isInteger(p.claude_pid) && p.claude_pid > 0 && p.claude_pid !== pid &&
+          p.ident === ident() && !pidGone(p.claude_pid)) return;
+      put('closed', str(input.reason), true); release(input, e); return;
+    }
     case 'PostToolUse':
       if (input.tool_name === 'Artifact') artifact(ss, input, nowMs, dir, id);
       // Resume rule: a tool ran in the thread that asked (same agent_id, '' = main thread), so the

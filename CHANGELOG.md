@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.72.3
+- Fixed: A late exit from the previous process no longer marks a resumed session as closed or releases its file locks.
+
 ## 1.72.2
 - Changed: A session no longer tells the owner it waits on a card it only knows from a handoff: it re-posts the card and keeps working on everything else (sessions stopped and claimed unseen cards were waiting).
 
