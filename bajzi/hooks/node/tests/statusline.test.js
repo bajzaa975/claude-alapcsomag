@@ -650,7 +650,8 @@ function windowInput(tokens, pct, max = 1000000) {
 function checkWindow(input, expected, label) {
   const d = tmpDir('bajzi-window-');
   assert.strictEqual(windowSize(input), expected);
-  const line = strip(render(input, { home: d, env: {}, nowMs: NIGHT, color: false }));
+  const line = strip(render({ ...input, workspace: { current_dir: d } },
+    { home: d, env: {}, nowMs: NIGHT, color: false }));
   writeLine({ ...input, session_id: 'sample' }, { level: 0 }, NIGHT, { BAJZI_STATUS_DIR: d });
   const record = lineFile(d, 'sample');
   if (expected === null) {
@@ -681,6 +682,13 @@ test('effective window: stable at both rounding edges', () => {
 test('effective window: full and custom autocompact settings', () => {
   checkWindow(windowInput(420000, 42), 1000000, '1M');
   checkWindow(windowInput(210000, 42), 500000, '500k');
+});
+
+test('effective window: 50k, 10k and unrounded windows', () => {
+  checkWindow(windowInput(225000, 50), 450000, '450k');
+  checkWindow(windowInput(215000, 50), 430000, '430k');
+  checkWindow(windowInput(344000, 80), 430000, '430k');
+  checkWindow(windowInput(340000, 99), 343434, '343k');
 });
 
 test('effective window: capped at the model maximum', () => {
