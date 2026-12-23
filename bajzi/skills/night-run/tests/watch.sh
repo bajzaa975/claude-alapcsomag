@@ -530,8 +530,10 @@ if [ "$(ncalls)" = 0 ]; then ok "18.12 WATCH_NOTIFY_CMD=true switches notificati
 else echo "SKIP (no flock): scenarios 14-18 except 18.9, 18.13-18.16"; fi
 # 9. toast: powershell.exe alone is enough (no pwsh); needs no flock
 mkdir -p "$WT/psbin"; printf '#!/bin/sh\necho called >>"%s/ps.log"\n' "$WT" >"$WT/psbin/powershell.exe"; chmod +x "$WT/psbin/powershell.exe"
+# Keep host PowerShell off PATH; exec uname in place so Git Bash can find its DLLs.
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v uname)" >"$WT/psbin/uname"; chmod +x "$WT/psbin/uname"
 : >"$WT/ps.log"
-ORCH_NTFY_TOPIC_FILE=/nonexistent OS=Windows_NT ORCH_NOTIFY_NO_TOAST=0 PATH="$WT/psbin:/usr/bin:/bin" bash "$HERE/../notify.sh" hi >/dev/null 2>&1; sleep 1
+ORCH_NTFY_TOPIC_FILE=/nonexistent OS=Windows_NT ORCH_NOTIFY_NO_TOAST=0 PATH="$WT/psbin" "$BASH" "$HERE/../notify.sh" hi >/dev/null 2>&1; sleep 1
 if [ -s "$WT/ps.log" ]; then ok "18.9 toast via powershell.exe"; else bad "18.9 powershell.exe not called"; fi
 # 13-16. Linux toast via notify-send (fake uname => Linux; OS empty)
 mkdir -p "$WT/lbin" "$WT/nobin"; printf '#!/bin/sh\necho Linux\n' >"$WT/lbin/uname"
