@@ -26,6 +26,11 @@ test('a mixed list loads as deduplicated family aliases in first-seen order', ()
   assert.deepStrictEqual(r, { ok: true, ids: ['opus', 'fable', 'sonnet', 'haiku'] });
 });
 
+test('saved ids with [1m] resolve to plain aliases in both name forms', () => {
+  const r = load(home({ reviewer_models: ['claude-opus-5-5[1m]', 'claude-3-5-sonnet-20241022[1m]', 'opus'] }));
+  assert.deepStrictEqual(r, { ok: true, ids: ['opus', 'sonnet'] });
+});
+
 test('a UTF-8 BOM is tolerated', () => {
   assert.strictEqual(load(home('﻿{"reviewer_models":["claude-opus-5-5"]}')).ok, true);
 });
@@ -46,6 +51,7 @@ for (const [name, content, re] of [
   ['non-string entry', { reviewer_models: ['claude-opus-5-5', 5] }, /not a claude- model id/],
   ['null entry', { reviewer_models: [null] }, /not a claude- model id/],
   ['unknown family', { reviewer_models: ['opus', 'claude-foo-1'] }, /claude-foo-1/],
+  ['suffixed alias', { reviewer_models: ['opus[1m]'] }, /opus\[1m\]/],
   ['unsupported alias', { reviewer_models: ['opusplan'] }, /opusplan/],
   ['foreign id', { reviewer_models: ['glm-opus'] }, /glm-opus/],
   ['bare prefix', { reviewer_models: ['claude-'] }, /not a claude- model id/],

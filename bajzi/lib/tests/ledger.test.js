@@ -194,6 +194,8 @@ test('prices.json carries as_of and no model without a documented price', () => 
   // pinned: a new or changed model fails here until its price is checked against the reference
   assert.deepStrictEqual(p.models, {
     'claude-fable-5-2': { input: 8, output: 40, cache_write_mult: 1.25, cache_read_mult: 0.025 },
+    'claude-opus-5-6': { input: 4, output: 20, cache_write_mult: 1.25, cache_read_mult: 0.05 },
+    'claude-sonnet-5-6': { input: 2, output: 10, cache_write_mult: 1.25, cache_read_mult: 0.05 },
     'claude-opus-5-5': { input: 4, output: 20, cache_write_mult: 1.25, cache_read_mult: 0.05 },
     'claude-sonnet-5-5': { input: 2, output: 10, cache_write_mult: 1.25, cache_read_mult: 0.05 },
   });

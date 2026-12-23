@@ -27,6 +27,7 @@ export GIT_TRACE="$scratch/git.trace"
 printf '#!/usr/bin/env bash\ntouch "%s/gh.called"\nexit 1\n' "$scratch" >"$NIGHT_DIR/fake/gh"
 chmod +x "$NIGHT_DIR/fake/gh"
 export PATH="$NIGHT_DIR/fake:$PATH"
+. "$NR_SKILL_DIR/model-aliases.sh"
 eval "$(sed -n '/^story_branch(){/p; /^trim(){/p; /^one_line(){/p; /^beat(){/p; /^sed_repl(){/p;
   /^lock_prepare_tree(){/,/^}/p; /^needs_satisfied(){/,/^}/p; /^render_brief(){/,/^}/p; /^prompt_for(){/,/^}/p' "$NR_RUN")"
 

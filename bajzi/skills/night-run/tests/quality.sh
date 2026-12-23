@@ -57,6 +57,10 @@ run(){
   local nd=$t/$1
   shift
   nr_make_night "$nd"
+  if [[ $nd == "$t/large" ]]; then
+    printf '%s\n' 'Reviewer `claude-opus-5-5` claude-3-5-sonnet-20241022[1m] claude-fable-5-2[1m].' "$paths" >>"$nd/BRIEF.md"
+    cp "$nd/BRIEF.md" "$nd/original"
+  fi
   nr_queue "$nd" Q1 Q2
   nr_config "$nd/cfg" "$nd" "$t/base" "$t/claude" 'QUOTA_MAX_WAITS=0' "$@"
   export CALLS=$nd/calls
@@ -69,6 +73,21 @@ run legacy MODEL=claude-opus-5-5
 [[ $(grep -cE -- '--model opus( |$)' "$CALLS") == 3 ]] # both stories and narrative
 grep -q 'RUN start .* model=opus ' "$t/legacy/logs/runner.log"
 ok 'a saved Claude id becomes the family alias for launches and logging'
+paths='docs/claude-opus-5-5-notes.md docs/claude-opus-5-5 claude-opus-5-5.md fix-claude-opus-5-5 claude-opus-5-5-notes claude-opus-5-5[1m]x'
+run large 'MODEL=claude-opus-5-5[1m]'
+[[ $(grep -cE -- '--model opus( |$)' "$CALLS") == 3 ]]
+ok 'a saved large-context Claude id launches on the plain family alias'
+for brief in "$t/large"/BRIEF-Q{1,2}.md; do
+  grep -Fxq 'Reviewer `opus` sonnet fable.' "$brief"
+  grep -Fxq "$paths" "$brief"
+done
+cmp "$t/large/original" "$t/large/BRIEF.md"
+ok 'only standalone versioned ids change in the story copies, never the saved brief'
+for provider in glm-opus codex,gpt-6.2-astra; do
+  run "$provider" "MODEL=$provider"
+  [[ $(grep -Fc -- "--model $provider " "$CALLS") == 3 ]]
+  ok "the runner passes --model $provider unchanged"
+done
 for limit in session model; do
   model=fable
   if [[ $limit == model ]]; then model=claude-fable-5-2; fi

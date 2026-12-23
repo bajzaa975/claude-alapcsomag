@@ -18,7 +18,7 @@ const path = require('node:path');
 function familyAlias(id) {
   if (typeof id !== 'string') return null;
   if (/^(opus|sonnet|haiku|fable)$/.test(id)) return id;
-  const match = /^claude-(?:\d+-)*(opus|sonnet|haiku|fable)-[A-Za-z0-9._-]+$/.exec(id);
+  const match = /^claude-(?:\d+-)*(opus|sonnet|haiku|fable)-[A-Za-z0-9._-]+(?:\[1m\])?$/.exec(id);
   return match ? match[1] : null;
 }
 

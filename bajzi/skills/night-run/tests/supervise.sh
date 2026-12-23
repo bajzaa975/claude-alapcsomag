@@ -153,6 +153,7 @@ finish_case(){ # stop the case's supervisor through SUPERVISE-STOP and check it 
 
 # ------------------------------------- a. happy path: sleep first, one good tick ---
 mkcase a 4 3
+printf '%s\n' 'Use claude-3-5-sonnet-20241022[1m] for docs/claude-opus-5-5' >>"$ND/SUPERVISE-PROMPT.md"
 allow "$BH" claude-haiku-4                 # replaced below, BEFORE the first tick: read at tick time
 start_sup
 sleep 1.5
@@ -175,6 +176,8 @@ else bad "a --session-id '$SID' not in tick-sids: $(cat "$ND/tick-sids" 2>/dev/n
 if grep -qxF -- --verbose "$A" 2>/dev/null; then ok "a argv has --verbose"; else bad "a argv has no --verbose"; fi
 GOT=$(cat "$FD/cwd" 2>/dev/null); WANT=$(cd "$ND/base" && pwd -P)
 if [ "$GOT" = "$WANT" ]; then ok "a tick cwd == BASE (repo-relative denies anchored at the checkout)"; else bad "a tick cwd '$GOT', wanted BASE '$WANT'"; fi
+yes "a only the standalone id changes on stdin" "$FD/stdin" 'Use sonnet for docs/claude-opus-5-5'
+yes "a saved prompt is unchanged" "$ND/SUPERVISE-PROMPT.md" 'Use claude-3-5-sonnet-20241022[1m] for docs/claude-opus-5-5'
 yes "a the rendered prompt reached the tick on stdin" "$FD/stdin" "Supervise prompt for the test."
 for v in ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_DEFAULT_OPUS_MODEL CC_WORKER_MODE CLAUDECODE; do
   if grep -q "^$v=" "$FD/env" 2>/dev/null; then bad "a provider env $v reached the tick"

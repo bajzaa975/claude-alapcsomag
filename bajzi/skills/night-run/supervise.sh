@@ -163,6 +163,8 @@ GATE_STATE=$NIGHT_DIR/supervise.gate
 say(){ printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
 note(){ say "$*"; say "$*" >>"$SUP_LOG" 2>/dev/null; }
 
+# shellcheck source=model-aliases.sh
+. "$SKILL_DIR/model-aliases.sh" || exit 2
 # shellcheck source=tick-lib.sh
 . "$SKILL_DIR/tick-lib.sh" || { echo "$PROG: cannot source $SKILL_DIR/tick-lib.sh" >&2; exit 2; }
 TICK_LABEL=SUPERVISE
@@ -480,8 +482,8 @@ init_ok(){ # raw want
 }
 
 tick(){
-  local model raw why settings=$NIGHT_DIR/supervise.settings.json
-  if [ ! -f "$PROMPT" ] || grep -qF '{{' "$PROMPT" 2>/dev/null; then
+  local prompt model raw why settings=$NIGHT_DIR/supervise.settings.json
+  if [ ! -f "$PROMPT" ] || ! prompt=$(brief_aliases "$PROMPT") || [[ $prompt == *'{{'* ]]; then
     tick_say "SUPERVISE MISCONFIGURED $PROMPT is missing or unrendered — claude not launched (PHASE C renders it)"
     return 0
   fi
@@ -523,7 +525,7 @@ tick(){
   local sid; sid=$(uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null)
   [ -z "$sid" ] || printf '%s\n' "$sid" >>"$NIGHT_DIR/tick-sids"
   ( TICK_RC=""
-    tick_launch "$BASE" "$SUPERVISE_TICK_TIMEOUT" "$TICK_WANT" "$raw" "$(cat "$PROMPT")" \
+    tick_launch "$BASE" "$SUPERVISE_TICK_TIMEOUT" "$TICK_WANT" "$raw" "$prompt" \
       --model "$model" --permission-mode bypassPermissions --setting-sources user,project --settings "$settings" ${sid:+--session-id "$sid"}
     exit "${TICK_RC:-1}" ) 9>&- &
   TICK_BG=$!

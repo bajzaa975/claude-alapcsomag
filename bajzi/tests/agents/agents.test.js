@@ -148,8 +148,9 @@ test('every shipped bajzi/agents/**/*.md passes the contract', () => {
 
 test('shipped Claude launches use family aliases, not versioned ids', () => {
   const root = path.resolve(AGENTS_DIR, '../..');
-  const pin = /\bclaude-(?:opus|sonnet|haiku|fable)-\d/i;
+  const pin = /\bclaude-(?:\d+-)*(?:opus|sonnet|haiku|fable)-\d/i;
   assert.match(fixture('bad-model-versioned.md'), pin);
+  assert.match('claude-3-5-sonnet-20241022', pin);
   const hits = [];
   for (const dir of ['bajzi/agents', 'bajzi/templates', 'bajzi/skills', 'bajzi/bin', 'bajzi/hooks', 'bajzi-cowork/skills']) {
     const base = path.join(root, dir);

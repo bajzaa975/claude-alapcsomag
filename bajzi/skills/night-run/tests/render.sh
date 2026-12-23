@@ -85,7 +85,7 @@ assert line in (n/'SUPERVISE-PROMPT.md').read_text() and '--date "2026-01-02"' i
 PY
 ok 'a: remote render, shared relaunch, escaped criteria and judgment rules'
 # Exercise the actual tick substitution, including compatibility with older briefs.
-tick=$(sed -n "s/.*-v fa=\"\\\$facts\" '\(.*\)' \"\\\$TRIAGE_BRIEF\").*/\1/p" "$skill/night-watch.sh")
+tick=$(sed -n "s/.*-v fa=\"\\\$facts\" '\(.*\)'); then/\1/p" "$skill/night-watch.sh")
 [[ -n $tick ]]
 [[ $(printf '%s\n' '@NIGHT_EVENT@ @NIGHT_FACTS@' '{{EVENT}} {{FACTS}}' | awk -v ev=row -v fa=state "$tick") == $'row state\nrow state' ]]
 ok 'watcher substitutes tick data in both brief formats'
@@ -100,6 +100,7 @@ grep -Fq "git -C $BASE fetch . feat/sample-*:main" "$settings"
 grep -Fq "git -C $NIGHT_DIR/wt/S1 merge main)" "$settings"
 grep -Fq "git -C $NIGHT_DIR/wt/S1 merge --abort)" "$settings"
 ok 'b: no remote, local variant and scoped catch-up'
+. "$skill/model-aliases.sh"
 eval "$(sed -n '/^sed_repl(){/p; /^render_brief(){/,/^}/p' "$skill/run.sh")"
 CI_WAIT_MINUTES=45 GIT_USER_NAME=Fixture GIT_USER_EMAIL=test@example.invalid
 set +o pipefail  # run.sh uses grep -o to collect leftovers; no match is success
@@ -164,7 +165,7 @@ ok 'invalid JSON'
 sed -E "s/[a-f0-9]{64}/$sha/" "$t/valid" >"$judgment"
 mkdir -p "$t/plugin/skills/night-run"
 ln -s "$skill/../../hooks" "$t/plugin/hooks"
-cp -r "$skill"/{render,render.sh,templates,run.sh,settings-fence.sh,supset.js,ci-tail.sh} "$t/plugin/skills/night-run/"
+cp -r "$skill"/{render,render.sh,templates,run.sh,model-aliases.sh,settings-fence.sh,supset.js,ci-tail.sh} "$t/plugin/skills/night-run/"
 printf '{{BOGUS}}\n' >>"$t/plugin/skills/night-run/templates/BRIEF.md.tmpl"
 skill="$t/plugin/skills/night-run" refuse 1
 grep -q 'BOGUS' "$t/err"

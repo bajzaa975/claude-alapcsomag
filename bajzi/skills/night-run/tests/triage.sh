@@ -92,6 +92,8 @@ mkcase(){ # name [fake.env lines...] -> sets ND (NIGHT_DIR), FD (fake dir), B (B
   local name=$1; shift
   ND=$WT/$name; FD=$ND/fake; B=$ND/base
   mkdir -p "$ND/logs" "$FD" "$B/.claude"
+  # Isolate the checkout registry even when the scratch dir lives inside a repository.
+  git init -q "$B" || exit 1
   printf '{}\n' >"$B/.claude/settings.local.json"
   cat >"$ND/config.env" <<EOS
 PROJECT="triagetest-$name"
@@ -189,6 +191,16 @@ pair "f argv --model sonnet" "$FD/argv" --model sonnet
 yes "f init claude-sonnet-5-20261001: TICK CONFIG OK" "$ND/triage.log" "TICK CONFIG OK model=claude-sonnet-5-20261001"
 yes "f result text in triage.log" "$ND/triage.log" "TRIAGE-RESULT line one"
 no "f no MISCONFIGURED" "$ND/triage.log" "MISCONFIGURED"
+
+mkcase large
+printf 'WATCH_TRIAGE_MODEL="claude-sonnet-5-5[1m]"\n' >>"$ND/config.env"
+printf '%s\n' 'Escalate to `claude-opus-5-5[1m]`, not docs/claude-opus-5-5-notes.md' >>"$ND/WATCHER-BRIEF.md"
+cp "$ND/WATCHER-BRIEF.md" "$ND/original"
+run_case
+pair "large argv --model sonnet" "$FD/argv" --model sonnet
+no "large no MISCONFIGURED" "$ND/triage.log" "MISCONFIGURED"
+yes "large escalation follows the family" "$FD/stdin" 'Escalate to `opus`, not docs/claude-opus-5-5-notes.md'
+if cmp -s "$ND/original" "$ND/WATCHER-BRIEF.md"; then ok 'large saved watcher brief unchanged'; else bad 'large watcher brief rewritten'; fi
 
 # ------------------------------------------------- g. BASE is not a directory ---
 mkcase g

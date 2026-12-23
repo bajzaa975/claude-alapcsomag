@@ -17,7 +17,7 @@ goes into generated files under `~/night-runs/<project>/`.
                      `~/night-runs/<name>/`, whose `config.env` holds `PROJECT="<name>"`
                      (PHASE A step 0 creates it on a first run).
     model:opus       Orchestrator model = entry [0] of the reviewer allow-list; omitted =
-                     the same. Always use the newest family via its alias, never a versioned id. Read it with
+                     the same. Use the family alias for the newest version of the chosen family, never a versioned id. Read it with
                      `node "${CLAUDE_PLUGIN_ROOT}/hooks/node/lib/reviewer-models.js" --first`
                      (`reviewer_models` in `~/.claude/bajzi/config.json`); exit 1 = the list
                      is invalid, a BLOCKER at the PHASE D gate ("run /bajzi:setup"), never a

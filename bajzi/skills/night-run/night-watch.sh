@@ -419,7 +419,9 @@ maybe_notify(){ # status detail — only when the status CHANGED
 # without it, or with WATCH_TRIAGE=0, this is a no-op.
 WATCH_TRIAGE=${WATCH_TRIAGE:-1}
 WATCH_TRIAGE_MODEL=${WATCH_TRIAGE_MODEL:-sonnet}   # alias: follows the newest Sonnet
-if [[ $WATCH_TRIAGE_MODEL =~ ^claude-([0-9]+-)*(opus|sonnet|haiku|fable)-[A-Za-z0-9._-]+$ ]]; then WATCH_TRIAGE_MODEL=${BASH_REMATCH[2]}; fi
+# shellcheck source=model-aliases.sh
+. "${TICK_LIB%/*}/model-aliases.sh" || exit 2
+if family=$(claude_family "$WATCH_TRIAGE_MODEL"); then WATCH_TRIAGE_MODEL=$family; fi
 TRIAGE_BRIEF=$NIGHT_DIR/WATCHER-BRIEF.md
 TRIAGE_LOG=$NIGHT_DIR/triage.log
 TRIAGE_DIR=$NIGHT_DIR/triage        # per tick: <epoch>-<pid>.jsonl (raw stream), .err, .pid
@@ -460,8 +462,12 @@ triage_check(){
     "$live_line" "$plugin_root" "$sids")
   # awk, not sed: the event and the facts hold newlines and arbitrary characters.
   local prompt
-  prompt=$(awk -v ev="new terminal rows in state.txt:
-$new" -v fa="$facts" '{ gsub(/\{\{EVENT\}\}|@NIGHT_EVENT@/, ev); gsub(/\{\{FACTS\}\}|@NIGHT_FACTS@/, fa); print }' "$TRIAGE_BRIEF")
+  if ! prompt=$(set -o pipefail; brief_aliases "$TRIAGE_BRIEF" |
+    awk -v ev="new terminal rows in state.txt:
+$new" -v fa="$facts" '{ gsub(/\{\{EVENT\}\}|@NIGHT_EVENT@/, ev); gsub(/\{\{FACTS\}\}|@NIGHT_FACTS@/, fa); print }'); then
+    tick_say "TICK MISCONFIGURED cannot render $TRIAGE_BRIEF — claude not launched"
+    return 0
+  fi
   say "TRIAGE tick: $(printf '%s' "$new" | tr '\n' ';')"
   # Never unsandboxed: cwd = BASE and the project's settings (its deny list) passed explicitly, both
   # checked before claude starts; then tick_scan (tick-lib.sh) checks the init record. Fail closed throughout.

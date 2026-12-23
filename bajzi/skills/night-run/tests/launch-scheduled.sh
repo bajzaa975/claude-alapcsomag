@@ -69,7 +69,7 @@ for marker in missing different absent; do
 done
 exec 9>&-
 fresh h; original
-cp "$skill/run.sh" "$t/plugin/run.sh"
+cp "$skill"/{run.sh,model-aliases.sh} "$t/plugin/"
 if expect 2 bash "$t/plugin/run.sh" --config "$nd/config.env" && [[ $(wc -l <"$t/err") == 1 && ! -e $nd/logs && ! -e $nd/run.flock && ! -e $nd/state.txt ]]; then
   ok 'h: missing settings helper refused before state'
 else fail=1; fi

@@ -4,6 +4,8 @@ Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](doc
 
 ## 1.72.5
 - Claude launches now use family aliases to follow the latest version. Existing reviewer lists and saved night-run configs resolve Claude ids on read, without a migration. Reviewer checks and setup drift compare families, not versions.
+- Saved Claude ids with `[1m]` resolve to plain aliases. Story, triage and supervisor prompts now follow the selected family at run time without rewriting saved briefs or paths.
+- Added Opus and Sonnet 5.6 prices alongside 5.5 for usage accounting.
 
 ## 1.72.4
 - Fixed: The status line and `ctx_window` now show the effective auto-compact window instead of the model maximum. Both omit the window until it can be estimated.

@@ -219,7 +219,10 @@ fi
 # shellcheck source=/dev/null
 . "$CONFIG"
 # Older rendered configs stored full Claude ids. Resolve before logging or testing for Fable.
-if [[ ${MODEL:-} =~ ^claude-([0-9]+-)*(opus|sonnet|haiku|fable)-[A-Za-z0-9._-]+$ ]]; then MODEL=${BASH_REMATCH[2]}; fi
+SKILL_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd) || SKILL_DIR=""
+# shellcheck source=model-aliases.sh
+. "$SKILL_DIR/model-aliases.sh" 2>/dev/null || { echo "run.sh: cannot load model-aliases.sh" >&2; exit 2; }
+if family=$(claude_family "${MODEL:-}"); then MODEL=$family; fi
 
 # --------------------------------------------------------------- the config --
 LOCAL_ONLY=${LOCAL_ONLY-0}
@@ -332,7 +335,6 @@ HEARTBEAT=$NIGHT_DIR/heartbeat
 FINISHED=$NIGHT_DIR/finished
 RUN_ARGS=$NIGHT_DIR/run.args
 RUN_META=$NIGHT_DIR/run.meta
-SKILL_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd) || SKILL_DIR=""
 CLAUDE_BIN=${CLAUDE_BIN:-claude}
 PERM_MODE=${PERM_MODE:-auto}        # same mode as an interactive session, plus $BASE/.claude/settings.local.json
 RUN_DATE=${RUN_DATE_ARG:-$(date +%F)}
@@ -1141,12 +1143,12 @@ render_brief(){ # id deadline_epoch finalize_epoch; rc != 0 means DO NOT RUN the
   if [ ! -f "$BRIEF" ]; then RENDER_ERR="the rendered brief $BRIEF does not exist"; return 1; fi
   # It was left 0444 on purpose, so unlink it — do not try to truncate it.
   rm -f "$out" 2>/dev/null
-  if ! sed -e "s|{{STORY_DEADLINE_EPOCH}}|$(sed_repl "$epoch")|g" \
+  if ! (set -o pipefail; brief_aliases "$BRIEF" |
+       sed -e "s|{{STORY_DEADLINE_EPOCH}}|$(sed_repl "$epoch")|g" \
            -e "s|{{STORY_FINALIZE_EPOCH}}|$(sed_repl "$finalize")|g" \
            -e "s|{{CI_WAIT_MINUTES}}|$(sed_repl "$CI_WAIT_MINUTES")|g" \
            -e "s|{{GIT_USER_NAME}}|$(sed_repl "$GIT_USER_NAME")|g" \
-           -e "s|{{GIT_USER_EMAIL}}|$(sed_repl "$GIT_USER_EMAIL")|g" \
-           "$BRIEF" >"$out" 2>/dev/null; then
+           -e "s|{{GIT_USER_EMAIL}}|$(sed_repl "$GIT_USER_EMAIL")|g") >"$out" 2>/dev/null; then
     RENDER_ERR="could not render $out from $BRIEF"
     return 1
   fi
