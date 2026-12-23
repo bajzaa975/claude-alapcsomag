@@ -39,7 +39,7 @@ function fixtureRepo() {
 
 const input = (cwd, extra = {}) => Object.assign({
   session_id: 's1', model: { display_name: 'Opus 5.5' }, workspace: { current_dir: cwd },
-  context_window: { remaining_percentage: 58, context_window_size: 400000, current_usage: { input_tokens: 128000 } },
+  context_window: { remaining_percentage: 68, used_percentage: 32, context_window_size: 400000, current_usage: { input_tokens: 128000 } },
 }, extra);
 
 test('exact line for a full fixture (ANSI off)', () => {
@@ -280,7 +280,7 @@ fs.readFileSync = function (fd, ...a) {
 
 // --- the line file <status dir>/<session_id>.line.json (the status record contract, spec §6.5) ---
 const noCtxLimits = { ORCH_CTX_LIMIT_TOKENS: '', ORCH_CTX_LIMITS_FILE: '', ORCH_CTX_HARD_TOKENS: '' };
-const LINE = 'Opus 5.5 \u00b7 L0 \u00b7 feat/x* \u00b7 status line port \u00b7 128k / 301k \u00b7 5h 42% \u00b7 7d 34% \u00b7 Q1';
+const LINE = 'Opus 5.5 \u00b7 L0 \u00b7 feat/x* \u00b7 status line port \u00b7 128k / 300k \u00b7 5h 42% \u00b7 7d 34% \u00b7 Q1';
 const lineRe = line => new RegExp('^' + line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '( \u00b7 peak [^\u00b7\n]+)?\n$');
 const fullInput = cwd => ({
   session_id: 's1', session_name: 'night', cwd, model: { display_name: 'Opus 5.5' },
@@ -363,7 +363,7 @@ test('line file: the contract fields from a full fixture; the rendered line is b
   const f = lineFile(d);
   assert.ok(f.ts >= t0 && f.ts <= Math.floor(Date.now() / 1000), String(f.ts));
   assert.deepStrictEqual(f, { v: 1, session_id: 's1', session_name: 'night', cwd, project_dir: cwd, git_worktree: 'wt-1',
-    branch: 'feat/x', model: 'Opus 5.5', ctx_pct: 42.5, ctx_window: 301176, cost_usd: 1.23, five_hour_pct: 42, seven_day_pct: 33.6, bajzi_level: 'L0', ts: f.ts });
+    branch: 'feat/x', model: 'Opus 5.5', ctx_pct: 42.5, ctx_window: 300000, cost_usd: 1.23, five_hour_pct: 42, seven_day_pct: 33.6, bajzi_level: 'L0', ts: f.ts });
   assert.deepStrictEqual(fs.readdirSync(d), ['s1.line.json']);
 });
 
@@ -576,7 +576,7 @@ test('context field: ORCH_CTX_LIMITS_FILE overrides the env limits per render; a
   const d = tmpDir('bajzi-lf-');
   t.after(() => { for (const x of [home, d]) fs.rmSync(x, { recursive: true, force: true }); });
   const file = path.join(d, 'limits.json');
-  const col = (n, limitsFile = file) => render({ context_window: { context_window_size: 400000, current_usage: { input_tokens: n } }, workspace: { current_dir: d } },
+  const col = (n, limitsFile = file) => render({ context_window: { used_percentage: Math.round(n / 4000), context_window_size: 400000, current_usage: { input_tokens: n } }, workspace: { current_dir: d } },
     { env: { ORCH_CTX_LIMIT_TOKENS: '130000', ORCH_CTX_LIMITS_FILE: limitsFile }, home, nowMs: NIGHT, color: true });
   const put = s => fs.writeFileSync(file, s);
   const ctx = (n, limitsFile = file) => strip(col(n, limitsFile)).match(/\d+k \/ 400k(?: · Limit: \d+k)?/)[0];
@@ -608,12 +608,12 @@ test('context field: tokens / window, Limit, colour, no percentage; record keeps
     { env, home: tmpDir('bajzi-h-'), nowMs: NIGHT, color });
   const ln = (cw, env) => strip(mk(cw, env));
   const tail = s => s.split(' \u00b7 ').slice(3).join(' \u00b7 ');   // after model, level, branch, task
-  assert.strictEqual(tail(ln({ remaining_percentage: 73, context_window_size: 400000, current_usage: cu(128000) })), '128k / 400k \u00b7 Q1');
-  assert.strictEqual(tail(ln({ context_window_size: 1000000, current_usage: cu(128400) })), '128k / 1M \u00b7 Q1');
-  assert.strictEqual(tail(ln({ context_window_size: 999700, current_usage: cu(1000) })), '1k / 1M \u00b7 Q1');
+  assert.strictEqual(tail(ln({ remaining_percentage: 68, used_percentage: 32, context_window_size: 400000, current_usage: cu(128000) })), '128k / 400k \u00b7 Q1');
+  assert.strictEqual(tail(ln({ used_percentage: 13, context_window_size: 1000000, current_usage: cu(128400) })), '128k / 1M \u00b7 Q1');
+  assert.strictEqual(tail(ln({ used_percentage: 10, context_window_size: 999700, current_usage: cu(100000) })), '100k / 1M \u00b7 Q1');
   assert.strictEqual(tail(ln({ remaining_percentage: 94, total_input_tokens: 60000, current_usage: cu(1000) })), '1k \u00b7 Q1');   // session total is not the window
   assert.strictEqual(tail(ln({ remaining_percentage: 73 })), 'Q1');   // no used tokens: omitted
-  const big = { context_window_size: 400000, current_usage: cu(128000) };
+  const big = { used_percentage: 32, context_window_size: 400000, current_usage: cu(128000) };
   assert.match(ln(big, { ORCH_CTX_LIMIT_TOKENS: '130000' }), /128k \/ 400k \u00b7 Limit: 130k/);
   assert.match(ln({ current_usage: cu(128000) }, { ORCH_CTX_LIMIT_TOKENS: '130000' }), /128k \u00b7 Limit: 130k/);
   for (const bad of ['abc', '0', '', '-5', '1.5']) assert.doesNotMatch(ln(big, { ORCH_CTX_LIMIT_TOKENS: bad }), /Limit/);
@@ -635,9 +635,60 @@ test('context field: tokens / window, Limit, colour, no percentage; record keeps
     { input_tokens: 1000, cache_creation_input_tokens: 4000, cache_read_input_tokens: 51000 } } }), 400000);
   assert.strictEqual(windowSize({}), null);
   const d = tmpDir('bajzi-ln-');
-  writeLine({ session_id: 's9', context_window: { used_percentage: 27, context_window_size: 400000 } },
+  writeLine({ session_id: 's9', context_window: { used_percentage: 27, current_usage: cu(108000), context_window_size: 400000 } },
     { level: 0 }, NIGHT, { BAJZI_STATUS_DIR: d });
   const f = lineFile(d, 's9');
   assert.strictEqual(f.ctx_pct, 27);
   assert.strictEqual(f.ctx_window, 400000);
+});
+
+function windowInput(tokens, pct, max = 1000000) {
+  return { context_window: { context_window_size: max, used_percentage: pct,
+    current_usage: tokens === undefined ? undefined : { input_tokens: tokens } } };
+}
+
+function checkWindow(input, expected, label) {
+  const d = tmpDir('bajzi-window-');
+  assert.strictEqual(windowSize(input), expected);
+  const line = strip(render(input, { home: d, env: {}, nowMs: NIGHT, color: false }));
+  writeLine({ ...input, session_id: 'sample' }, { level: 0 }, NIGHT, { BAJZI_STATUS_DIR: d });
+  const record = lineFile(d, 'sample');
+  if (expected === null) {
+    assert.ok(!line.includes(' / '));
+    assert.ok(!Object.hasOwn(record, 'ctx_window'));
+  } else {
+    assert.ok(line.includes(` / ${label}`), line);
+    assert.strictEqual(record.ctx_window, expected);
+  }
+}
+
+test('effective window: real rounded samples on a 1M model', () => {
+  for (const [t, p] of [[168291, 42], [69257, 17], [66040, 17], [65983, 16], [304071, 76]]) {
+    checkWindow(windowInput(t, p), 400000, '400k');
+  }
+});
+
+test('effective window: stable at both rounding edges', () => {
+  for (const size of [400000, 500000, 1000000]) {
+    for (let p = 10; p <= 99; p++) {
+      for (const edge of [p - 0.5, p + 0.49]) {
+        assert.strictEqual(windowSize(windowInput(Math.round(size * edge / 100), p)), size);
+      }
+    }
+  }
+});
+
+test('effective window: full and custom autocompact settings', () => {
+  checkWindow(windowInput(420000, 42), 1000000, '1M');
+  checkWindow(windowInput(210000, 42), 500000, '500k');
+});
+
+test('effective window: capped at the model maximum', () => {
+  checkWindow(windowInput(84000, 42, 200000), 200000, '200k');
+  assert.strictEqual(windowSize(windowInput(120000, 40, 200000)), 200000);
+});
+
+test('effective window: insufficient usage omits denominator and record key', () => {
+  for (const p of [9, undefined, null, NaN, Infinity]) checkWindow(windowInput(36000, p), null);
+  for (const t of [undefined, 0]) checkWindow(windowInput(t, 42), null);
 });

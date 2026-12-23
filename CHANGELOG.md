@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.72.4
+- Fixed: The status line and `ctx_window` now show the effective auto-compact window instead of the model maximum. Both omit the window until it can be estimated.
+
 ## 1.72.3
 - Fixed: When the old process exits late, the resumed session stays open and only the old process's file locks are released.
 

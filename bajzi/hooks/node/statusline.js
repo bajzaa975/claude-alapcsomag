@@ -1,6 +1,6 @@
 'use strict';
 // Claude Code statusLine command. Installed by /bajzi:setup to ~/.claude/bajzi/statusline.js
-// (+ lib/). Line: model (effort) · Lx · branch* · task · ◎ goal N evals Xm · <used>k / <window> · Limit: <n>k · 5h NN% · 7d NN% · GLM NN% · Qn · peak ...
+// (+ lib/). Line: model (effort) · Lx · branch* · task · ◎ goal N evals Xm · <used>k / <effective window> · Limit: <n>k · 5h NN% · 7d NN% · GLM NN% · Qn · peak ...
 // Missing data = that field is omitted; never an error text. Side effects: writes the ctx
 // bridge <tmpdir>/bajzi-ctx-<session_id>.json ({used_pct, used_tokens, ts}) that hooks/node/context-guard.js reads, and AFTER the
 // line is out, <status dir>/<session_id>.line.json for an external orchestrator (spec §6.5, writeLine).
@@ -39,15 +39,22 @@ function usedTokens(input) {
 
 const pos = v => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
-// Window size: context_window_size, else current_usage tokens / (used_percentage / 100), else null.
+// Infer the auto-compact window; context_window_size is only the model ceiling.
 function windowSize(input) {
-  const cw = input && typeof input.context_window === 'object' && input.context_window ? input.context_window : null;
-  if (!cw) return null;
-  if (pos(cw.context_window_size)) return cw.context_window_size;
-  const u = cw.current_usage && typeof cw.current_usage === 'object' ? cw.current_usage : null;
-  const sum = u ? ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens']
-    .reduce((a, k) => a + (typeof u[k] === 'number' && Number.isFinite(u[k]) ? u[k] : 0), 0) : 0;
-  return sum > 0 && pos(cw.used_percentage) ? Math.round(sum / (cw.used_percentage / 100)) : null;
+  const tokens = usedTokens(input);
+  const cw = input?.context_window;
+  const pct = cw?.used_percentage;
+  if (!pos(tokens) || !Number.isFinite(pct) || pct < 10) return null;
+  const max = pos(cw.context_window_size) ? cw.context_window_size : Infinity;
+  const estimate = tokens * 100 / pct;
+  // Cross-multiply so exact half-percent boundaries remain inclusive.
+  const fits = size => size * (pct - 0.5) <= tokens * 100 && tokens * 100 <= size * (pct + 0.5);
+  if (fits(max)) return max;
+  for (const step of [100000, 50000, 10000]) {
+    const size = Math.round(estimate / step) * step;
+    if (fits(size)) return Math.min(size, max);
+  }
+  return Math.min(Math.round(estimate), max);
 }
 
 function fmtWindow(n) {
@@ -57,7 +64,7 @@ function fmtWindow(n) {
 
 const wholeK = n => Math.round(n / 1000) + 'k';
 
-// "<used>k / <window>[ · Limit: <n>k]", green < soft, yellow >= soft, red >= hard (hard only when set).
+// "<used>k / <effective window>[ · Limit: <n>k]", green < soft, yellow >= soft, red >= hard (hard only when set).
 function ctxField(tokens, win, env, color) {
   const { soft: lim, hard } = ctxLimits(env);
   const text = wholeK(tokens) + (win ? ' / ' + fmtWindow(win) : '') + (lim ? SEP + 'Limit: ' + wholeK(lim) : '');
