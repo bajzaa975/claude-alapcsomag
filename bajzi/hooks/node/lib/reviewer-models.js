@@ -1,21 +1,26 @@
 'use strict';
 // The reviewer allow-list (spec Invariant 3): `reviewer_models` in ~/.claude/bajzi/config.json, written by
 // /bajzi:setup from manifest.json `bajzi_config`. BAJZI_HOME overrides the home dir (tests). ORDERED: entry
-// [0] is the MAIN-SESSION launch default wherever one id must be launched (night-run MODEL, supervisor tick,
+// [0] is the MAIN-SESSION launch default wherever one family must be launched (night-run MODEL, supervisor tick,
 // day-run restart); no reviewer dispatch takes entry [0] -- reviews go to the external reviewer and the Claude
 // fallback is the bajzi:reviewer agent on Sonnet, which the list must therefore hold (entry [1]).
-// Valid = a non-empty array whose EVERY entry
-// is a claude- id; any other entry voids the WHOLE list (never filtered), so a GLM id can never be listed here.
+// Valid = a non-empty array of Claude family aliases or ids; any other entry voids the WHOLE list (never filtered), so a GLM id can never be listed here.
 // External reviewers (kimi, glm) come only from the `worker --reviewer` switch, never from this list.
 // The only validator on the bajzi side: day-run-mode.sh, routing-counter.sh (--off-list-served),
 // setup/check.js and the night-run skill use it.
-// CLI: prints the ids comma-joined (--first: entry [0] only), exit 0; invalid: prints why, exit 1.
+// CLI: prints the aliases comma-joined (--first: entry [0] only), exit 0; invalid: prints why, exit 1.
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const ID = /^claude-[A-Za-z0-9._-]+$/;
+// Current ids put the family first; older ones put the version before it.
+function familyAlias(id) {
+  if (typeof id !== 'string') return null;
+  if (/^(opus|sonnet|haiku|fable)$/.test(id)) return id;
+  const match = /^claude-(?:\d+-)*(opus|sonnet|haiku|fable)-[A-Za-z0-9._-]+$/.exec(id);
+  return match ? match[1] : null;
+}
 
 function configPath(home) {
   return path.join(home, '.claude', 'bajzi', 'config.json');
@@ -31,9 +36,10 @@ function load(home = process.env.BAJZI_HOME || os.homedir()) {
   }
   const ids = v !== null && typeof v === 'object' && !Array.isArray(v) ? v.reviewer_models : undefined;
   if (!Array.isArray(ids) || ids.length === 0) return { ok: false, why: 'reviewer_models is missing or empty' };
-  const i = ids.findIndex(x => typeof x !== 'string' || !ID.test(x));
-  if (i >= 0) return { ok: false, why: `reviewer_models[${i}] ${JSON.stringify(ids[i]).slice(0, 40)} is not a claude- model id` };
-  return { ok: true, ids };
+  const aliases = ids.map(familyAlias);
+  const i = aliases.indexOf(null);
+  if (i >= 0) return { ok: false, why: `reviewer_models[${i}] ${JSON.stringify(ids[i]).slice(0, 40)} is not a claude- model id or family alias` };
+  return { ok: true, ids: [...new Set(aliases)] };
 }
 
 // The SERVED models of one finished Agent dispatch (a PostToolUse payload) that are not on the list, for
@@ -68,8 +74,10 @@ function offListServed(payload, home) {
     }
   }
   if (!served.size && typeof tr.resolvedModel === 'string' && tr.resolvedModel) served.add(tr.resolvedModel);
-  const safe = [...served].map(m => m.toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 64)).filter(Boolean);
-  return [...new Set(safe)].filter(m => !(r.ok && r.ids.includes(m)));
+  // Match before log sanitisation: stripping punctuation must not turn a foreign id into a family.
+  const off = [...served].filter(m => !r.ok || !r.ids.includes(familyAlias(m.toLowerCase())));
+  const safe = off.map(m => m.toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 64)).filter(Boolean);
+  return [...new Set(safe)];
 }
 
 if (require.main === module) {
@@ -91,4 +99,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { load, configPath, offListServed };
+module.exports = { familyAlias, load, configPath, offListServed };

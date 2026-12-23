@@ -25,8 +25,8 @@
                          (default feat): <namespace>/<prefix>-<id>-<slug>
     BRANCH_PREFIX        short prefix in <namespace>/<prefix>-<id>-<slug>
     NIGHT_DIR            absolute path of the project's night directory
-    MODEL                model id of the per-story orchestrator session
-    REVIEWER_MODEL       entry [0] of the reviewer allow-list: the review model
+    MODEL                family alias of the per-story orchestrator session
+    REVIEWER_MODEL       review family alias: opus at L1, else allow-list entry [0]
     REQUIRED_CHECK       name of the CI check that must be green
     PER_STORY_TIMEOUT    hard per-story wall clock cap, in WHOLE SECONDS
     STORY_DEADLINE_EPOCH absolute unix epoch second at which the runner's
@@ -211,6 +211,7 @@ You are the ORCHESTRATOR of ONE story of an unattended overnight run in
 complete contract — where you are, what you may touch, how you work, what counts
 as done, what you leave behind — and you obey it literally. Where a rule exists
 because something already went wrong, the reason is given in half a sentence.
+Use family aliases for all Claude launches, never versioned ids.
 Your run model is `{{MODEL}}`; the runner starts you fresh for one queue line
 and kills you at the cap, so plan to finish, not to be interrupted.
 

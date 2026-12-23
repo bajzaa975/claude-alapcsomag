@@ -218,6 +218,8 @@ fi
 [ -f "$CONFIG" ] || { echo "run.sh: config file not found: $CONFIG" >&2; exit 2; }
 # shellcheck source=/dev/null
 . "$CONFIG"
+# Older rendered configs stored full Claude ids. Resolve before logging or testing for Fable.
+if [[ ${MODEL:-} =~ ^claude-([0-9]+-)*(opus|sonnet|haiku|fable)-[A-Za-z0-9._-]+$ ]]; then MODEL=${BASH_REMATCH[2]}; fi
 
 # --------------------------------------------------------------- the config --
 LOCAL_ONLY=${LOCAL_ONLY-0}

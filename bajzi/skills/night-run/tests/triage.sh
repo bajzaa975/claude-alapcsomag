@@ -181,11 +181,11 @@ yes "e settings missing: MISCONFIGURED" "$ND/triage.log" "TICK MISCONFIGURED"
 yes "e MISCONFIGURED is also said on the watcher's stdout" "$ND/watch.out" "TICK MISCONFIGURED"
 if [ -f "$FD/argv" ]; then bad "e fake claude ran without the settings file"; else ok "e fake claude never ran"; fi
 
-# ------------------------------------- f. a pinned full id is its own prefix ---
+# ------------------------------------- f. a saved full id follows the family ---
 mkcase f FAKE_MODEL=claude-sonnet-5-20261001
-printf 'WATCH_TRIAGE_MODEL="claude-sonnet-5"\n' >>"$ND/config.env"
+printf 'WATCH_TRIAGE_MODEL="claude-sonnet-4-5"\n' >>"$ND/config.env"
 run_case
-pair "f argv --model claude-sonnet-5" "$FD/argv" --model claude-sonnet-5
+pair "f argv --model sonnet" "$FD/argv" --model sonnet
 yes "f init claude-sonnet-5-20261001: TICK CONFIG OK" "$ND/triage.log" "TICK CONFIG OK model=claude-sonnet-5-20261001"
 yes "f result text in triage.log" "$ND/triage.log" "TRIAGE-RESULT line one"
 no "f no MISCONFIGURED" "$ND/triage.log" "MISCONFIGURED"
@@ -225,11 +225,11 @@ elif grep -qF "NOT confirmed killed" "$ND/triage.log" 2>/dev/null; then bad "j t
 else bad "j no kill verdict in triage.log"; fi
 
 # --------- k. unsupported WATCH_TRIAGE_MODEL values are refused before launch ---
-for m in opusplan 'sonnet[1m]'; do
+for m in opusplan 'sonnet[1m]' claude-foo-1; do
   mkcase k
   printf 'WATCH_TRIAGE_MODEL="%s"\n' "$m" >>"$ND/config.env"
   run_case
-  yes "k $m: refused with the documented message" "$ND/triage.log" "TICK MISCONFIGURED unsupported WATCH_TRIAGE_MODEL=$m (use sonnet|opus|haiku or a full claude-* id)"
+  yes "k $m: refused with the documented message" "$ND/triage.log" "TICK MISCONFIGURED unsupported WATCH_TRIAGE_MODEL=$m (use sonnet|opus|haiku|fable or a corresponding Claude id)"
   if [ -f "$FD/argv" ]; then bad "k $m: claude was launched"; else ok "k $m: claude never started"; fi
 done
 

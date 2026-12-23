@@ -54,15 +54,14 @@ claim_pidfile(){ # pidfile -> exits 0 when a live copy already owns it, else wri
 }
 
 # --------------------------------------------------------------- the model ---
-# Supported: the family aliases sonnet|opus|haiku (init id starts claude-<alias>) and full claude-* ids.
+# Callers resolve Claude ids to aliases before launch. The init id starts claude-<alias>.
 # Anything else (opusplan, sonnet[1m], default, provider ids) cannot be matched to the init id: refuse.
 # Sets TICK_WANT, never prints it: a $(...) capture would swallow the say() of the refusal.
 tick_want(){ # name value -> TICK_WANT = the init-model prefix to demand; rc 1 (logged) when unsupported
   TICK_WANT=""
   case "$2" in
-    sonnet|opus|haiku) TICK_WANT=claude-$2;;
-    claude-*) TICK_WANT=$2;;
-    *) tick_say "$TICK_LABEL MISCONFIGURED unsupported $1=$2 (use sonnet|opus|haiku or a full claude-* id)"; return 1;;
+    sonnet|opus|haiku|fable) TICK_WANT=claude-$2;;
+    *) tick_say "$TICK_LABEL MISCONFIGURED unsupported $1=$2 (use sonnet|opus|haiku|fable or a corresponding Claude id)"; return 1;;
   esac
 }
 

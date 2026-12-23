@@ -35,8 +35,8 @@ Plan = `runtime/plans/<stem>.md` or `docs/superpowers/plans/<stem>.md`; slices =
    (the gate refuses it); go to step 7.
 7. Fable verdict (harm plan only; it needs the finished triage and step 5). `FC verdict-next "<stem>"` -> `<n>`, or:
    `approved: ...` -> print it, stop; exit 2 "fix the plan first" -> print it, stop; only exit 3 -> go to the owner (below).
-   `<hash>` = `FC plan-hash "<stem>"`. Dispatch per dispatch.md with `subagent_type: bajzi:plan-critic`, `model: fable`
-   (`claude-fable-5-2`), `effort: medium`, description `critic-verdict <stem> r<n>`, brief `runtime/briefs/<stem>-verdict.txt`:
+   `<hash>` = `FC plan-hash "<stem>"`. Dispatch per dispatch.md with `subagent_type: bajzi:plan-critic`, `model: fable`,
+   `effort: medium`, description `critic-verdict <stem> r<n>`, brief `runtime/briefs/<stem>-verdict.txt`:
    "verdict mode", the plan path, the slice paths, the critic file path and `runtime/critic/<stem>.md` triage. Save the final
    message to `runtime/critic/<stem>.verdict-r<n>.md`, replacing its header with these lines (keep the findings after them):
    `# Verdict · <stem>`, `model: fable`, `round: <n>`, `plan-sha256: <hash>`, `verdict: approve|changes`.

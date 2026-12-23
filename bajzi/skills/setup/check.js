@@ -209,7 +209,10 @@ function checkAll({ home, manifest, env = process.env }) {
   if (Array.isArray(wantRm)) {
     const rm = reviewerModels.load(home);
     if (!rm.ok) d.push(['reviewer-models-invalid', rm.why]);
-    else if (rm.ids.join(',') !== wantRm.join(',')) d.push(['reviewer-models-drift', `have ${rm.ids.join(',')}, manifest ${wantRm.join(',')}`]);
+    else {
+      const expected = [...new Set(wantRm.map(reviewerModels.familyAlias))].join(',');
+      if (rm.ids.join(',') !== expected) d.push(['reviewer-models-drift', `have ${rm.ids.join(',')}, manifest ${expected}`]);
+    }
   }
 
   if (addons.invalid) d.push(['bajzi-config', 'addon_marketplaces invalid']);

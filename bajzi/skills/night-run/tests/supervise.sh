@@ -164,7 +164,7 @@ if wait_for "$ND/logs/supervisor-ticks.log" "tick exit=0" 30; then ok "a '<ISO> 
 else bad "a no 'tick exit=0' in logs/supervisor-ticks.log: $(cat "$ND/supervisor.log" 2>/dev/null | tr '\n' '|')"; fi
 A=$FD/argv
 if grep -qxF -- -p "$A" 2>/dev/null; then ok "a argv has -p"; else bad "a argv has no -p"; fi
-pair "a argv --model claude-opus-5-5 (allow-list [0], read at tick time)" "$A" --model claude-opus-5-5
+pair "a argv --model opus (allow-list [0], read at tick time)" "$A" --model opus
 pair "a argv --permission-mode bypassPermissions" "$A" --permission-mode bypassPermissions
 pair "a argv --settings <NIGHT_DIR>/supervise.settings.json (the night deny list minus the state-file deny)" "$A" --settings "$ND/supervise.settings.json"
 pair "a argv --setting-sources user,project (BASE's settings.local.json, which keeps the state deny, not loaded)" "$A" --setting-sources user,project
@@ -192,7 +192,7 @@ allow "$BH" claude-sonnet-5 claude-opus-5-5
 printf 'FAKE_MODEL=claude-sonnet-5-20261001\n' >"$FD/fake.env"
 END=$((SECONDS + 30))
 while [ "$(grep -c 'tick exit=' "$ND/logs/supervisor-ticks.log" 2>/dev/null)" -lt 2 ] && [ "$SECONDS" -lt "$END" ]; do sleep 0.1; done
-pair "a tick 2 argv --model claude-sonnet-5 (allow-list changed between ticks)" "$A" --model claude-sonnet-5
+pair "a tick 2 argv --model sonnet (allow-list changed between ticks)" "$A" --model sonnet
 yes "a tick 2 'SUPERVISE CONFIG OK model=claude-sonnet-5-20261001'" "$ND/supervisor.log" "SUPERVISE CONFIG OK model=claude-sonnet-5-20261001 permissionMode=bypassPermissions"
 finish_case a
 if [ -e "$ND/supervise.pid" ]; then bad "a supervise.pid left behind"; else ok "a supervise.pid removed on exit"; fi
@@ -264,7 +264,7 @@ kill "$SPID" 2>/dev/null; wait_gone "$SPID" 10 || bad "e takeover instance ignor
 # ---------------------------- f. wrong model in the init record: killed, no result ---
 mkcase f 6 5 FAKE_MODEL=claude-sonnet-5-20261001 FAKE_SLEEP_TENTHS=40
 start_sup
-if wait_for "$ND/supervisor.log" "SUPERVISE MISCONFIGURED model=claude-sonnet-5-20261001 permissionMode=bypassPermissions, wanted model=claude-opus-5-5* permissionMode=bypassPermissions" 30; then
+if wait_for "$ND/supervisor.log" "SUPERVISE MISCONFIGURED model=claude-sonnet-5-20261001 permissionMode=bypassPermissions, wanted model=claude-opus* permissionMode=bypassPermissions" 30; then
   ok "f 'SUPERVISE MISCONFIGURED model=claude-sonnet-5-20261001 ...' in supervisor.log"
 else bad "f no MISCONFIGURED: $(tr '\n' '|' <"$ND/supervisor.log" 2>/dev/null)"; fi
 wait_for "$ND/logs/supervisor-ticks.log" "tick exit=" 15 || :
@@ -299,7 +299,7 @@ finish_case h
 
 mkcase h2 2 1
 start_sup "$WT/nodestub"
-if wait_for "$ND/supervisor.log" "SUPERVISE MISCONFIGURED unsupported reviewer_models[0]=opusplan (use sonnet|opus|haiku or a full claude-* id)" 20; then
+if wait_for "$ND/supervisor.log" "SUPERVISE MISCONFIGURED unsupported reviewer_models[0]=opusplan (use sonnet|opus|haiku|fable or a corresponding Claude id)" 20; then
   ok "h2 non-Claude model refused: 'SUPERVISE MISCONFIGURED unsupported reviewer_models[0]=opusplan ...'"
 else bad "h2 no refusal: $(tr '\n' '|' <"$ND/supervisor.log" 2>/dev/null)"; fi
 if [ -f "$FD/argv" ]; then bad "h2 claude ran with model opusplan"; else ok "h2 claude never started"; fi

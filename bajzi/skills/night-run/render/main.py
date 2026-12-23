@@ -137,6 +137,7 @@ def edit_config(path, c, variant, hours):
 
     c['WATCH_MAX_RESTARTS'] = str(max(2, math.ceil(hours / 12)))
     c['CLAUDE_BIN'] = 'glm' if glm else 'claude'
+    # --first returns a family alias, even for an older config with full Claude ids.
     c['MODEL'] = {'L0': c['REVIEWER_MODEL'], 'L1': 'fable', 'L2/L3': 'opus'}[variant]
     replace('STORY_EFFORT', 'STORY_EFFORT="medium"' if variant == 'L1' else None)
     for key in ('WATCH_MAX_RESTARTS', 'CLAUDE_BIN', 'MODEL'):

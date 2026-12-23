@@ -146,6 +146,28 @@ test('every shipped bajzi/agents/**/*.md passes the contract', () => {
   }
 });
 
+test('shipped Claude launches use family aliases, not versioned ids', () => {
+  const root = path.resolve(AGENTS_DIR, '../..');
+  const pin = /\bclaude-(?:opus|sonnet|haiku|fable)-\d/i;
+  assert.match(fixture('bad-model-versioned.md'), pin);
+  const hits = [];
+  for (const dir of ['bajzi/agents', 'bajzi/templates', 'bajzi/skills', 'bajzi/bin', 'bajzi/hooks', 'bajzi-cowork/skills']) {
+    const base = path.join(root, dir);
+    for (const file of fs.readdirSync(base, { recursive: true })) {
+      if (file.split(path.sep).includes('tests') || !fs.statSync(path.join(base, file)).isFile()) continue;
+      let text = fs.readFileSync(path.join(base, file), 'utf8');
+      if (file === path.join('setup', 'manifest.json')) {
+        const manifest = JSON.parse(text);
+        delete manifest.settings_merge.modelSettings; // canonical keys, not launches
+        text = JSON.stringify(manifest);
+      }
+      if (file.endsWith('.js')) text = text.replace(/\s+\/\/[^\n]*/g, ''); // e.g. display-width examples
+      if (pin.test(text)) hits.push(path.join(dir, file));
+    }
+  }
+  assert.deepStrictEqual(hits, []);
+});
+
 // Per agent: exact model and exact tool set. The union allow-list above cannot
 // catch a reviewer that gains Write/Edit/Bash (D1: the reviewer is read-only).
 const PINS = {

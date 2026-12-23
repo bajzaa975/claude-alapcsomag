@@ -18,7 +18,7 @@ const MANIFEST = {
   settings_merge: { theme: 'dark', permissions: { defaultMode: 'auto', deny: ['Read(.env)'] }, env: { PONYTAIL_DEFAULT_MODE: 'lite' } },
   user_mcps: { 'token-savior': {}, 'code-review-graph': {} },
   rtk: { required: false, exclude_commands: ['ssh', 'curl'] },
-  bajzi_config: { path: '~/.claude/bajzi/config.json', reviewer_models: ['claude-a-1', 'claude-b-2'] },
+  bajzi_config: { path: '~/.claude/bajzi/config.json', reviewer_models: ['opus', 'sonnet'] },
   forbidden_leftovers: {
     paths: ['~/.claude/hooks/gsd-*', '~/.claude/gsd-core', '~/.claude-mem'],
     settings_substrings: ['gsd-', '.planning/'],
@@ -50,7 +50,7 @@ function machine() {
     statusLine: { type: 'command', command: `node "${statusFile.split(path.sep).join('/')}"` } });
   w('.claude.json', { mcpServers: { 'token-savior': {}, 'code-review-graph': {} } });
   w('.claude/bajzi-mode', 'day-run\n');
-  w('.claude/bajzi/config.json', { reviewer_models: ['claude-a-1', 'claude-b-2'] });
+  w('.claude/bajzi/config.json', { reviewer_models: ['opus', 'sonnet'] });
   const bin = path.join(home, 'bin');
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, 'rtk'), '');
@@ -263,9 +263,11 @@ test('check.js is read-only: no file under HOME changes', () => {
 test('reviewer allow-list: invalid (missing, GLM id) and drifted from the manifest', () => {
   const m = machine();
   const cfg = path.join(m.c, 'bajzi', 'config.json');
-  fs.writeFileSync(cfg, JSON.stringify({ reviewer_models: ['claude-b-2', 'claude-a-1'] }));
-  assert.match(run(m).out, /^DRIFT reviewer-models-drift have claude-b-2,claude-a-1, manifest claude-a-1,claude-b-2$/m);
-  fs.writeFileSync(cfg, JSON.stringify({ reviewer_models: ['claude-a-1', 'glm-5.3'] }));
+  fs.writeFileSync(cfg, JSON.stringify({ reviewer_models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'opus'] }));
+  assert.doesNotMatch(run(m).out, /reviewer-models/);
+  fs.writeFileSync(cfg, JSON.stringify({ reviewer_models: ['sonnet', 'opus'] }));
+  assert.match(run(m).out, /^DRIFT reviewer-models-drift have sonnet,opus, manifest opus,sonnet$/m);
+  fs.writeFileSync(cfg, JSON.stringify({ reviewer_models: ['opus', 'glm-5.3'] }));
   assert.match(run(m).out, /^DRIFT reviewer-models-invalid .*glm-5\.3/m);
   fs.rmSync(cfg);
   assert.match(run(m).out, /^DRIFT reviewer-models-invalid .*missing/m);
@@ -281,20 +283,20 @@ test('setup step 11 writes the manifest default under BAJZI_HOME (same override 
     { env: Object.assign({}, process.env, { BAJZI_HOME: m.home, HOME: decoy, USERPROFILE: decoy }), encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.ok(!fs.existsSync(path.join(decoy, '.claude', 'bajzi', 'config.json')), 'wrote under os.homedir(), not BAJZI_HOME');
-  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(m.c, 'bajzi', 'config.json'), 'utf8')), { reviewer_models: ['claude-a-1', 'claude-b-2'] });
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(m.c, 'bajzi', 'config.json'), 'utf8')), { reviewer_models: ['opus', 'sonnet'] });
   assert.doesNotMatch(run(m).out, /reviewer-models/);
 });
 
-test('real manifest: reviewer allow-list default is a valid, non-empty claude- list at ~/.claude/bajzi/config.json', () => {
+test('real manifest: reviewer allow-list default is a valid, non-empty Claude alias list at ~/.claude/bajzi/config.json', () => {
   const m = JSON.parse(fs.readFileSync(REAL_MANIFEST, 'utf8'));
   assert.strictEqual(m.bajzi_config.path, '~/.claude/bajzi/config.json');
   assert.ok(m.bajzi_config.reviewer_models.length > 0);
-  for (const id of m.bajzi_config.reviewer_models) assert.match(id, /^claude-[A-Za-z0-9._-]+$/);
+  for (const id of m.bajzi_config.reviewer_models) assert.match(id, /^(opus|sonnet|haiku|fable)$/);
 });
 
 test('real manifest (GLM-only coders T6): reviewer_models is Opus then Sonnet; --first prints Opus, the main-session launch default', t => {
   const m = JSON.parse(fs.readFileSync(REAL_MANIFEST, 'utf8'));
-  assert.deepStrictEqual(m.bajzi_config.reviewer_models, ['claude-opus-5-5', 'claude-sonnet-5-5']);
+  assert.deepStrictEqual(m.bajzi_config.reviewer_models, ['opus', 'sonnet']);
   assert.match(m.bajzi_config.note, /no reviewer dispatch takes entry \[0\]/i);
   const h = fs.mkdtempSync(path.join(os.tmpdir(), 'bajzi-rmt6-'));
   t.after(() => fs.rmSync(h, { recursive: true, force: true }));
@@ -303,7 +305,7 @@ test('real manifest (GLM-only coders T6): reviewer_models is Opus then Sonnet; -
   const first = spawnSync(process.execPath, [path.join(__dirname, '..', '..', '..', 'hooks', 'node', 'lib', 'reviewer-models.js'), '--first'],
     { env: { BAJZI_HOME: h }, encoding: 'utf8' });
   assert.strictEqual(first.status, 0, first.stdout);
-  assert.strictEqual(first.stdout, 'claude-opus-5-5\n');
+  assert.strictEqual(first.stdout, 'opus\n');
   // the Sonnet fallback is on the list, so the served-model check passes it
   assert.deepStrictEqual(offListServed({ tool_response: { resolvedModel: 'claude-sonnet-5-5' } }, h), []);
   assert.deepStrictEqual(offListServed({ tool_response: { resolvedModel: 'claude-opus-5-5' } }, h), []);   // the stated known cost

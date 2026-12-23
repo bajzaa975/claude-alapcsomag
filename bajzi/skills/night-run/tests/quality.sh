@@ -65,8 +65,14 @@ run(){
 run default
 [[ $(wc -l <"$CALLS.ids") == 2 ]] && ! grep -q -- '--effort' "$CALLS" || exit 1
 ok 'L0 has no effort override'
+run legacy MODEL=claude-opus-5-5
+[[ $(grep -cE -- '--model opus( |$)' "$CALLS") == 3 ]] # both stories and narrative
+grep -q 'RUN start .* model=opus ' "$t/legacy/logs/runner.log"
+ok 'a saved Claude id becomes the family alias for launches and logging'
 for limit in session model; do
-  LIMIT=$limit run "$limit" MODEL=fable STORY_EFFORT=medium
+  model=fable
+  if [[ $limit == model ]]; then model=claude-fable-5-2; fi
+  LIMIT=$limit run "$limit" MODEL=$model STORY_EFFORT=medium
   nd=$t/$limit
   [[ $(<"$CALLS.ids") == $'Q1\nQ1\nQ2' ]]
   [[ $(grep -c -- '--model fable --effort medium' "$CALLS") == 1 ]]

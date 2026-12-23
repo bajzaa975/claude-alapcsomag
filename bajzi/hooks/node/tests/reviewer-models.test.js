@@ -19,9 +19,11 @@ function home(content) {
   return h;
 }
 
-test('a valid list loads in order; entry [0] first', () => {
-  const r = load(home({ reviewer_models: ['claude-opus-5-5', 'claude-fable-5-1'] }));
-  assert.deepStrictEqual(r, { ok: true, ids: ['claude-opus-5-5', 'claude-fable-5-1'] });
+test('a mixed list loads as deduplicated family aliases in first-seen order', () => {
+  const r = load(home({ reviewer_models: [
+    'claude-opus-5-5', 'fable', 'opus', 'claude-3-5-sonnet-20241022', 'claude-fable-5-1', 'haiku', 'claude-opus-5-6',
+  ] }));
+  assert.deepStrictEqual(r, { ok: true, ids: ['opus', 'fable', 'sonnet', 'haiku'] });
 });
 
 test('a UTF-8 BOM is tolerated', () => {
@@ -43,9 +45,12 @@ for (const [name, content, re] of [
   ['top level is an array', ['claude-opus-5-5'], /missing or empty/],
   ['non-string entry', { reviewer_models: ['claude-opus-5-5', 5] }, /not a claude- model id/],
   ['null entry', { reviewer_models: [null] }, /not a claude- model id/],
+  ['unknown family', { reviewer_models: ['opus', 'claude-foo-1'] }, /claude-foo-1/],
+  ['unsupported alias', { reviewer_models: ['opusplan'] }, /opusplan/],
+  ['foreign id', { reviewer_models: ['glm-opus'] }, /glm-opus/],
   ['bare prefix', { reviewer_models: ['claude-'] }, /not a claude- model id/],
-  ['trailing newline', { reviewer_models: ['claude-x\n'] }, /not a claude- model id/],
-  ['argument-injection shape', { reviewer_models: ['claude-x --dangerously-skip-permissions'] }, /not a claude- model id/],
+  ['trailing newline', { reviewer_models: ['claude-opus-5\n'] }, /not a claude- model id/],
+  ['argument-injection shape', { reviewer_models: ['claude-opus-5 --dangerously-skip-permissions'] }, /not a claude- model id/],
 ]) {
   test(`invalid: ${name}`, () => {
     const r = load(home(content));
@@ -55,14 +60,14 @@ for (const [name, content, re] of [
 }
 
 test('CLI: prints the list comma-joined, exit 0; invalid prints why, exit 1; BAJZI_HOME redirects', () => {
-  const ok = spawnSync(process.execPath, [LIB], { env: { BAJZI_HOME: home({ reviewer_models: ['claude-a-1', 'claude-b-2'] }) }, encoding: 'utf8' });
+  const ok = spawnSync(process.execPath, [LIB], { env: { BAJZI_HOME: home({ reviewer_models: ['claude-opus-5-5', 'claude-sonnet-5-5'] }) }, encoding: 'utf8' });
   assert.strictEqual(ok.status, 0);
-  assert.strictEqual(ok.stdout, 'claude-a-1, claude-b-2\n');
+  assert.strictEqual(ok.stdout, 'opus, sonnet\n');
   const bad = spawnSync(process.execPath, [LIB], { env: { BAJZI_HOME: home({ reviewer_models: ['glm-5.3'] }) }, encoding: 'utf8' });
   assert.strictEqual(bad.status, 1);
   assert.match(bad.stdout, /glm-5\.3/);
-  const first = spawnSync(process.execPath, [LIB, '--first'], { env: { BAJZI_HOME: home({ reviewer_models: ['claude-a-1', 'claude-b-2'] }) }, encoding: 'utf8' });
-  assert.strictEqual(first.stdout, 'claude-a-1\n');
+  const first = spawnSync(process.execPath, [LIB, '--first'], { env: { BAJZI_HOME: home({ reviewer_models: ['claude-opus-5-5', 'claude-sonnet-5-5'] }) }, encoding: 'utf8' });
+  assert.strictEqual(first.stdout, 'opus\n');
 });
 
 // Invariant 3: the live reviewer instructions name the reviewer allow-list, never a version-named
@@ -96,6 +101,16 @@ test('dispatch-review.md names the dispatch.md reviewer, never allow-list [0]', 
   assert.match(first, /bajzi:reviewer on sonnet, effort high/);
   assert.doesNotMatch(first, /allow-list/);
   assert.doesNotMatch(first.replace('at L1 Opus', ''), /\b(?:opus|fable|haiku)\b/i);
+});
+
+test('offListServed matches families, not versions, substrings or sanitised lookalikes', () => {
+  const h = home({ reviewer_models: ['claude-opus-5-5', 'sonnet'] });
+  const off = resolvedModel => offListServed({ tool_response: { resolvedModel } }, h);
+  assert.deepStrictEqual(off('claude-opus-5-6'), []);
+  assert.deepStrictEqual(off('claude-3-5-sonnet-20241022'), []);
+  assert.deepStrictEqual(off('glm-opus'), ['glm-opus']);
+  assert.deepStrictEqual(off('claude-other-opus-5'), ['claude-other-opus-5']);
+  assert.deepStrictEqual(off('!claude-opus-5'), ['claude-opus-5']);
 });
 
 test('offListServed: sub-agent transcript models, <synthetic> skipped, resolvedModel fallback, bad shapes', () => {

@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.72.5
+- Claude launches now use family aliases to follow the latest version. Existing reviewer lists and saved night-run configs resolve Claude ids on read, without a migration. Reviewer checks and setup drift compare families, not versions.
+
 ## 1.72.4
 - Fixed: The status line and `ctx_window` now show the effective auto-compact window instead of the model maximum. Both omit the window until it can be estimated.
 

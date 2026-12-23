@@ -17,11 +17,11 @@ goes into generated files under `~/night-runs/<project>/`.
                      `~/night-runs/<name>/`, whose `config.env` holds `PROJECT="<name>"`
                      (PHASE A step 0 creates it on a first run).
     model:opus       Orchestrator model = entry [0] of the reviewer allow-list; omitted =
-                     the same. Read it with
+                     the same. Always use the newest family via its alias, never a versioned id. Read it with
                      `node "${CLAUDE_PLUGIN_ROOT}/hooks/node/lib/reviewer-models.js" --first`
                      (`reviewer_models` in `~/.claude/bajzi/config.json`); exit 1 = the list
                      is invalid, a BLOCKER at the PHASE D gate ("run /bajzi:setup"), never a
-                     guessed id. It sets ONLY the per-story orchestrator — the review-and-fix
+                     guessed alias. It sets ONLY the per-story orchestrator — the review-and-fix
                      loop's reviewer is ALWAYS a model on that allow-list.
     hours:<n>        One night's queue budget in hours, default 8. "One night" in this file
                      means `hours:` hours from launch. When the plan's total estimate fits
@@ -741,7 +741,7 @@ second line for a key, so a re-render is idempotent. L2/L3 values:
 
 ```
 CLAUDE_BIN="glm"
-MODEL="opus"   # cc-router maps the opus alias to glm_orchestrator_model; the reviewer allow-list id is not reachable on GLM
+MODEL="opus"   # cc-router maps the opus alias to glm_orchestrator_model; GLM does not serve the Claude family
 WATCH_TRIAGE="0"
 SUPERVISE="0"
 # off: triage and supervisor run on Claude only (supervise.sh scrubs the router env), a GLM night runs without them
@@ -750,7 +750,7 @@ SUPERVISE="0"
 ```
 
 Write the `# off:` line and the two `# was-` lines once, saving the owner's previous lines BEFORE overwriting them (skip all three when `# off:` is already there, so the first saved values survive a re-render). `CLAUDE_BIN="glm"` and `MODEL="opus"` are the L2/L3 render, `WATCH_TRIAGE="0"` and `SUPERVISE="0"` its two off switches: `MODEL="opus"` replaces the allow-list
-entry (the reviewer allow-list id is not reachable on GLM; `{{REVIEWER_MODEL}}` in BRIEF.md is
+entry (GLM does not serve the Claude family; `{{REVIEWER_MODEL}}` in BRIEF.md is
 unchanged and the review is queued instead, below).
 
 At L0 set `CLAUDE_BIN="claude"` and `MODEL="<reviewer allow-list entry [0]>"` (the `--first` read
@@ -1223,8 +1223,8 @@ line; `run.sh` never prints it), may make one `night-watch fix:` commit and end 
 `TICK FIXED fp=<fp> commit=<sha>`, the line an external runner's tier 0 relaunches on (bajzi's
 `night-watch.sh` does not). It fails closed: the stream's init
 record is checked (model prefix, permission mode bypassPermissions) and a mismatch, no init, a missing
-BASE or settings file, or an unsupported `WATCH_TRIAGE_MODEL` (only `sonnet`/`opus`/`haiku` or a full
-`claude-*` id) logs `TICK MISCONFIGURED` and no claude result reaches `triage.log`; a run without a
+BASE or settings file, or an unsupported `WATCH_TRIAGE_MODEL` (only `sonnet`/`opus`/`haiku`/`fable`;
+saved Claude ids resolve to those aliases before launch) logs `TICK MISCONFIGURED` and no claude result reaches `triage.log`; a run without a
 result line or a non-zero exit logs `TICK FAILED`. It appends one line per tick to
 `night-watch-state.md`. The last tick, on the queue end, writes `lessons/<RUN_DATE>/night-watch-summary.md` (one per night) with a Lessons
 section. It never polls, and it never just logs "no status file" and waits for morning: the brief tells

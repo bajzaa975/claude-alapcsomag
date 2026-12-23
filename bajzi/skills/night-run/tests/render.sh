@@ -7,7 +7,7 @@ trap 'rm -rf "$t"' EXIT
 export HOME=$t BAJZI_HOME=$t TZ=UTC BAJZI_SESSION_LEVEL=claude
 unset CC_WORKER_MODE ANTHROPIC_BASE_URL
 mkdir -p "$HOME/.claude/bajzi"
-printf '{"reviewer_models":["claude-fixture"]}\n' >"$HOME/.claude/bajzi/config.json"
+printf '{"reviewer_models":["claude-haiku-4-5"]}\n' >"$HOME/.claude/bajzi/config.json"
 count=0
 ok(){ printf 'ok %s\n' "$1"; ((++count)); }
 fixture(){
@@ -204,7 +204,7 @@ for level in glm tight claude; do
   if grep -q '^STORY_EFFORT=' "$NIGHT_DIR/config.env" || grep -Fq 'Bash(gpt *)' "$settings"; then exit 1; fi
 done
 grep -qx 'WATCH_TRIAGE=1' "$NIGHT_DIR/config.env"
-grep -qx 'MODEL="claude-fixture"' "$NIGHT_DIR/config.env"
+grep -qx 'MODEL="haiku"' "$NIGHT_DIR/config.env"
 [[ $(grep -c '^WATCH_MAX_RESTARTS="6"' "$NIGHT_DIR/config.env") == 1 ]]
 ! grep -q '^SUPERVISE=' "$NIGHT_DIR/config.env" || exit 1
 ok 'GLM re-render and Claude restoration'

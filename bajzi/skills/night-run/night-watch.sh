@@ -419,6 +419,7 @@ maybe_notify(){ # status detail — only when the status CHANGED
 # without it, or with WATCH_TRIAGE=0, this is a no-op.
 WATCH_TRIAGE=${WATCH_TRIAGE:-1}
 WATCH_TRIAGE_MODEL=${WATCH_TRIAGE_MODEL:-sonnet}   # alias: follows the newest Sonnet
+if [[ $WATCH_TRIAGE_MODEL =~ ^claude-([0-9]+-)*(opus|sonnet|haiku|fable)-[A-Za-z0-9._-]+$ ]]; then WATCH_TRIAGE_MODEL=${BASH_REMATCH[2]}; fi
 TRIAGE_BRIEF=$NIGHT_DIR/WATCHER-BRIEF.md
 TRIAGE_LOG=$NIGHT_DIR/triage.log
 TRIAGE_DIR=$NIGHT_DIR/triage        # per tick: <epoch>-<pid>.jsonl (raw stream), .err, .pid

@@ -1161,16 +1161,16 @@ printf 'day-run
 ' > "$FAKE_HOME/.claude/bajzi-mode"
 RMCFG="$FAKE_HOME/.claude/bajzi/config.json"
 mkdir -p "$FAKE_HOME/.claude/bajzi"
-printf '{"reviewer_models": ["claude-a-1", "claude-b-2"]}' > "$RMCFG"
+printf '{"reviewer_models": ["claude-opus-5-5", "claude-sonnet-5-5"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME=)"
-expect "15a valid list -> REVIEWER MODELS allow-list line, in order" "$out" 'REVIEWER MODELS (allow-list of the served-model check; entry \[0\] is the main-session launch default, never a reviewer): claude-a-1, claude-b-2' 'REVIEWER = Opus'
+expect "15a valid list -> REVIEWER MODELS allow-list line, in order" "$out" 'REVIEWER MODELS (allow-list of the served-model check; entry \[0\] is the main-session launch default, never a reviewer): opus, sonnet' 'REVIEWER = Opus'
 expect "15a' REVIEWER = at L0 the reviewer switch decides; a failed external launch goes to the Sonnet reviewer with no card; never 'launch the first'" "$out" 'REVIEWER = per the reviewer switch (dispatch.md External reviewer): Kimi or GLM on the external path, else the bajzi:reviewer Agent with model sonnet, effort high; a failed external launch goes to that Sonnet reviewer with no fallback card; never the provider that wrote the code.' 'launch the first'
 expect "15a rules tail still intact" "$out" 'Day-run never merges\.'
 expect "15a'' L0: the table's review row defers to the REVIEWER line, no unconditional Kimi" "$out" "REVIEWER = the review of this session's level\\\\n  (the REVIEWER = line below the table)" 'REVIEWER = the external Kimi reviewer'
 expect_msg "15a no setup warning on a valid list" "$out" 'day-run mode active' 'bajzi:setup'
-printf '{"reviewer_models": ["claude-a-1", "glm-5.3"]}' > "$RMCFG"
+printf '{"reviewer_models": ["claude-opus-5-5", "glm-5.3"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME=)"
-expect "15b GLM id voids the list -> stated warning, no id printed" "$out" 'REVIEWER MODELS: the reviewer allow-list is invalid' 'claude-a-1,'
+expect "15b GLM id voids the list -> stated warning, no id printed" "$out" 'REVIEWER MODELS: the reviewer allow-list is invalid' 'never a reviewer): opus'
 expect "15b' invalid list: the REVIEWER line is still the level's own (L0: the reviewer switch), never Opus" "$out" 'REVIEWER = per the reviewer switch (dispatch.md External reviewer)' 'REVIEWER = Opus'
 expect_msg "15b warns: run /bajzi:setup" "$out" 'reviewer allow-list invalid, run /bajzi:setup'
 for bad in '{"reviewer_models": [' '{"reviewer_models": []}' '{"other": 1}'; do
@@ -1181,13 +1181,13 @@ done
 rm -f "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME=)"
 expect "15d missing config -> stated warning, never Opus" "$out" 'REVIEWER MODELS: the reviewer allow-list is invalid' 'REVIEWER = Opus'
-printf '{"reviewer_models": ["claude-a-1"]}' > "$RMCFG"
+printf '{"reviewer_models": ["claude-opus-5-5"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= "$ZAI")"
 expect "15e non-Anthropic session: no REVIEWER MODELS line" "$out" 'SAVER LEVEL L3' 'launch the first)'
 # 15h: the REVIEWER line is level-aware, so it never contradicts the saver text injected with it: L1 Opus, L3 the external
 # Kimi reviewer (no Claude reviewer there), L2 the external Kimi reviewer with the card-gated Sonnet fallback,
 # L0 the reviewer switch (15a', no card).
-printf '{"reviewer_models": ["claude-a-1"]}' > "$RMCFG"
+printf '{"reviewer_models": ["claude-opus-5-5"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= CC_WORKER_MODE=light)"
 expect "15h L1: Opus reviewer" "$out" 'REVIEWER = bajzi:reviewer Agent with model opus, effort medium (Tier 2/3) or high (Tier 1/unknown); no fallback'
 expect "15h L1: no external reviewer" "$out" 'SAVER LEVEL L1' 'REVIEWER = the external'
