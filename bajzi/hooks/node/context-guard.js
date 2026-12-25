@@ -6,9 +6,11 @@
 //     the hard limit (ORCH_CTX_HARD_TOKENS, a positive integer; unset / invalid / no tokens in the bridge = never block):
 //     allow only Read/Grep/Glob, TaskOutput block:false, the handoff skill, Write/Edit/MultiEdit on
 //     <root>/runtime/handoff/<name>.md or <root>/runtime/HANDOFF.md (root = env CLAUDE_PROJECT_DIR, the nearest
-//     .git ancestor of cwd, or cwd) or the one absolute path in env ORCH_CTX_EXTRA_WRITE_PATH, and Bash exactly
-//     `git symbolic-ref --quiet --short HEAD` / ONE `brain digest|note|find` (one plain command); deny everything else (every Agent, Workflow, background
-//     launch, blocking TaskOutput included) with exit 2 and ONE stderr line (CTX-HARD ..., naming the handoff file).
+//     .git ancestor of cwd, or cwd) or the one absolute path in env ORCH_CTX_EXTRA_WRITE_PATH, Bash exactly
+//     `git symbolic-ref --quiet --short HEAD` / ONE `brain digest|note|find` (one plain command),
+//     mcp__orch-bus__ask_owner, mcp__orch-bus__owner_answered and ToolSearch select: for one or both.
+//     Deny everything else (every Agent, Workflow, background launch, blocking TaskOutput included)
+//     with exit 2 and ONE stderr line (CTX-HARD ..., naming the handoff file).
 //   PreToolUse launches: in an app pane (soft limit known: the file or env ORCH_CTX_LIMIT_TOKENS) every Agent and Workflow
 //     call counts as a background launch (run_in_background ignored); outside it only Workflow and Agent with
 //     run_in_background === true. Soft first: app pane, tokens known and >= the limit -> deny (CTX-SOFT). Then a
@@ -139,12 +141,21 @@ function launchText(input) {
   return typeof ti.prompt === 'string' ? ti.prompt : '';
 }
 
+const OWNER_TOOLS = new Set(['mcp__orch-bus__ask_owner', 'mcp__orch-bus__owner_answered']);
+function ownerSearchAllowed(query) {
+  const q = typeof query === 'string' ? query.trim() : '';
+  if (!q.startsWith('select:')) return false;
+  const names = q.slice('select:'.length).split(/[ \t]*,[ \t]*/);
+  return names.length <= 2 && names[0] !== names[1] && names.every(name => OWNER_TOOLS.has(name));
+}
+
 // True when this call may run above the hard token limit.
 function allowedAtHard(input, env) {
   const tool = input.tool_name;
   const ti = tiOf(input);
   if (background(input)) return false;
-  if (OPEN_TOOLS.has(tool)) return true;
+  if (OPEN_TOOLS.has(tool) || OWNER_TOOLS.has(tool)) return true;
+  if (tool === 'ToolSearch') return ownerSearchAllowed(ti.query);
   if (tool === 'TaskOutput') return ti.block === false;   // default is blocking
   if (WRITE_TOOLS.has(tool)) return writeAllowed(ti.file_path, cwdOf(input), env);
   if (tool === 'Bash') return bashAllowed(ti.command);
@@ -181,7 +192,7 @@ const fmtTokens = n => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 // Names the absolute handoff file (canonical root + slug), so the session writes it without any Bash step.
 const hardLine = (tokens, hard, input, env) => {
   const cwd = cwdOf(input);
-  return `CTX-HARD ${tokens}/${hard}: context hard limit. Only the handoff can be written now: write ${canonicalRoot(cwd, env)}/runtime/handoff/${handoffSlug(cwd)}.md (run /bajzi:handoff); if a decision is unrecorded, run one plain brain note '<one line, no single quote>' first; then stop. The app clears this session and continues you from the handoff.`;
+  return `CTX-HARD ${tokens}/${hard}: context hard limit. Only the handoff can be written now: write ${canonicalRoot(cwd, env)}/runtime/handoff/${handoffSlug(cwd)}.md (run /bajzi:handoff); if a decision is unrecorded, run one plain brain note '<one line, no single quote>' first; then stop. If the owner must act, one mcp__orch-bus__ask_owner card works (load it with ToolSearch query select:mcp__orch-bus__ask_owner). The app clears this session and continues you from the handoff.`;
 };
 
 function decide(input, { nowMs = Date.now(), dir, env = process.env } = {}) {

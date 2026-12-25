@@ -1,6 +1,7 @@
 ## Token budget (all projects)
-1. **50% ceiling:** a session never goes above 50% of the context window. Above 40%, no new
-   scope. Measure with `/context`.
+1. **Context limit = tokens, never percent:** the bajzi hooks measure the context and report it in tokens.
+   Never estimate it yourself. Once a hook reports the limit (`[bajzi:ctx-warn-40]`, `CTX-SOFT` or
+   `CTX-HARD`), take on no new scope.
 2. **Use sub-agents:** repo exploration, multi-file reads and test/lint runs go into a sub-agent
    (Agent/Task tool); only a terse result reaches the main thread, never raw output.
 3. **Files longer than ~300 lines stay out of the main thread** — use a sub-agent, or
@@ -16,16 +17,15 @@
   `~/.claude/plugins/marketplaces/bajzi-plugins/docs/workflow-budget.md`.
 
 ## Context guard + handoff (all projects)
-- After every slice commit, every review verdict, at ~40% context and before any stop or park, rewrite
+- After every slice commit, every review verdict, when a hook reports the context limit and before any stop or park, rewrite
   the branch handoff file (untracked; it has a `## Pending decisions` section; the decision log is committed
   ONCE per sprint): `runtime/handoff/<slug>.md`, where `/bajzi:handoff` derives
   `<slug>` from the current branch (`handoff-load.sh` resolves the same name). Keep it to at most
   40 lines: where we are, what is done, the exact next step, decisions and pitfalls, affected file
   paths. Create the directory if it does not exist. The `/bajzi:handoff` skill does this.
-- At ~40% context (`/context`, or the CLI's "context low" indicator), do not start a new subtask:
-  finish the current one, finalize the handoff file, then tell the user:
-  **"Context above 40% — run /clear; the state needed to continue is loaded automatically from
-  `runtime/handoff/<slug>.md`."**
+- When a hook reports the context limit, do not start a new subtask: finish the current step and finalize
+  the handoff file. In an orchestrator app pane, stop there: the app runs `/clear` itself, so never ask the
+  user for it. Outside the app, tell the user once that the handoff is saved and `/clear` can come.
 - After `/clear` or compact, the `bajzi` plugin's SessionStart hook loads the handoff file; continue from
   there and do not re-read the whole repo.
 

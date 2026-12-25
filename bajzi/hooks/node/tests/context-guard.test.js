@@ -24,7 +24,7 @@ function at(pct, input, ageSec = 0, env = HARD, tokens = 234000) {
 }
 
 // Rule A: every CTX-HARD refusal names the absolute handoff target (group 1) and the one brain note template (group 2).
-const LINE_RE = (t, h) => new RegExp(`^CTX-HARD ${t}/${h}: context hard limit\\. Only the handoff can be written now: write (/\\S.*?|[A-Za-z]:/.*?) \\(run /bajzi:handoff\\); if a decision is unrecorded, run one plain brain note ('<one line, no single quote>') first; then stop\\. The app clears this session and continues you from the handoff\\.\\n?$`);
+const LINE_RE = (t, h) => new RegExp(`^CTX-HARD ${t}/${h}: context hard limit\\. Only the handoff can be written now: write (/\\S.*?|[A-Za-z]:/.*?) \\(run /bajzi:handoff\\); if a decision is unrecorded, run one plain brain note ('<one line, no single quote>') first; then stop\\. If the owner must act, one mcp__orch-bus__ask_owner card works \\(load it with ToolSearch query select:mcp__orch-bus__ask_owner\\)\\. The app clears this session and continues you from the handoff\\.\\n?$`);
 const ALLOW = { kind: 'allow' };
 
 function denied(d, label, tokens = 234000, hard = 200000) {
@@ -131,8 +131,40 @@ test('hard: Bash allows only git symbolic-ref --quiet --short HEAD and one plain
   denied(atCwd('PowerShell', { command: 'git status' }), 'PowerShell');
 });
 
-test('hard: every other tool is denied (Agent, Task, mcp__*, web)', () => {
-  for (const t of ['Agent', 'Task', 'WebFetch', 'WebSearch', 'mcp__token-savior__find_symbol', 'mcp__orch-bus__ask_owner', 'SomeFutureTool']) {
+const ASK = 'mcp__orch-bus__ask_owner';
+const ANSWERED = 'mcp__orch-bus__owner_answered';
+
+test('hard: owner tools and their deferred schemas are allowed only in the foreground', () => {
+  for (const tool of [ASK, ANSWERED]) {
+    assert.deepStrictEqual(atCwd(tool, {}), ALLOW, tool);
+    denied(atCwd(tool, { run_in_background: true }), tool);
+  }
+  for (const query of [`select:${ASK}`, `select:${ANSWERED}`, `select:${ASK},${ANSWERED}`, `  select:${ANSWERED} \t, ${ASK}  `]) {
+    assert.deepStrictEqual(atCwd('ToolSearch', { query }), ALLOW, query);
+    denied(atCwd('ToolSearch', { query, run_in_background: true }), query);
+  }
+});
+
+test('hard: other MCP tools and mixed owner selections are denied', () => {
+  for (const tool of [`${ASK}_x`, `x${ASK}`, 'mcp__orch-bus__ASK_OWNER', 'mcp__other__ask_owner',
+    'mcp__orch-bus__send_message', 'mcp__orch-bus__read_inbox', 'mcp__orch-bus__ack']) {
+    denied(atCwd(tool, {}), tool);
+    for (const query of [`select:${tool}`, `select:${ASK},${tool}`, `select:${tool}, ${ANSWERED}`]) {
+      denied(atCwd('ToolSearch', { query }), query);
+    }
+  }
+});
+
+test('hard: ToolSearch requires an exact owner selection', () => {
+  denied(atCwd('ToolSearch', {}), 'missing query');
+  for (const query of [null, 1, [`select:${ASK}`], '', 'ask owner', ASK, 'select:', `SELECT:${ASK}`, `select: ${ASK}`,
+    `select:${ASK},`, `select:,${ASK}`, `select:${ASK},${ASK}`, `select:${ASK},${ANSWERED},${ASK}`, `select:${ASK} extra`]) {
+    denied(atCwd('ToolSearch', { query }), JSON.stringify(query));
+  }
+});
+
+test('hard: every other tool is denied (Agent, Task, other MCP, web)', () => {
+  for (const t of ['Agent', 'Task', 'WebFetch', 'WebSearch', 'mcp__token-savior__find_symbol', 'SomeFutureTool']) {
     denied(atCwd(t, { prompt: 'x', url: 'https://x.test' }), t);
   }
 });

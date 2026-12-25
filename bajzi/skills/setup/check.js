@@ -192,6 +192,14 @@ function checkAll({ home, manifest, env = process.env }) {
     try { mine = fs.readFileSync(path.join(c, 'CLAUDE.md'), 'utf8'); } catch { /* none yet: every heading missing */ }
     const stem = l => l.replace(/^\uFEFF/, '').replace(/^## /, '').split(' (')[0].toLowerCase().replace(/\s+/g, ' ').trim();
     const have = new Set(mine.split(/\r?\n/).map(l => l.replace(/^\uFEFF/, '')).filter(l => l.startsWith('## ')).map(stem));
+    if (Array.isArray(manifest.global_rules_retired)) {
+      const text = mine.replace(/\s+/g, ' ');
+      for (const phrase of manifest.global_rules_retired) {
+        if (typeof phrase === 'string' && phrase.trim() && text.includes(phrase.replace(/\s+/g, ' '))) {
+          d.push(['global-rules', `outdated "${phrase}"`]);
+        }
+      }
+    }
     const ptrs = new Set();
     let present = false;
     for (const l of rulesSrc.split(/\r?\n/)) {

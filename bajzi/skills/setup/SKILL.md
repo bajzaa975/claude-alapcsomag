@@ -127,7 +127,9 @@ read: steps 1 and 2 uninstall and remove NOTHING; report that the add-on list co
    whitespace), so an owner-customised heading counts as present. Append a whole `## ` section of the marketplace
    `shared/CLAUDE.md` only when no stem matches (`global-rules missing`). For `global-rules missing-pointer`,
    insert the whole shared list item (all its wrapped lines, from its `- ` bullet) that contains the `bajzi-plugins/docs/...` path, never a bare wrapped line, at the end of the owner's stem-matched
-   section, never a second heading.
+   section, never a second heading. For `global-rules outdated`, replace the whole list item that holds the quoted
+   retired phrase (all its wrapped lines) with the current shared item on the same subject; touch nothing else, and
+   never leave the old item beside the new one.
 7. **rtk:** per the manifest's `rtk` block. Not required. Add the hook ONLY if
    the `check` command works. Then make sure the rtk config file (`rtk.config`, per OS) has every
    entry of `rtk.exclude_commands` in `[hooks] exclude_commands`, keeping entries already there.

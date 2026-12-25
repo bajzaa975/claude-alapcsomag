@@ -33,7 +33,7 @@ brain note '<one line, no single quote>'
 
 - No mkdir, no pipe, no other Bash command. The structure and the peer check below still apply; skip
   any step that needs a refused tool. At most one Write and one Bash call (the slug command or the
-  brain note), then stop.
+  brain note), then stop. Only if the owner must act, one `mcp__orch-bus__ask_owner` card is allowed too.
 
 ## Where the file goes
 
@@ -115,7 +115,7 @@ Owner-session: <this session's name and ref, e.g. session-96 [b69cb7]>
 ## SUGGESTED OPENING PROMPT
 ```
 
-The `## Where we are` … `## Affected files` part must be at most ~40 lines; if that conflicts with `## In flight`, In flight wins and the rest shrinks (say so in one line). `## Pending decisions` lists the decisions made since the last decision-log commit, one line each. Rewrite the file (it is untracked) after every slice commit, every review verdict, at ~40% context and before any stop or park.
+The `## Where we are` … `## Affected files` part must be at most ~40 lines; if that conflicts with `## In flight`, In flight wins and the rest shrinks (say so in one line). `## Pending decisions` lists the decisions made since the last decision-log commit, one line each. Rewrite the file (it is untracked) after every slice commit, every review verdict, when a hook reports the context limit and before any stop or park.
 
 **Never write a token, key, password or other secret into a handover** — name where it lives
 instead (e.g. "the Z.ai key in the env file"). The handover is re-injected every session and

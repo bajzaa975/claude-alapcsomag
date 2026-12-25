@@ -157,8 +157,9 @@ Check the install with `claude plugin list`.
 - **Handoff** (`/bajzi:handoff`) — saves state to `runtime/handoff/<slug>.md`, where
   `/bajzi:handoff` derives `<slug>` from the current branch (`handoff-load.sh` resolves the same
   name), with a suggested opening prompt; that SessionStart hook reloads it after `/clear`,
-  compact and resume. Example: at 40%
-  context run `/bajzi:handoff`, then `/clear`; the new session opens with the saved state.
+  compact and resume. Example: when the
+  context guard warns (200k tokens by default), run `/bajzi:handoff`, then `/clear`; the new session opens
+  with the saved state. In an orchestrator app pane the app does both itself.
 - **Methodology guard / `modszertan`** (the skill name is Hungarian for "methodology") — records
   per repo which methodology leads (GSD, superpowers or none) in `.claude/METHODOLOGY` and nags at
   session start when there is no decision yet.

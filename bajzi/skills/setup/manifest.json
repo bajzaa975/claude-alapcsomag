@@ -55,7 +55,7 @@
       "env": {
         "PONYTAIL_DEFAULT_MODE": "lite"
       },
-      "cost": "~1300 tok per SessionStart AND per subagent spawn. The subagent share lands in the SUBAGENT's context, not the main thread, so it does not eat the 50% ceiling. If subagent spend gets tight, narrow it with PONYTAIL_SUBAGENT_MATCHER (regex over the subagent type).",
+      "cost": "~1300 tok per SessionStart AND per subagent spawn. The subagent share lands in the SUBAGENT's context, not the main thread, so it does not eat the session's token limit. If subagent spend gets tight, narrow it with PONYTAIL_SUBAGENT_MATCHER (regex over the subagent type).",
       "gotcha": "If ~/.claude/settings.json has NO statusLine, on first interaction ponytail injects a one-off nudge asking Claude to offer to set one up — i.e. it wants to edit global settings. Set a statusLine first, or decline the offer once. Uninstall: scripts/uninstall.js (cleans ~/.claude/.ponytail-active, ~/.config/ponytail/, statusLine entry).",
       "checked": "MIT, v4.10.0, 138.9k stars, no network calls in the runtime hooks, no API key. Weak signal: ~176 open PRs, effectively a single maintainer. PINNED at 4.10.0 (`pinned` field: /bajzi:setup never updates it and never installs it automatically): 5.0+ ships a mod (tool.call on Bash/Edit/Write, prompt.submit, a session.start git grep), writes a per-turn ledger, has an optional webhook and injects a map at every SessionStart. If it is ever updated: ledger off, webhook empty, PONYTAIL_MAP_CHARS=0, and re-read its band/register code for deny/updatedInput."
     },
@@ -402,7 +402,8 @@
       "MCP_TIMEOUT": "60000"
     }
   },
-  "global_rules": "From the installed marketplace: ~/.claude/plugins/marketplaces/bajzi-plugins/shared/CLAUDE.md -> append to ~/.claude/CLAUDE.md (without duplication).",
+  "global_rules": "From the installed marketplace: ~/.claude/plugins/marketplaces/bajzi-plugins/shared/CLAUDE.md -> append to ~/.claude/CLAUDE.md (without duplication). A list item that holds a phrase from global_rules_retired is replaced by the current shared item; every other owner text stays untouched.",
+  "global_rules_retired": ["**50% ceiling:**", "at ~40% context and before", "At ~40% context (", "Context above 40%"],
   "deletion_blocklist": [
     "~/.claude/.credentials.json",
     "~/.claude.json",

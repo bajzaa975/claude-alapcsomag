@@ -145,9 +145,10 @@ sub-agents instead. A workflow runs only after you say so, and it always has a t
 
 ## 7. Handoff and context
 
-Around 40% context: `/bajzi:handoff`, then `/clear`. The handoff is saved per branch in
-`runtime/handoff/<branch-slug>.md` and loaded automatically in the new session. Never go above 50%
-in one session. `/bajzi:debt --check` shows the small deferred findings; too many blocks new slices.
+When the context guard warns (200k tokens by default): `/bajzi:handoff`, then `/clear`; in an
+orchestrator app pane the app does both itself. The handoff is saved per branch in
+`runtime/handoff/<branch-slug>.md` and loaded automatically in the new session. Take on no new
+scope after the warning. `/bajzi:debt --check` shows the small deferred findings; too many blocks new slices.
 
 ## 8. If you get stuck
 

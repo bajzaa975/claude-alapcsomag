@@ -1157,8 +1157,41 @@ test('global rules: stem match and missing-pointer', () => {
   assert.strictEqual(run(m).out, 'setup --check: clean\n');
 });
 
-test('SKILL.md documents stem rule and missing-pointer', () => {
+test('global rules: each retired phrase is drift and absent from shared/CLAUDE.md', () => {
+  const m = machine();
+  const retired = JSON.parse(fs.readFileSync(REAL_MANIFEST, 'utf8')).global_rules_retired;
+  assert.ok(retired.length);
+  const shared = fs.readFileSync(path.join(__dirname, '../../../../shared/CLAUDE.md'), 'utf8');
+  writeRules(m, MP, shared);
+  writeRules(m, 'manifest.json', JSON.stringify({ ...MANIFEST, global_rules_retired: retired }));
+  writeRules(m, '.claude/CLAUDE.md', shared);
+  assert.strictEqual(run(m).out, 'setup --check: clean\n');
+  writeRules(m, '.claude/CLAUDE.md', shared + '\n' + retired.join('\n'));
+  const lines = run(m).out.split('\n');
+  for (const phrase of retired) {
+    assert.ok(!shared.replace(/\s+/g, ' ').includes(phrase.replace(/\s+/g, ' ')), phrase);
+    assert.ok(lines.includes(`DRIFT global-rules outdated "${phrase}"`), phrase);
+  }
+});
+
+test('global rules: retired phrases ignore wrapping, not case; skip missing or invalid entries', () => {
+  const m = machine();
+  writeRules(m, MP, '## One\n');
+  writeRules(m, '.claude/CLAUDE.md', '## One\nOld\n  rule\n');
+  for (const global_rules_retired of [undefined, 'Old rule', [null, 1, '', '  ', 'old rule']]) {
+    writeRules(m, 'manifest.json', JSON.stringify({ ...MANIFEST, global_rules_retired }));
+    assert.strictEqual(run(m).out, 'setup --check: clean\n');
+  }
+  writeRules(m, 'manifest.json', JSON.stringify({ ...MANIFEST, global_rules_retired: ['Old  rule'] }));
+  for (const nl of ['\n', '\r\n']) {
+    writeRules(m, '.claude/CLAUDE.md', `## One\nOld${nl}  rule\n`);
+    assert.match(run(m).out, /^DRIFT global-rules outdated "Old  rule"$/m);
+  }
+});
+
+test('SKILL.md documents stem rule, missing-pointer and outdated rules', () => {
   const t = fs.readFileSync(SKILL, 'utf8');
+  assert.match(t, /global-rules outdated/);
   assert.match(t, /stem/);
   assert.match(t, /missing-pointer/);
 });

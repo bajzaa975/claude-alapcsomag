@@ -51,7 +51,7 @@ Rules:
    the whole run.
 5. **CONTEXT DISCIPLINE:** per task/sprint, sub-agents do the heavy work; you rewrite the
    branch handoff file (`runtime/handoff/<branch-slug>.md`, see the handoff skill) after every slice commit,
-   every review verdict, at ~40% context and before any stop or park. If context goes above ~40%: you do NOT start a new
+   every review verdict, when a hook reports the context limit and before any stop or park. Once a hook reports the limit: you do NOT start a new
    item — you close out the current one, write the closing report, and stop in a controlled way
    (listing the remaining items under "NOT STARTED").
 6. **CLOSING REPORT:** on EVERY end of the run (also aborted, errored, stopped or parked, before the stop) write `runtime/AUTOPILOT-REPORT.md`: completed items

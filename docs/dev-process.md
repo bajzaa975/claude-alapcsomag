@@ -17,7 +17,7 @@ Sources: `docs/methodology-guide.md`, `docs/slice-format.md`, `docs/findings-for
   - A reversible decision gets `default_taken` and work continues.
   - Only a risky decision sets `blocking`.
 - **Token budget:**
-  - never go above 50% context, and start no new scope above 40%;
+  - context is counted in tokens, never percent; start no new scope once a hook reports the limit;
   - sub-agents do exploration, test runs and multi-file reads;
   - files over ~300 lines never come into the main thread.
 - **Language:** everything written and read back is in English (handoff, memory, commits, code comments). Owner-facing Hungarian only where asked.
@@ -165,12 +165,12 @@ The orchestrating session never writes slice code, fixes or reviews itself. Ever
     - findings files go only to the fixer or the reviewer;
     - briefs over 24 KB are denied;
     - every dispatch is logged.
-- **PostToolUse:** a 40% context warning, injection scan, security reminders, read-nudge, routing counter.
+- **PostToolUse:** a context warning (in tokens), injection scan, security reminders, read-nudge, routing counter.
 
 ## 9. Handoff and context
-- Write `/bajzi:handoff` and `/clear` around 40% context. In an orchestrator pane the app runs this itself.
+- Run `/bajzi:handoff` and `/clear` when a hook reports the context limit. In an orchestrator pane the app runs both itself, and a session never asks the owner for `/clear`.
 - **The file:** `runtime/handoff/<branch-slug>.md`, untracked, at most ~40 lines, with exactly one opening-prompt code block. No secrets in it.
-- **When to rewrite it:** after every slice commit and every verdict, at 40% context, and before any stop.
+- **When to rewrite it:** after every slice commit and every verdict, when a hook reports the context limit, and before any stop.
 - **Do not overwrite a peer:** never overwrite another session's handoff that is less than 2 hours old.
 - **Topic notes** go in the same folder and are listed in the branch file.
 
