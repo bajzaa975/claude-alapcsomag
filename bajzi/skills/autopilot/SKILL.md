@@ -51,8 +51,11 @@ Rules:
    the whole run.
 5. **CONTEXT DISCIPLINE:** per task/sprint, sub-agents do the heavy work; you rewrite the
    branch handoff file (`runtime/handoff/<branch-slug>.md`, see the handoff skill) after every slice commit,
-   every review verdict, when a hook reports the context limit and before any stop or park. Once a hook reports the limit: you do NOT start a new
-   item — you close out the current one, write the closing report, and stop in a controlled way
+   every review verdict, at the context limit and before any stop or park. Use the limit reported by
+   the bajzi hooks. If no hook can report the limit (Cowork, missing hooks or no context figure),
+   the client's low-context or auto-compaction notice counts as the limit. In those sessions, update
+   the handoff after every item so progress survives a cut-off.
+   At the limit, do NOT start a new item — close out the current one, write the closing report and stop
    (listing the remaining items under "NOT STARTED").
 6. **CLOSING REPORT:** on EVERY end of the run (also aborted, errored, stopped or parked, before the stop) write `runtime/AUTOPILOT-REPORT.md`: completed items
    (with test status), a summary of the decisions made on the user's behalf (referencing the decision log path),

@@ -114,9 +114,10 @@ Check the install with `claude plugin list`.
 - **Status line** — model, saver level, branch, task, context tokens, GLM share, open
   review-queue count, plan usage and a peak-window hint.
 - **Context guard** — warns at 200k tokens (or at `ORCH_CTX_LIMIT_TOKENS` tokens) and, when
-  `ORCH_CTX_HARD_TOKENS` is set, blocks tool calls from that many tokens except writing or reading
-  the handoff, read-only git and `brain digest|note|find`, so you can always save state; the refusal
-  names the handoff file to write. Always on, in every session: a background `Agent` or `Workflow`
+  `ORCH_CTX_HARD_TOKENS` is set, restricts tool calls from that many tokens to handoff, reads,
+  `git symbolic-ref --quiet --short HEAD`, `brain digest|note|find` and owner cards (`ask_owner`,
+  `owner_answered` and `ToolSearch` with `select:` naming only one or both). The refusal names
+  the handoff file to write. Always on, in every session: a background `Agent` or `Workflow`
   launch needs a `RESULT_FILE: runtime/results/<name>.md` line in its prompt, and in an app pane every
   `Agent` call needs it. The app can change both limits while a session runs: a JSON file named by
   `ORCH_CTX_LIMITS_FILE` overrides the two variables per field.
@@ -256,7 +257,7 @@ Skills also start from a plain request ("do a handoff").
 
 - A GLM launch is refused: you are inside the Z.ai peak window (14:00-18:00 UTC+8). Wait, or set
   `CC_GLM_PEAK_OK=1` for one call.
-- The context guard blocks every tool call: context is above `ORCH_CTX_HARD_TOKENS`. Run `/bajzi:handoff`, then compact or `/clear`.
+- The context guard reports `CTX-HARD`: save a handoff. Owner cards still work (`ask_owner`, `owner_answered`, `ToolSearch` with `select:` for just those tools). Outside the app, compact or `/clear`; in an app pane, the app clears the session.
 - `/bajzi:setup --check` reports `DRIFT leftover-deny`: remove `Read(.env.*)` / `Edit(.env.*)` from
   `permissions.deny` in `~/.claude/settings.json` by hand; setup writes explicit env-file names instead.
 - Cowork shows "Sync failed": you installed `bajzi`; install `bajzi-cowork` instead.

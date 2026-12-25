@@ -181,9 +181,9 @@ build it into the prompt.
 ## After writing the file
 
 **Plain mode (no `--quiet` argument):** also print **the suggested prompt itself** into the chat,
-in a code block, so the user sees it right away and can copy it. Beyond that, a single short
-sentence: that the HANDOFF is done and `/clear` can come now. The chat prompt is printed ONLY in
-plain mode (the run that precedes a `/clear`).
+in a code block, so the user sees it right away and can copy it. Close with one short sentence.
+In an orchestrator app pane, say only that the HANDOFF is done. Only outside the app, add that
+`/clear` can come now. The chat prompt is printed ONLY in plain mode.
 
 If `runtime/handoff/` holds files older than 30 days, mention them in one line so the user can
 clear them out. Do NOT delete anything yourself.

@@ -65,7 +65,9 @@ A token-efficient working method for Claude Code and Cowork.
 - **Context guard** — `hooks/node/context-guard.js`, every tool, PreToolUse + PostToolUse (via
   pre-tool.js / post-tool.js). A warning (once per 5 tool calls) at >= 200k tokens, or at
   `ORCH_CTX_LIMIT_TOKENS` tokens when that variable is set. From `ORCH_CTX_HARD_TOKENS` tokens (never when
-  unset) the hard limit allows only the handoff, brain and read tools (exit 2). The soft limit in app panes
+  unset) the hard limit allows only handoff, brain and read tools, plus owner cards (`ask_owner`,
+  `owner_answered` and `ToolSearch` with `select:` naming only one or both). Other calls are blocked
+  (exit 2). The soft limit in app panes
   blocks background launches; a background launch needs a `RESULT_FILE: runtime/results/<name>.md` line (always, headless sessions included). Unknown or stale (> 60 s) context = allow. **Known limit:** only the
   status line writes the context figure, and headless `claude -p` has no status line, so the
   hard and soft limits never block a night session (only the RESULT_FILE rule applies there); it is a discipline aid, not a security boundary.
