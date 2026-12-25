@@ -30,8 +30,8 @@ A failing case, a repro or wrong-behaviour evidence is never a test gap. Never r
 done. Tests green for the wrong reason: a reviewer must say WHICH path refused.
 DIRECT-EDIT THRESHOLD, all four or delegate: <=20 changed lines, one file; no new logic; file already in context; not a forbidden zone
 (deploy, secrets, CI config, migrations, history rewrite).
-CONTEXT: sub-agent reports <=40 lines, paths and counts only. Main thread never opens a file over 300 lines. When a hook reports the context
-limit: finish the slice, write the handoff; never ask for /clear in an app pane.
+CONTEXT: sub-agent reports <=40 lines, paths and counts only. Main thread never opens a file over 300 lines. At the context limit:
+finish the slice, write the handoff.
 FABLE DEPLETION: on the session-limit message, start nothing new, write the handoff, say "Fable limit reached. Restart with <X>." X =
 the first REVIEWER MODELS id that is not a Fable model, else Opus. Next session: claude --model <X>; no rung spends Fable.
 Dispatch first line: model: <name> -- <reason>.
