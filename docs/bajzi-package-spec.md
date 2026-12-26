@@ -3482,6 +3482,16 @@ Success for the whole run: PHASE E's `setup --check: clean`.
 
 ### 8.3 Update
 
+**Version number** (`major.minor.patch`; the highest matching rule wins, the lower numbers restart
+at 0, and 1.99 is followed by 1.100, not 2.0):
+
+- **major**: the saver-level system changes (what a level means, or which model family writes or
+  reviews at a level), or a command, level or setting is removed or renamed.
+- **minor**: a new capability, or a visible behaviour change inside the existing levels.
+- **patch**: a bug fix, wording or a small adjustment.
+
+The rule applies from the first release after 1.75.0; earlier versions are not renumbered.
+
 1. Release (in `<repo>`): bump `version` in **both** `bajzi/.claude-plugin/plugin.json`
    and `.claude-plugin/marketplace.json` in the same commit, push, then verify from the remote:
    `MSYS_NO_PATHCONV=1 git show origin/main:.claude-plugin/marketplace.json`. Without the double
