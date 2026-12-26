@@ -179,14 +179,14 @@ REVIEWER MODELS: the reviewer allow-list is invalid (${rv:-node unavailable}); e
         warn="$warn reviewer allow-list invalid, run /bajzi:setup."
     fi
     # both states: the review itself is routed the same way, by saver level, so the line never contradicts the saver
-    # L1 uses Opus; L3 uses the external reviewer (SAVER-L3-CLAUDE.md).
-    # L3 fallbacks: G54 xhigh for GPT-written code, GPT astra high for GLM-written,
-    # L2 the external reviewer with the card-gated Sonnet fallback, L0 the reviewer switch (no fallback card).
+    # L2/L3 first choices by writer family (not fallbacks): GPT -> G54 xhigh, GLM flash -> GPT sol medium,
+    # G54 or explicit GLM Tier 1 -> GPT astra high. L2 has a card-gated Sonnet fallback.
+    # L1 uses Opus; L0 uses the reviewer switch (no fallback card).
     case "$level" in
         quality | light) rline="bajzi:reviewer Agent with model opus, effort medium (Tier 2/3) or high (Tier 1/unknown); no fallback" ;;
-        glm) rline="by writer family: GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high; dispatch.md External reviewer; fallback bajzi:reviewer sonnet high only by owner card (worker --fallback-ok)" ;;
+        glm) rline="by writer family: GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high; dispatch.md External reviewer; fallback bajzi:reviewer sonnet high by owner card (autopilot needs no card); worker --fallback-ok only during a GLM peak or 5-hour limit" ;;
         tight) rline="by writer family: GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high; dispatch.md External reviewer; no Claude reviewer at L3" ;;
-        *) rline="per the reviewer switch (dispatch.md External reviewer): GPT or GLM on the external path, else the bajzi:reviewer Agent with model sonnet, effort high; a failed external launch goes to that Sonnet reviewer with no fallback card" ;;
+        *) rline="per the reviewer switch (dispatch.md External reviewer): GPT or GLM externally; never the provider that wrote the code. For a writer match, explicit Tier 1 under glm, any other switch or a failed launch, use the bajzi:reviewer Agent with model sonnet, effort high (no fallback card)" ;;
     esac
     block="$block
 REVIEWER = $rline."

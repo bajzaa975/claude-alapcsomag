@@ -127,7 +127,7 @@ Check the install with `claude plugin list`.
 - **Day-run mode** (`/bajzi:mode`) — a working mode that injects a routing table at session start:
   locating, mapping, tests/lint/build and long-file summaries go to haiku; documents and every
   slice (risk-bearing ones too) to sonnet; debugging keeps an opus rung; each sprint's one diff review per the L0 reviewer switch
-  (Claude fallback: the `reviewer` agent on sonnet). The table is the L0 base: at the saver levels L1-L3 no Claude model writes
+  (Sonnet high for the writing provider, `glm` with explicit `tier: 1`, `opus` or a failed launch). The table is the L0 base: at the saver levels L1-L3 no Claude model writes
   code by default (the slices and their fixes go to `gpt -p` at L1 and to routed `glm -p` or `gpt -p` workers at L2/L3; only L2 has a card-gated Claude fallback; see Saver levels). Design and planning stay on the session's own model; the DESIGN line under the table says whether a critical design decision may go to an Opus sub-agent (never in an Amy project). Escalation ladder:
   sonnet round 1, fresh sonnet round 2, the orchestrator round 3, then park (debugging keeps an opus rung).
   Each class also carries a subagent effort (Claude Code 2.1.292+), passed as the Agent tool's

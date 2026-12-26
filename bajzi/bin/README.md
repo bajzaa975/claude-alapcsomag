@@ -34,6 +34,8 @@ cannot start the `claude` binary.
 
 ## Claude fallback (`worker --fallback-ok`)
 
+For L2 review fallback, use `worker --fallback-ok` after approval only during a GLM peak or 5-hour limit. For a plain failure, approval suffices. Autopilot runs `bajzi:reviewer` (Sonnet high) without a card and logs the switch in the autopilot decision log; a night run parks the check.
+
 At L2 a session on Claude does not write code itself: GLM and GPT write. When GLM is unavailable (the Z.ai
 peak window, or the 5-hour limit) the GPT and reading-Haiku rungs run with no card; nothing falls back to Claude on its
 own: a Claude writer or reviewer step parks the task and the session posts
@@ -73,7 +75,7 @@ the source.
 `worker --reviewer opus|glm|gpt [--global]` stores the review provider: inside a Claude session in
 `<status dir>/<session id>.reviewer`, else (or with `--global`) in `cc-router.json` `reviewer`; with no value it
 prints the resolved one (session file, else `cc-router.json`, else `opus`). `worker --status` shows it.
-Only L0 uses this switch (Sonnet high for `opus` or a failed external launch, no card). L1 uses Opus, medium for Tier 2/3 and high for Tier 1 or unknown, no fallback. L2/L3 review by writer family: GPT → GLM-5.4 xhigh, GLM flash → GPT sol medium, GLM-5.4 or explicit GLM Tier 1 → GPT astra high. See `skills/lib/dispatch.md` for fallback rules.
+Only L0 uses this switch. Use Sonnet high without a card for `opus`, the provider that wrote the code, `glm` with explicit `tier: 1`, or a failed external launch. L1 uses Opus, medium for Tier 2/3 and high for Tier 1 or unknown, no fallback. L2/L3 review by writer family: GPT → GLM-5.4 xhigh, GLM flash → GPT sol medium, GLM-5.4 or explicit GLM Tier 1 → GPT astra high. See `skills/lib/dispatch.md` for fallback rules.
 
 Stale `kimi` reviewer values are skipped like any invalid value; setting one exits 64. Legacy model and URL fields are ignored and preserved. Unknown `CC_ROUTER_ENTRY` values exit 64 without launching a child. Install and refresh remove only regular `kimi`/`kimi.cmd` files containing both `CC_ROUTER_ENTRY=kimi` and `cc-router`, never links or backups. Cleanup is best effort.
 

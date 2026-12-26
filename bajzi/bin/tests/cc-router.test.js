@@ -161,6 +161,29 @@ test('--until bounds the window', () => {
   assert.strictEqual(j.requests, 2);   // the 11:30 record 'd' is excluded: --until is exclusive
   assert.strictEqual(j.glm_share_pct, 50);
 });
+test('--usage since --until --json keeps historical providers but adds pace only for scheduled providers', () => {
+  const root = path.join(run('worker', ['--status']).dir, 'projects');
+  const dir = path.join(root, 'p'); fs.mkdirSync(dir, { recursive: true });
+  const keys = (value, names) => assert.deepStrictEqual(Object.keys(value).sort(), names.split(' ').sort());
+  for (const history of [false, true]) {
+    if (history) fs.writeFileSync(path.join(dir, 'x.jsonl'), JSON.stringify({ type: 'assistant', requestId: 'k',
+      timestamp: new Date(2026, 8, 21, 10).toISOString(), message: { id: 'm', model: 'kimi-k2', usage: { output_tokens: 100 } } }) + '\n');
+    const r = run('worker', ['--usage', '2026-09-21T09:30', '--until', '2026-09-21T11:30', '--json'], { CC_PROJECTS_DIR: root });
+    assert.strictEqual(r.code, 0, r.stderr);
+    const j = JSON.parse(r.stdout);
+    keys(j, 'since since_iso until until_iso files requests models buckets glm_share_pct providers missing_roots');
+    keys(j.buckets, 'anthropic glm other');
+    for (const bucket of Object.values(j.buckets)) keys(bucket, 'weighted share');
+    keys(j.providers, 'claude glm gpt kimi deepseek other unknown');
+    for (const [name, provider] of Object.entries(j.providers)) {
+      const scheduled = ['claude', 'glm', 'gpt'].includes(name);
+      keys(provider, 'msgs tokens measured models users limit_events refusals' + (scheduled ? ' pace' : ''));
+    }
+    assert.strictEqual(j.providers.kimi.msgs, Number(history));
+  }
+  const spec = fs.readFileSync(path.join(__dirname, '../../../docs/bajzi-package-spec.md'), 'utf8');
+  assert.match(spec, /`pace` exists only for providers with a schedule entry/);
+});
 test('--until without a value is refused', () => {
   const r = run('worker', ['--usage', '1h', '--until']);
   assert.strictEqual(r.code, 64); assert.match(r.stderr, /--until needs a time/);

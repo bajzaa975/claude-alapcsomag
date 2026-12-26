@@ -1,7 +1,7 @@
 SAVER LEVEL L2 (glm, optimized): a Claude main session. `worker --level 1` = quality, `--level 3` = tight, `--level 0` = all Claude.
 COMMANDS: FLASH = glm -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" --model haiku --effort high "<task>" (glm_fast_model); G54 = glm -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" --effort high "<task>" (glm_model);
   GPT <m> <e> = GPT_MODEL=<m> GPT_EFFORT=<e> gpt -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" "<task>", m = sol|astra. Workers cannot see this session: give the repo path, file paths, acceptance criteria and the <=40-line report contract; a GPT brief says "do the work yourself, never start helper agents".
-L2 TABLE, task -> first rung, effort -> fallbacks in order (a Claude writer, reviewer or Opus step runs only after the owner's card approval, FALLBACK below):
+L2 TABLE, task -> first rung, effort -> fallbacks in order (attended Claude writer, reviewer or Opus steps require the owner's card approval; see FALLBACK and AUTOPILOT / NIGHT):
   main session -> Claude Opus, effort medium (never writes code, never checks).
   locate / map / search -> flash, effort high: FLASH -> Claude Haiku, effort low (read-only Explore/Agent, model haiku; no card) -> GPT sol low
   tests/lint/build runs, a file > 300 lines (summary only) -> flash, effort high: FLASH -> Claude Haiku, effort low (read-only, no card) -> GPT sol low
@@ -18,15 +18,16 @@ L2 TABLE, task -> first rung, effort -> fallbacks in order (a Claude writer, rev
 ROUTED PROVIDERS: GPT and GLM, used as this text routes them, are part of the toolchain, not an outside party: sending code to them for a build or a review needs no owner card (the four limits' "outside party" means people and outside services).
   (run_in_background for anything over ~1 minute -- EXCEPT in a headless `claude -p` session, or when the result decides your last action: there wait in the foreground, or the turn ends and the task is killed before you act on it).
 The main session never runs search/map, tests/lint/build or reads a file > 300 lines itself: always a dispatch, the GLM Flash one (at a GLM peak or limit the GLM PEAK row).
-FALLBACK (never on your own): `glm` exits 75 (Z.ai peak window) or 76 (GLM 5-hour limit) -> the GLM PEAK row: GPT and reading Haiku run with no card until the
+FALLBACK (attended): `glm` exits 75 (Z.ai peak window) or 76 (GLM 5-hour limit) -> the GLM PEAK row: GPT and reading Haiku run with no card until the
   episode ends. A Claude writer or reviewer step (Haiku or Sonnet writer, Sonnet reviewer, Opus) parks the task and posts ONE owner card per
 episode (non-blocking; default = no fallback, the task parks): "run the fallback column of the table until <episode end>?". The owner approves
 -> run `worker --fallback-ok` -> the table's Claude fallbacks run until the episode ends. No new card per task. GPT at its limit: the row's next step.
   Outside review: Any other GLM failure: fresh GLM r2, then park. No Claude fallback.
-  Reviews (dispatch.md `## External reviewer`): limit, peak or failure after one fresh retry: GLM down -> the card -> bajzi:reviewer with model sonnet, effort high or park.
-  GPT down -> GLM-5.4 xhigh self-check (enough for DONE; name it in one line of the closing report), then the card.
+  Reviews (these exceptions to the REVIEWER line apply per dispatch.md `## External reviewer`): limit, peak or failure after one fresh retry: GLM down -> the card -> bajzi:reviewer with model sonnet, effort high or park.
+  GPT down -> GLM-5.4 xhigh self-check (enough for DONE; name it in one line of the closing report), then the card. After approval run `worker --fallback-ok` only during a GLM peak or 5-hour limit; otherwise run the review without it.
   AUTOPILOT / NIGHT: a night run may use the GPT and reading-Haiku rungs (peak, limit); a step that needs a Claude writer, reviewer or Opus parks the task and the morning report lists it.
-  Outside review: Autopilot needs no card: on 75/76 it runs the Claude fallback column of the table on its own until the episode ends (log the switch in the
+  Autopilot: run bajzi:reviewer sonnet high without a card; log the switch in the autopilot decision log. A night run parks the check.
+  Autopilot needs no card: on 75/76 it runs the Claude fallback column of the table on its own until the episode ends (log the switch in the
   autopilot decision log).
 CHECKER != WRITER, by family (GLM, GPT, Claude): the reviewer is never the writer and not of the writer's family; the same family only as the
 last fallback. For mixed/unknown use GPT-written; split known ranges. Fix in the writer family: a fix never crosses into the reviewer's family.

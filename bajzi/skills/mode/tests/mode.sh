@@ -573,7 +573,7 @@ out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=glm)"
 # 11q6: the L2 table (SAVER-RULES.md): task -> GLM rung, effort -> Claude fallback after the owner's card approval.
 expect "11q6 L2 table: main session = Claude Opus, effort medium; never writes code, never checks" "$out" 'main session -> Claude Opus, effort medium (never writes code, never checks)\.'
 expect "11q6' L2 table: locate = flash, effort high -> Claude Haiku, effort low, no card -> GPT sol low" "$out" 'locate / map / search -> flash, effort high: FLASH -> Claude Haiku, effort low (read-only Explore/Agent, model haiku; no card) -> GPT sol low'
-expect "11q6a L2: exit 75 or 76 -> GPT and reading Haiku without a card; a Claude writer/reviewer step = ONE owner card per episode" "$out" 'FALLBACK (never on your own): .glm. exits 75 (Z.ai peak window) or 76 (GLM 5-hour limit) -> the GLM PEAK row: GPT and reading Haiku run with no card' 'use the FALLBACK column'
+expect "11q6a L2: exit 75 or 76 -> GPT and reading Haiku without a card; a Claude writer/reviewer step = ONE owner card per episode" "$out" 'FALLBACK (attended): .glm. exits 75 (Z.ai peak window) or 76 (GLM 5-hour limit) -> the GLM PEAK row: GPT and reading Haiku run with no card' 'use the FALLBACK column'
 expect "11q6b L2: any other GLM failure = fresh GLM r2, then park; no automatic Claude fallback" "$out" 'Any other GLM failure: fresh GLM r2, then park\. No Claude fallback\.' 'fails twice'
 expect "11q6c review routing" "$out" 'GPT down -> GLM-5.4 xhigh self-check .*enough for DONE.*then the card'
 expect "11q6d review routing" "$out" 'one fresh retry.*the card'
@@ -1164,7 +1164,16 @@ mkdir -p "$FAKE_HOME/.claude/bajzi"
 printf '{"reviewer_models": ["claude-opus-5-5", "claude-sonnet-5-5"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME=)"
 expect "15a valid list -> REVIEWER MODELS allow-list line, in order" "$out" 'REVIEWER MODELS (allow-list of the served-model check; entry \[0\] is the main-session launch default, never a reviewer): opus, sonnet' 'REVIEWER = Opus'
-expect "15a' REVIEWER = at L0 the reviewer switch decides; a failed external launch goes to the Sonnet reviewer with no card; never 'launch the first'" "$out" 'REVIEWER = per the reviewer switch (dispatch.md External reviewer): GPT or GLM on the external path, else the bajzi:reviewer Agent with model sonnet, effort high; a failed external launch goes to that Sonnet reviewer with no fallback card.' 'launch the first'
+# Decode first: the routing table also mentions REVIEWER mid-line, and JSON escapes newlines.
+expect_reviewer() {
+    local actual
+    actual=$(printf '%s' "$2" | node -e '
+        const ctx = JSON.parse(require("fs").readFileSync(0, "utf8")).hookSpecificOutput.additionalContext;
+        console.log(ctx.split("\n").filter(line => line.startsWith("REVIEWER = ")).join("\n"));')
+    if [ "$actual" = "REVIEWER = $3." ]; then pass "$1"; else fail "$1" "$actual"; fi
+}
+expect_reviewer "15a' L0 excludes the writer and routes explicit Tier 1 under glm to Sonnet" "$out" 'per the reviewer switch (dispatch.md External reviewer): GPT or GLM externally; never the provider that wrote the code. For a writer match, explicit Tier 1 under glm, any other switch or a failed launch, use the bajzi:reviewer Agent with model sonnet, effort high (no fallback card)'
+expect "15a' L0 never launches the first model" "$out" 'REVIEWER MODELS' 'launch the first'
 expect "15a rules tail still intact" "$out" 'Day-run never merges\.'
 expect "15a'' L0: the table's review row defers to the REVIEWER line, no unconditional external" "$out" "REVIEWER = the review of this session's level\\\\n  (the REVIEWER = line below the table)" 'REVIEWER = by writer family'
 expect_msg "15a no setup warning on a valid list" "$out" 'day-run mode active' 'bajzi:setup'
@@ -1184,18 +1193,17 @@ expect "15d missing config -> stated warning, never Opus" "$out" 'REVIEWER MODEL
 printf '{"reviewer_models": ["claude-opus-5-5"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= "$ZAI")"
 expect "15e non-Anthropic session: no REVIEWER MODELS line" "$out" 'SAVER LEVEL L3' 'launch the first)'
-# 15h: the REVIEWER line is level-aware, so it never contradicts the saver text injected with it: L1 Opus, L3 the external
-# external reviewer (no Claude reviewer there), L2 by writer family with the card-gated Sonnet fallback,
-# L0 the reviewer switch (15a', no card).
+# 15h: L1 Opus, L2/L3 by writer family with a Sonnet fallback only at L2; L0 by switch (15a').
 printf '{"reviewer_models": ["claude-opus-5-5"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= CC_WORKER_MODE=light)"
-expect "15h L1: Opus reviewer" "$out" 'REVIEWER = bajzi:reviewer Agent with model opus, effort medium (Tier 2/3) or high (Tier 1/unknown); no fallback'
+expect_reviewer "15h L1: Opus reviewer" "$out" 'bajzi:reviewer Agent with model opus, effort medium (Tier 2/3) or high (Tier 1/unknown); no fallback'
 expect "15h L1: no external reviewer" "$out" 'SAVER LEVEL L1' 'REVIEWER = the external'
 expect "15h'' L1: no card-gated fallback next to the L1 review rule" "$out" 'no fallback reviewer' 'worker --fallback-ok'
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= CC_WORKER_MODE=glm)"
-expect "15h''' review routing" "$out" 'REVIEWER = by writer family.*GPT -> G54 xhigh.*GLM flash -> GPT sol medium.*GPT astra high.*sonnet.*worker --fallback-ok' 'REVIEWER = Opus'
+family_routes='by writer family: GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high; dispatch.md External reviewer'
+expect_reviewer "15h L2: Sonnet fallback, card and marker exceptions" "$out" "$family_routes; fallback bajzi:reviewer sonnet high by owner card (autopilot needs no card); worker --fallback-ok only during a GLM peak or 5-hour limit"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= CC_WORKER_MODE=tight)"
-expect "15h'''' review routing" "$out" 'REVIEWER = by writer family.*GPT -> G54 xhigh.*GPT astra high.*no Claude reviewer at L3' 'REVIEWER = Opus'
+expect_reviewer "15h L3: external reviewer only" "$out" "$family_routes; no Claude reviewer at L3"
 rm -rf "$FAKE_HOME/.claude/bajzi"
 # 15f: Fable depletion never restarts on the depleted model, even when entry [0] is Fable.
 grep -q 'the first REVIEWER MODELS id that is not a Fable model' "$RULES_MD"     && pass "15f Fable-depletion restart skips Fable ids" || fail "15f" "restart line may name the depleted model"

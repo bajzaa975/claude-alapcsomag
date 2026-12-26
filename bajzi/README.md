@@ -158,10 +158,10 @@ main thread does not write code. See Saver guard above for the permitted Claude 
 - **L2 (`glm`, optimized)**: Claude Opus main (effort medium) with the 3+1 routing table (`SAVER-RULES.md`):
   GLM Flash, GPT (`sol`/`astra`) and `glm_model`. L2/L3 review by writer: GPT → GLM-5.4 xhigh;
   GLM flash → GPT sol medium; GLM-5.4 or explicit GLM Tier 1 → GPT astra high. Read-only Haiku passes without a card. On a GLM peak
-  or limit (exit 75/76) GPT and reading Haiku run with no card; a Claude writer, reviewer or Opus step opens
+  or limit (exit 75/76) GPT and reading Haiku run with no card; in attended sessions a Claude writer, reviewer or Opus step opens
   at L2 ONLY after the owner approves ONE fallback card per episode (`worker --fallback-ok`), passing the
   three writer agents with model haiku or sonnet stated on the dispatch and the Sonnet reviewer fallback
-  when GLM is down. For GLM-written code, GPT down first allows a GLM-5.4 xhigh self-check (report it in one line).
+  when GLM is down. For L2 review fallback, use `worker --fallback-ok` after approval only during a GLM peak or 5-hour limit. For a plain failure, approval suffices. Autopilot runs `bajzi:reviewer` (Sonnet high) without a card and logs the switch in the autopilot decision log; a night run parks the check. For GLM-written code, GPT down first allows a GLM-5.4 xhigh self-check (report it in one line).
 - **L3 (`tight`)**: default main is a GPT session (GPT astra, effort medium; `GPT-SESSION.md`), GPT first
   and GLM second. GPT-written work stays BUILT until GLM can review it.
   A manual Claude main (`worker --claude`: Sonnet, effort high) runs the L3 Claude-main table (`SAVER-L3-CLAUDE.md`, formerly the L1 table),
