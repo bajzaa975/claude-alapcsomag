@@ -93,7 +93,7 @@ test('a reading answered before the reset but processed after it is kept, with t
   await stores({ cfg, f, write });
   await run('weekly', opts);
   const [{ id }] = cards();
-  write('items', { [id]: { status: 'answered', answer_option: 'A', answer: 'glm 11%, gpt unknown', answered_at: new Date(now + 2 * hour) } });
+  write('items', { [id]: { status: 'answered', answer_option: 'A', answer: 'glm 11%, gpt unknown, kimi 93%', answered_at: new Date(now + 2 * hour) } });
   await run('check', { ...opts, now: now + 8 * hour });
   assert.deepEqual(JSON.parse(read('meter-readings.json')), [{ provider: 'glm', at: now + 2 * hour, asked: now, pct: 11, reference: 10 }]);
   assert.match(read('routing-status.md'), /: Yes/);
@@ -105,7 +105,7 @@ test("a weekly run after the provider's reset reports the closed period and asks
   await run('weekly', { ...opts, now: now + 5 * hour });
   const [{ question }] = cards();
   assert.match(question, /glm closed .*2026-12-21T19:41/);
-  assert.match(question, /Optional: current meters \(gpt, kimi\)/);
+  assert.match(question, /Optional: current meters \(gpt\)/);
 });
 test('missing spool preserves status and surfaces a primary SessionStart line; due jobs catch up once', async t => {
   const { f, opts, read } = fixture(t);

@@ -135,7 +135,7 @@ async function answers(cfg, s, now, merged) {
     if (!answer) continue;
     const stamp = item.answered_at ?? item.answered_ts;
     const at = typeof stamp === 'number' ? (stamp < 1e12 ? stamp * 1000 : stamp) : Date.parse(stamp);
-    for (const [, p, value] of answer.toLowerCase().matchAll(/\b(glm|gpt|kimi)\b\s*[:=]?\s*(\d+(?:\.\d+)?)\s*%?/g)) {
+    for (const [, p, value] of answer.toLowerCase().matchAll(/\b(glm|gpt)\b\s*[:=]?\s*(\d+(?:\.\d+)?)\s*%?/g)) {
       if (!q.ask.includes(p)) continue;
       try { console.log(await balance.recordReading(p, +value, Number.isFinite(at) ? at : now, q.asked, merged)); }
       catch (e) { console.log(e.message); }

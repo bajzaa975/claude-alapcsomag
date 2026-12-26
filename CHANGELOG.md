@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.75.0
+- Removed Kimi from routing and launchers. L2/L3 reviews now cross GLM and GPT writer families. Upgrades retire only matching old shims; usage history remains readable.
+
 ## 1.74.0
 - Fixed: When another pane owns the branch handoff, SessionStart prefers this pane's newest file under 24 hours old by sidecar timestamp whose first line starts with `# HANDOFF`. Other notes are skipped. The write guard now tells the pane where to save its own handoff.
 

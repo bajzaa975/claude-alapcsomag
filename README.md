@@ -94,7 +94,7 @@ Check the install with `claude plugin list`.
   (medium after a failed attempt), and Astra high for Tier 1 or critical work. `bajzi:reviewer`
   runs on Opus at medium for Tier 2/3 or high for Tier 1 or unknown tier, without fallback. L1
   uses no GLM and night runs use the same Quality routing. L2 `glm` uses an Opus main, GLM and GPT
-  writers, Haiku readers and Kimi reviews. Only L2 opens Claude writer fallbacks after an approved
+  writers, Haiku readers and cross-family GLM/GPT reviews. Only L2 opens Claude writer fallbacks after an approved
   fallback card (`worker --fallback-ok`). L3 `tight` defaults to a GPT main; `worker --claude`
   selects a Sonnet main with the L3 Claude-main table (`SAVER-L3-CLAUDE.md`, formerly the L1 table).
   A session started with `glm` runs wholly on GLM and never falls back to Claude.
@@ -126,7 +126,7 @@ Check the install with `claude plugin list`.
 
 - **Day-run mode** (`/bajzi:mode`) — a working mode that injects a routing table at session start:
   locating, mapping, tests/lint/build and long-file summaries go to haiku; documents and every
-  slice (risk-bearing ones too) to sonnet; debugging keeps an opus rung; each sprint's one diff review to the external Kimi reviewer
+  slice (risk-bearing ones too) to sonnet; debugging keeps an opus rung; each sprint's one diff review per the L0 reviewer switch
   (Claude fallback: the `reviewer` agent on sonnet). The table is the L0 base: at the saver levels L1-L3 no Claude model writes
   code by default (the slices and their fixes go to `gpt -p` at L1 and to routed `glm -p` or `gpt -p` workers at L2/L3; only L2 has a card-gated Claude fallback; see Saver levels). Design and planning stay on the session's own model; the DESIGN line under the table says whether a critical design decision may go to an Opus sub-agent (never in an Amy project). Escalation ladder:
   sonnet round 1, fresh sonnet round 2, the orchestrator round 3, then park (debugging keeps an opus rung).

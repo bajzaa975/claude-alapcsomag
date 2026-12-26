@@ -1,0 +1,10 @@
+2026-12-11T09:00:00Z	level=light	cause=heartbeat	src=env	gate=open	host=anthropic	version=1.65.0	sid=sess-a
+2026-12-11T09:01:00Z	level=tight	cause=heartbeat	src=env	gate=closed	host=anthropic	version=1.65.0	sid=sess-b
+2026-12-11T09:02:00Z	level=light	cause=allow	rule=r1-agent	tool=Agent	sid=sess-a	agent=web-fetch	model=haiku
+2026-12-11T09:03:00Z	level=light	cause=warn	rule=r3-bulk	tool=Read	sid=sess-a	line=a	word=cat
+2026-12-11T09:04:00Z	level=light	cause=error	tool=Bash	sid=sess-a	msg=cannot_read_properties_of_undefined_reading_check
+2026-12-11T09:05:00Z level=light model=haiku
+2026-12-11T09:06:00Z level=glm model=sonnet
+2026-12-11T09:07:00Z level=light fallback=sonnet
+2026-12-11T09:08:00Z level=light reviewer-model=glm-5.4 cause=off-list
+2026-12-11T09:09:00Z level=glm model=haiku

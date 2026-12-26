@@ -5,7 +5,7 @@
 // day-run restart); no reviewer dispatch takes entry [0] -- reviews go to the external reviewer and the Claude
 // fallback is the bajzi:reviewer agent on Sonnet, which the list must therefore hold (entry [1]).
 // Valid = a non-empty array of Claude family aliases or ids; any other entry voids the WHOLE list (never filtered), so a GLM id can never be listed here.
-// External reviewers (kimi, glm) come only from the `worker --reviewer` switch, never from this list.
+// External reviewers (glm, gpt) come from dispatch.md (switch only at L0), never from this list.
 // The only validator on the bajzi side: day-run-mode.sh, routing-counter.sh (--off-list-served),
 // setup/check.js and the night-run skill use it.
 // CLI: prints the aliases comma-joined (--first: entry [0] only), exit 0; invalid: prints why, exit 1.

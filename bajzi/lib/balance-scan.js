@@ -1,4 +1,5 @@
 'use strict';
+// Keep kimi model and limit recognition and the output key for historical usage only.
 // Routing-balance scanner core: what each subscription (Claude, GLM, GPT, Kimi, Deepseek) was used for, read from
 // Claude Code's own transcripts. scan({ roots, since, until, measure_start }) walks every transcript under the roots
 // (recursive, sub-agents included, one record counted once across roots) and returns, per provider, the messages and

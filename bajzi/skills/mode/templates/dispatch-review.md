@@ -1,4 +1,4 @@
-model: REVIEWER (per dispatch.md `## External reviewer`: the external Kimi reviewer, every tier at L2-L3; at L1 Opus; else at L0/L2 the Agent reviewer bajzi:reviewer on sonnet, effort high) - independent review, always fresh, never implementer or fixer.
+model: REVIEWER (per dispatch.md `## External reviewer`: by writer family at L2-L3; at L1 Opus; at L0 per switch; Claude fallback bajzi:reviewer on sonnet, effort high) - independent review, always fresh, never implementer or fixer.
 
 At L1: bajzi:reviewer Agent with model opus, effort medium (Tier 2/3) or high (Tier 1/unknown), both rounds; no fallback. At L3: the review runs on the external path (dispatch.md `## External reviewer`, rule 0); no Claude reviewer there.
 

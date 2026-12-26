@@ -26,9 +26,9 @@ function fixture(t) {
   const log = path.join(projects, 'test.jsonl');
   return {
     sample: (at, pct) => append(path.join(dir, 'meter-history.jsonl'), { ts: at / 1000, seven_pct: pct, seven_reset: Date.parse('2026-12-18T14:00Z') / 1000 }),
-    usage(at, error = false) {
+    usage(at, error = false, model = 'glm-5.4') {
       append(log, { type: 'assistant', timestamp: new Date(at).toISOString(), isApiErrorMessage: error,
-        message: { model: 'glm-5.4', content: [{ type: 'text', text: error ? '[1308][Usage limit reached for 5 hour.][abcdef]' : '' }],
+        message: { model, content: [{ type: 'text', text: error ? '[1308][Usage limit reached for 5 hour.][abcdef]' : '' }],
           usage: { input_tokens: 80, output_tokens: 10, cache_creation_input_tokens: 10, cache_read_input_tokens: 999 } } });
       fs.utimesSync(log, new Date(at), new Date(at));
     },
@@ -40,13 +40,13 @@ test('Budapest weekly boundaries across the March DST change', t => {
   assert.deepEqual(B.period('glm', Date.parse('2027-03-28T15:00Z')), {
     start: Date.parse('2027-03-22T19:41Z'), end: Date.parse('2027-03-29T18:41Z') });
 });
-test('week one: Claude fit and reset override, three uncalibrated providers, 5h is not period', async t => {
+test('week one: Claude fit and reset override, two uncalibrated providers, 5h is not period', async t => {
   const f = fixture(t);
   f.sample(start, 11); f.sample(start + 8 * hour, 23); f.usage(start + hour, true);
   const data = await f.report(start + 9 * hour), text = B.format(data);
   assert.equal(data.providers.claude.pace.reset, '2026-12-18T14:00:00.000Z');
   assert.match(text, /claude:.*pace .*runs out on day/);
-  for (const p of ['glm', 'gpt', 'kimi']) assert.match(text, new RegExp(p + ':.*no reference yet'));
+  for (const p of ['glm', 'gpt']) assert.match(text, new RegExp(p + ':.*no reference yet'));
   assert.match(text, /glm:.*5h/); assert.doesNotMatch(text, /ran out/);
   assert.equal(data.providers.glm.pace.warn, false);
 });
@@ -85,4 +85,11 @@ test('missing stores suppress the projection but not the reference', () => {
   const text = B.format({ providers: { glm } });
   assert.match(text, /no projection yet/);
   assert.doesNotMatch(text, /no reference yet/);
+});
+
+test('historical usage still renders without a schedule, projection or warning', async t => {
+  const f = fixture(t); f.usage(start + hour, false, 'kimi-k3');
+  const data = await f.report(start + 2 * hour);
+  assert.equal(data.providers.kimi.pace, undefined);
+  assert.match(B.format(data), /^kimi: 1 messages, [\d/]+ tokens$/m);
 });

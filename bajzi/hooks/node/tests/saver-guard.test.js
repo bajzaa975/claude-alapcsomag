@@ -172,7 +172,7 @@ test('routing full R1 (Q5): at L3 on Claude every Agent/Task call is refused, an
 });
 
 // The deny text names the class and prints the ready forms of its table row; {{WORKER_SETTINGS}} is the package deny list when the guard finds it.
-// The reviewer names the Kimi external path and the plan critic its Fable exemption + G54 fallback; neither prints the FLASH/GPT sol low forms.
+// The reviewer names the cross-family external path and the plan critic its Fable exemption + G54 fallback; neither prints the FLASH/GPT sol low forms.
 test('routing full R1: the deny names the class of helper and prints the ready forms of its table row', () => {
   const forms = /FLASH: glm -p --permission-mode bypassPermissions --settings "(.+?)" --model haiku --effort high "<task>"\. GPT: GPT_MODEL=sol GPT_EFFORT=low gpt -p --permission-mode bypassPermissions --settings "\1" "<task>"\./;
   const classes = [['Explore', 'a Claude search helper'], ['Plan', 'a Claude planning helper'], ['claude-code-guide', 'a Claude guide helper'],
@@ -193,7 +193,7 @@ test('routing full R1: the deny names the class of helper and prints the ready f
   const g54 = /G54: glm -p --permission-mode bypassPermissions --settings "(.+?)" --effort high "<task>"\./;
   const r = agent(ctx({ CC_WORKER_MODE: lvl }), 'bajzi:reviewer').reason;
   assert.ok(r.includes('this is a Claude reviewer'), `${lvl} reviewer: ${r}`);
-  assert.match(r, /Reviews here run on the Kimi external reviewer \(dispatch\.md `## External reviewer`\), effort high, Tier 1 max\./, `${lvl} reviewer: ${r}`);
+  assert.match(r, /Reviews by writer family.*GPT -> G54 xhigh.*GPT sol medium.*GPT astra high/, `${lvl} reviewer: ${r}`);
   assert.doesNotMatch(r, /FLASH|GPT_MODEL=sol/, `${lvl} reviewer: no FLASH or GPT sol low form`);
   const p = agent(ctx({ CC_WORKER_MODE: lvl }), 'bajzi:plan-critic').reason;
   assert.ok(p.includes('a plan critic: only bajzi:plan-critic with model fable passes here (Fable, at L1 and L3; the harm-plan verdict needs Fable)'), `${lvl} plan-critic: ${p}`);
@@ -747,7 +747,7 @@ function bulkProject(c) {
       ['Read', { file_path: f('missing.js') }], ['Read', { file_path: f('img.png'), limit: undefined }],
       ['Grep', { pattern: 'x', path: 'sub' }], ['Grep', { pattern: 'x', path: './sub/' }], ['Glob', { pattern: '*.js', path: 'sub' }],
       ['Bash', { command: 'git commit -m x && bash tests/x.sh' }], ['Bash', { command: 'git log | cat big.js' }],
-      ['Bash', { command: 'glm -p "summarise $(cat big.js)"' }], ['Bash', { command: 'gpt -p "run the tests"' }], ['Bash', { command: 'kimi -p "review"' }],
+      ['Bash', { command: 'glm -p "summarise $(cat big.js)"' }], ['Bash', { command: 'gpt -p "run the tests"' }], ['Bash', { command: 'CC_REVIEWER=1 gpt -p "review"' }],
       ['Bash', { command: 'worker -p "fix it" < runtime/briefs/b.md' }], ['Bash', { command: 'claude -p "x"' }],
       ['Bash', { command: 'echo npm test' }], ['Bash', { command: 'npm install' }], ['Bash', { command: 'node x.js' }], ['Bash', { command: 'claude x' }],
       ['Bash', { command: 'head big.js' }], ['Bash', { command: 'tail big.js' }], ['Bash', { command: 'head -n 300 big.js' }], ['Bash', { command: 'head -n 40 big.js' }],
@@ -1904,12 +1904,12 @@ test('peak window: a Claude Edit of a code file is refused at L1, L2 and L3, log
   }
 });
 
-// --- shell writes under <project>/runtime/: the Kimi review brief and test output ---
+// --- shell writes under <project>/runtime/: the GPT review brief and test output ---
 test('shell writes under <project>/runtime/ pass at L2 and L3 (briefs, test output); a cp/mv into it passes, one that leaves it does not', () => {
   for (const lvl of ['glm', 'tight']) {
     const c = ctx({ CC_WORKER_MODE: lvl });
     for (const cmd of ['cat > runtime/briefs/x.txt <<EOF\nbrief\nEOF', "cat >> runtime/briefs/x.txt <<'EOF'\nmore\nEOF", 'echo x | tee runtime/briefs/x.txt',
-      'mkdir -p runtime/briefs && { echo ---; cat runtime/briefs/a.txt; } > runtime/briefs/x.kimi.txt', 'node --test a.test.js > runtime/briefs/out.log 2>&1',
+      'mkdir -p runtime/briefs && { echo ---; cat runtime/briefs/a.txt; } > runtime/briefs/x.gpt.txt', 'node --test a.test.js > runtime/briefs/out.log 2>&1',
       'npm test 2>&1 | tee runtime/briefs/test.log | tail -5', 'cp a runtime/briefs/', 'cp a runtime/briefs/x.txt', 'cp runtime/a.txt runtime/briefs/x.txt',
       'mv a runtime/briefs/x.txt', 'cp -r runtime/a runtime/b', 'cp -t runtime/briefs a', 'cp --target-directory=runtime/briefs a', 'cp -n -i a runtime/briefs/']) {
       assert.strictEqual(bash(c, cmd), null, `${lvl} ${cmd}`);

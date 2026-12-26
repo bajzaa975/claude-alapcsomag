@@ -6,7 +6,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 
 const REPORT = path.join(__dirname, '..', 'routing-report.js');
 const ROUTER = path.join(__dirname, '..', 'cc-router.js');
-const FIXTURE = path.join(__dirname, 'fixtures', 'routing-violations.sample.log');
+const FIXTURE = path.join(__dirname, 'fixtures', 'routing-violations.sample.txt');
 const NOW = new Date('2026-12-11T12:00:00Z');
 const { report, parseLines, runSelftest, SELFTEST } = require(REPORT);
 
@@ -40,7 +40,7 @@ test('parse: both writer formats land in one event list', () => {
   assert.strictEqual(evs[5].kv.cause, undefined);
   assert.strictEqual(evs[6].kv.level, 'glm');
   assert.strictEqual(evs[7].kv.fallback, 'sonnet');
-  assert.strictEqual(evs[8].kv['reviewer-model'], 'kimi-k3');
+  assert.strictEqual(evs[8].kv['reviewer-model'], 'glm-5.4');
   assert.strictEqual(evs[8].kv.cause, 'off-list');
 });
 

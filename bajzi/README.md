@@ -156,18 +156,18 @@ main thread does not write code. See Saver guard above for the permitted Claude 
   If GPT is down or at its limit, park with one info card per episode; `worker --fallback-ok`
   does not open a Claude writer. A Quality night uses the same routing and GPT preflight.
 - **L2 (`glm`, optimized)**: Claude Opus main (effort medium) with the 3+1 routing table (`SAVER-RULES.md`):
-  GLM Flash, GPT (`sol`/`astra`), `glm_model` and Kimi for reviews (every tier, effort high; Kimi limit ->
-  GLM-5.4 at effort xhigh). Read-only Haiku (Explore/Plan, web-fetch) passes without a card. On a GLM peak
+  GLM Flash, GPT (`sol`/`astra`) and `glm_model`. L2/L3 review by writer: GPT → GLM-5.4 xhigh;
+  GLM flash → GPT sol medium; GLM-5.4 or explicit GLM Tier 1 → GPT astra high. Read-only Haiku passes without a card. On a GLM peak
   or limit (exit 75/76) GPT and reading Haiku run with no card; a Claude writer, reviewer or Opus step opens
   at L2 ONLY after the owner approves ONE fallback card per episode (`worker --fallback-ok`), passing the
   three writer agents with model haiku or sonnet stated on the dispatch and the Sonnet reviewer fallback
-  when Kimi and GLM are both unavailable. Any other GLM failure gets one fresh GLM retry and then parks.
+  when GLM is down. For GLM-written code, GPT down first allows a GLM-5.4 xhigh self-check (report it in one line).
 - **L3 (`tight`)**: default main is a GPT session (GPT astra, effort medium; `GPT-SESSION.md`), GPT first
-  and GLM second, reviews on Kimi (effort high, Tier 1 max; Kimi limit -> GLM-5.4 xhigh, else park as BUILT).
+  and GLM second. GPT-written work stays BUILT until GLM can review it.
   A manual Claude main (`worker --claude`: Sonnet, effort high) runs the L3 Claude-main table (`SAVER-L3-CLAUDE.md`, formerly the L1 table),
   with no Claude fallback column, no Claude reviewer and no card. A session started with `glm` runs wholly
-  on GLM (`glm-5.4[1m]`, effort high; `GLM-SESSION.md`) and reviews on Kimi (failed Kimi launch: GLM-5.4 at
-  effort max); every fallback condition parks the task there, and a night run stays GLM-only and queues its
+  on GLM (`glm-5.4[1m]`, effort high; `GLM-SESSION.md`); its last review fallback is GLM-5.4 at
+  effort max if GPT is down. A night run queues its
   reviews.
 `worker --status` shows the active level; `worker --usage <since> --until <t>` reports the
 Anthropic/GLM weighted-token split, a measurement only (no level sets a target share);

@@ -429,8 +429,8 @@ out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" "$ZAI" CC_ROUTER_WORKE
 expect "11e z.ai + CC_ROUTER_WORKER=1 -> GLM worker, no day-run table" "$out" 'GLM WORKER' 'ROUTING TABLE'
 expect "11e worker gets no saver level block" "$out" 'GLM WORKER' 'SAVER LEVEL'
 expect_msg "11e systemMessage names the GLM worker" "$out" 'GLM worker'
-out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" ANTHROPIC_BASE_URL=https://api.kimi.ai/coding/ CC_ROUTER_WORKER=1 CC_REVIEWER=1)"
-expect "11e2 external reviewer launch (CC_REVIEWER=1) -> reviewer block, no 'do not review'" "$out" 'EXTERNAL REVIEWER' 'do not review'
+out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" ANTHROPIC_BASE_URL=http://127.0.0.1:3456 CC_GPT_BUILDER=1 CC_ROUTER_WORKER=1 CC_REVIEWER=1)"
+expect "11e2 GPT external reviewer launch (CC_REVIEWER=1) -> reviewer block, no 'do not review'" "$out" 'EXTERNAL REVIEWER' 'do not review'
 expect "11e2 reviewer gets no day-run table" "$out" 'EXTERNAL REVIEWER' 'ROUTING TABLE'
 expect "11e' CC_ROUTER_WORKER=1 on Claude provider -> ignored, L2 as usual" \
   "$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_ROUTER_WORKER=1)" 'SAVER LEVEL L2' 'GLM WORKER'
@@ -557,39 +557,39 @@ out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=tight)"
 expect "11q3 L3 on Claude: the manual Claude main, started with worker --claude; no GLM-session text" "$out" 'worker --claude' 'THIS SESSION RUNS ON GLM'
 expect "11q3a L3: the L3 Claude-main table runs unchanged; the default L3 main is the GPT session" "$out" 'runs the L3 Claude-main table (SAVER-L3-CLAUDE.md) unchanged' 'L3 TABLE, task -> GLM rung'
 expect "11q3b L3: a session switched to L3 on Opus asks the owner for /model sonnet" "$out" 'A session that reached L3 through a level switch while on Opus: ask the owner to run /model sonnet\.'
-expect "11q3c L3: reviews on the Kimi external path, Tier 1 max; no in-session table" "$out" 'the Kimi external reviewer.*effort high, Tier 1 max' 'review runs IN THIS SESSION'
+expect "11q3c review routing" "$out" 'Reviews: by writer family .*No Claude reviewer at L3' 'review runs IN THIS SESSION'
 expect "11q3d L3: the guard passes plan-critic on Fable and web-fetch on Haiku" "$out" 'web-fetch on Haiku' 'Explore agent is allowed'
 expect "11q3e L3: bulk work warns for a week, then is refused" "$out" 'warns.*for a week, then is refused'
 expect "11q3f L3: code writes refused on the main thread" "$out" 'code writes (Edit/Write and the shell write forms) are refused'
-expect "11q3g L3: checker != writer, by family" "$out" 'CHECKER != WRITER, by family (GLM, GPT, Claude, Kimi)'
+expect "11q3g L3: checker != writer, by family" "$out" 'CHECKER != WRITER, by family (GLM, GPT, Claude)'
 expect "11q3h L3: a night run stays GLM-only; no Claude fallback column" "$out" 'a night run stays GLM-only' 'use the FALLBACK column'
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" "$ZAI")"
 expect "11q3 L3 on a GLM session: no Claude fallback" "$out" 'No Claude fallback from a GLM session' 'worker --fallback-ok'
-expect "11q3' GLM session keeps its table (locate on glm_model, Tier 1 at effort max) and the in-session Kimi review" "$out" 'locate / map / search -> glm_model (glm-5.4\[1m\], NOT flash), effort high' 'review / check, every tier'
-expect "11q3a GLM session: a glm failure on a write -> the GPT fallback first (astra low simple, astra high risky) before park" "$out" 'for a WRITE or FIX the GPT fallback first' 'do the task YOURSELF'
+expect "11q3' GLM session keeps its table (locate on glm_model, Tier 1 at effort max) and the in-session external review" "$out" 'locate / map / search -> glm_model (glm-5.4\[1m\], NOT flash), effort high' 'review / check, every tier'
+expect "11q3a GLM session: a glm failure on a write -> the GPT fallback first (astra low simple, astra high risky) before park" "$out" 'for a WRITE the GPT fallback first' 'do the task YOURSELF'
 expect "11q3b GLM session: GPT down too -> park the task and report it" "$out" 'GPT down too -> park the task and report it'
-expect "11q3c GLM session: the ladder names the GPT fallback before park" "$out" 'glm r1 -> glm r2 -> for a WRITE or FIX the GPT fallback -> park'
+expect "11q3c GLM session: the ladder names the GPT fallback before park" "$out" 'glm r1 -> glm r2 -> for a WRITE the GPT fallback -> park'
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=glm)"
 # 11q6: the L2 table (SAVER-RULES.md): task -> GLM rung, effort -> Claude fallback after the owner's card approval.
 expect "11q6 L2 table: main session = Claude Opus, effort medium; never writes code, never checks" "$out" 'main session -> Claude Opus, effort medium (never writes code, never checks)\.'
 expect "11q6' L2 table: locate = flash, effort high -> Claude Haiku, effort low, no card -> GPT sol low" "$out" 'locate / map / search -> flash, effort high: FLASH -> Claude Haiku, effort low (read-only Explore/Agent, model haiku; no card) -> GPT sol low'
 expect "11q6a L2: exit 75 or 76 -> GPT and reading Haiku without a card; a Claude writer/reviewer step = ONE owner card per episode" "$out" 'FALLBACK (never on your own): .glm. exits 75 (Z.ai peak window) or 76 (GLM 5-hour limit) -> the GLM PEAK row: GPT and reading Haiku run with no card' 'use the FALLBACK column'
 expect "11q6b L2: any other GLM failure = fresh GLM r2, then park; no automatic Claude fallback" "$out" 'Any other GLM failure: fresh GLM r2, then park\. No Claude fallback\.' 'fails twice'
-expect "11q6c L2: a Kimi limit -> GLM-5.4 xhigh; GLM down too -> the card -> the Claude reviewer" "$out" 'Kimi reviewer: a recognised limit (5-hour or monthly) -> GLM-5.4 at effort xhigh on the external path; GLM at peak or limit too -> the card'
-expect "11q6d L2: an unrecognised Kimi failure = one Kimi retry -> GLM-5.4 xhigh -> park (kimi-errors.log)" "$out" 'An unrecognised Kimi failure: one Kimi retry -> GLM-5.4 xhigh -> park'
+expect "11q6c review routing" "$out" 'GPT down -> GLM-5.4 xhigh self-check .*enough for DONE.*then the card'
+expect "11q6d review routing" "$out" 'one fresh retry.*the card'
 expect "11q6e L2: a night run may use GPT and reading Haiku; a Claude step parks for the morning report" "$out" 'a night run may use the GPT and reading-Haiku rungs (peak, limit); a step that needs a Claude writer, reviewer or Opus parks the task and the morning report lists it\.'
 expect "11q6f L2: autopilot runs the fallback column without a card and logs the switch" "$out" 'Autopilot needs no card: on 75/76 it runs the Claude fallback column of the table on its own until the episode ends (log the switch in the'
 expect "11q6'' L2 table: tests/lint/build and a long file = flash, effort high -> Claude Haiku, effort low -> GPT sol low" "$out" 'tests/lint/build runs, a file > 300 lines (summary only) -> flash, effort high: FLASH -> Claude Haiku, effort low (read-only, no card) -> GPT sol low'
 expect "11q6''' L2 table: a mechanical Tier 2/3 code change = flash, effort high -> GPT astra low -> haiku writers, effort high" "$out" 'mechanical code change, Tier 2/3 (docs, rename, config, a located one-file fix, small wiring, test-only edits), implement OR fix -> flash, effort high: FLASH -> GPT astra low -> bajzi:implementer / bajzi:fixer with model haiku, effort high'
-expect "11q6r L2 table: real programming, Tier 2/3 = GPT astra low -> astra medium (only after a failed attempt) -> glm_model G54 (off-peak) -> Kimi -> sonnet writers" "$out" 'real programming, Tier 2/3 (new behaviour, multi-file logic, a non-trivial fix), implement OR fix -> GPT astra low -> GPT astra medium (only after a failed attempt on the same task) -> glm_model, effort high: G54 (off-peak) -> Kimi -> bajzi:implementer / bajzi:fixer with model sonnet, effort medium'
+expect "11q6r L2 table: real programming, Tier 2/3 = GPT astra low -> astra medium (only after a failed attempt) -> glm_model G54 (off-peak) -> sonnet writers" "$out" 'real programming, Tier 2/3 (new behaviour, multi-file logic, a non-trivial fix), implement OR fix -> GPT astra low -> GPT astra medium (only after a failed attempt on the same task) -> glm_model, effort high: G54 (off-peak) -> bajzi:implementer / bajzi:fixer with model sonnet, effort medium'
 expect "11q6'''' L2 table: a Tier 1 or risk-bearing slice = GPT astra low (Tier 1 astra high) -> glm_model -> sonnet writer" "$out" 'write a Tier 1 or risk-bearing slice -> GPT astra low (Tier 1: GPT astra high) -> glm_model, effort high: G54 -> bajzi:implementer-risk with model sonnet, effort high' 'G54 = glm -p [^;]*--model haiku'
 expect "11q6g L2 table: the glm launch commands are defined once, both at effort high" "$out" 'COMMANDS: FLASH = glm -p --permission-mode bypassPermissions --settings .* --model haiku --effort high .*<task>.* (glm_fast_model); G54 = glm -p --permission-mode bypassPermissions --settings .* --effort high .*<task>.* (glm_model);'
 expect "11q6h L2 table: debugging without a repro = GPT astra -> glm_model -> Opus round 3, diagnosis only" "$out" 'debugging without a repro -> GPT astra high -> glm_model, effort high: G54 -> round 3, after two families failed: an Opus sub-agent, effort high (diagnosis only, never code)'
 expect "11q6i L2: GLM peak or limit -> Haiku reading, GPT astra low writing, GPT astra low for glm_model rows; a flash task after 2 failed test rounds steps up to GPT astra low" "$out" 'GLM PEAK (Mon-Fri 07-11) or GLM limit: the flash rows -> Claude Haiku (reading) or GPT astra low (writing); the glm_model rows -> GPT astra low (Tier 1: GPT astra high)\. A flash task after 2 failed test rounds steps up: GPT astra low (GPT busy or at its limit: glm_model, off-peak)\.'
-expect "11q6''''' L2 table: review = Kimi high for every tier -> (Kimi limit) GLM-5.4 xhigh -> (GLM down too: card) sonnet high" "$out" 'review / check, every tier -> Kimi external reviewer .* effort high for every tier, whatever .FC effort. prints (checker != writer applies) -> (Kimi limit) GLM-5.4 at effort xhigh -> (GLM down too: card) bajzi:reviewer with model sonnet, effort high'
+expect "11q6''''' review routing" "$out" 'review / check, every tier -> GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high'
 expect "11q6y L2: Opus never writes code and never reviews" "$out" 'Opus never writes code and never reviews\.' 'Opus never implements'
 expect "11q6z L2: the main session never searches, tests or reads a long file itself" "$out" 'The main session never runs search/map, tests/lint/build or reads a file > 300 lines itself: always a dispatch, the GLM Flash one (at a GLM peak or limit the GLM PEAK row)\.'
-expect "11q6za L2: checker != writer, by family" "$out" 'CHECKER != WRITER, by family (GLM, GPT, Claude, Kimi): the reviewer is never the writer and not of the writer.s family; the same family only as the'
+expect "11q6za L2: checker != writer, by family" "$out" 'CHECKER != WRITER, by family (GLM, GPT, Claude): the reviewer is never the writer and not of the writer.s family; the same family only as the'
 expect "11q6x L2 guard line: the three writers pass at L2 only with model haiku or sonnet" "$out" 'At L2 it passes those three only as the FALLBACK above, with model haiku or sonnet stated on the dispatch' 'No sonnet rung'
 expect "11q6x' L2 keeps: own code writes still blocked" "$out" 'it also blocks your own code writes'
 expect "11q6x'' L2: the top-level GLM session line and the old ladder are gone (L2 is a Claude main session)" "$out" 'L2 TABLE, task -> first rung, effort -> fallbacks in order' 'glm_orchestrator_model'
@@ -738,9 +738,9 @@ printf '{"tool_response":{"model":"opus"},"tool_input":{"description":"x","model
 grep -q 'model=haiku' "$viol" 2>/dev/null && pass "12k' tool_input.model found whatever the key order" || fail "12k'" "no line"
 rm -f "$viol"
 # 12v: a GPT route (the `gpt` launcher: router ids `codex,<model>`, or any id with `gpt` in it) is a non-Claude provider
-# like GLM and Kimi: never a saver violation, at any level; still {} and exit 0.
+# like GLM: never a saver violation, at any level; still {} and exit 0.
 for lvl in light glm tight; do
-    for m in 'codex,gpt-6.2-sol' 'codex,gpt-6.3-astra' 'codex,o3' 'gpt-x' 'glm-5.4' 'kimi-k3'; do
+    for m in 'codex,gpt-6.2-sol' 'codex,gpt-6.3-astra' 'codex,o3' 'gpt-x' 'glm-5.4'; do
         rm -f "$viol"; out=$(cnt "$m" CC_WORKER_MODE=$lvl); rc=$?
         [ "$out" = "{}" ] && [ "$rc" -eq 0 ] && [ ! -s "$viol" ] && pass "12v $lvl + $m -> not logged" || fail "12v $lvl $m" "rc=$rc $out $(cat "$viol" 2>&1)"
     done
@@ -1164,9 +1164,9 @@ mkdir -p "$FAKE_HOME/.claude/bajzi"
 printf '{"reviewer_models": ["claude-opus-5-5", "claude-sonnet-5-5"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME=)"
 expect "15a valid list -> REVIEWER MODELS allow-list line, in order" "$out" 'REVIEWER MODELS (allow-list of the served-model check; entry \[0\] is the main-session launch default, never a reviewer): opus, sonnet' 'REVIEWER = Opus'
-expect "15a' REVIEWER = at L0 the reviewer switch decides; a failed external launch goes to the Sonnet reviewer with no card; never 'launch the first'" "$out" 'REVIEWER = per the reviewer switch (dispatch.md External reviewer): Kimi or GLM on the external path, else the bajzi:reviewer Agent with model sonnet, effort high; a failed external launch goes to that Sonnet reviewer with no fallback card; never the provider that wrote the code.' 'launch the first'
+expect "15a' REVIEWER = at L0 the reviewer switch decides; a failed external launch goes to the Sonnet reviewer with no card; never 'launch the first'" "$out" 'REVIEWER = per the reviewer switch (dispatch.md External reviewer): GPT or GLM on the external path, else the bajzi:reviewer Agent with model sonnet, effort high; a failed external launch goes to that Sonnet reviewer with no fallback card.' 'launch the first'
 expect "15a rules tail still intact" "$out" 'Day-run never merges\.'
-expect "15a'' L0: the table's review row defers to the REVIEWER line, no unconditional Kimi" "$out" "REVIEWER = the review of this session's level\\\\n  (the REVIEWER = line below the table)" 'REVIEWER = the external Kimi reviewer'
+expect "15a'' L0: the table's review row defers to the REVIEWER line, no unconditional external" "$out" "REVIEWER = the review of this session's level\\\\n  (the REVIEWER = line below the table)" 'REVIEWER = by writer family'
 expect_msg "15a no setup warning on a valid list" "$out" 'day-run mode active' 'bajzi:setup'
 printf '{"reviewer_models": ["claude-opus-5-5", "glm-5.3"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME=)"
@@ -1185,7 +1185,7 @@ printf '{"reviewer_models": ["claude-opus-5-5"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= "$ZAI")"
 expect "15e non-Anthropic session: no REVIEWER MODELS line" "$out" 'SAVER LEVEL L3' 'launch the first)'
 # 15h: the REVIEWER line is level-aware, so it never contradicts the saver text injected with it: L1 Opus, L3 the external
-# Kimi reviewer (no Claude reviewer there), L2 the external Kimi reviewer with the card-gated Sonnet fallback,
+# external reviewer (no Claude reviewer there), L2 by writer family with the card-gated Sonnet fallback,
 # L0 the reviewer switch (15a', no card).
 printf '{"reviewer_models": ["claude-opus-5-5"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= CC_WORKER_MODE=light)"
@@ -1193,9 +1193,9 @@ expect "15h L1: Opus reviewer" "$out" 'REVIEWER = bajzi:reviewer Agent with mode
 expect "15h L1: no external reviewer" "$out" 'SAVER LEVEL L1' 'REVIEWER = the external'
 expect "15h'' L1: no card-gated fallback next to the L1 review rule" "$out" 'no fallback reviewer' 'worker --fallback-ok'
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= CC_WORKER_MODE=glm)"
-expect "15h''' glm (L2): REVIEWER = the external Kimi reviewer, card-gated Sonnet fallback, never Opus" "$out" 'REVIEWER = the external Kimi reviewer (dispatch.md External reviewer); on a Kimi limit GLM-5.4 at effort xhigh; the Claude fallback bajzi:reviewer with model sonnet only after the owner approved the fallback card (worker --fallback-ok); never the provider that wrote the code.' 'REVIEWER = Opus'
+expect "15h''' review routing" "$out" 'REVIEWER = by writer family.*GPT -> G54 xhigh.*GLM flash -> GPT sol medium.*GPT astra high.*sonnet.*worker --fallback-ok' 'REVIEWER = Opus'
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= CC_WORKER_MODE=tight)"
-expect "15h'''' tight (L3): REVIEWER = the external Kimi reviewer, no Claude reviewer at L3, never Opus" "$out" 'REVIEWER = the external Kimi reviewer (dispatch.md External reviewer), effort high, Tier 1 max; a Kimi limit or GPT-written code -> GLM-5.4 at effort xhigh; GLM-written code -> GPT astra high; then the round parks; no Claude reviewer at L3; never the provider that wrote the code.' 'REVIEWER = Opus'
+expect "15h'''' review routing" "$out" 'REVIEWER = by writer family.*GPT -> G54 xhigh.*GPT astra high.*no Claude reviewer at L3' 'REVIEWER = Opus'
 rm -rf "$FAKE_HOME/.claude/bajzi"
 # 15f: Fable depletion never restarts on the depleted model, even when entry [0] is Fable.
 grep -q 'the first REVIEWER MODELS id that is not a Fable model' "$RULES_MD"     && pass "15f Fable-depletion restart skips Fable ids" || fail "15f" "restart line may name the depleted model"
@@ -1407,11 +1407,11 @@ clic log review bajzi:reviewer b.txt deny; rc=$?
 n0="$(wc -l < "$DL")"
 clic log implement glm:implementer b.txt allow; rc=$?
 [ $rc -eq 0 ] && [ "$(wc -l < "$DL")" = "$((n0 + 1))" ] && tail -1 "$DL" | grep -qE $'	SKILL-IMPLEMENT	glm:implementer	8	allow$'     && pass "16g4c gate open: glm: allow -> SKILL- line written" || fail "16g4c" "rc=$rc $(tail -1 "$DL")"
-# 16g4d: the same for a kimi:reviewer allow (external reviewer launch runs through Bash).
+# 16g4d: the same for a gpt:reviewer allow (external reviewer launch runs through Bash).
 n0="$(wc -l < "$DL")"
-clic log review kimi:reviewer b.txt allow; rc=$?
-[ $rc -eq 0 ] && [ "$(wc -l < "$DL")" = "$((n0 + 1))" ] && tail -1 "$DL" | grep -qE $'\tSKILL-REVIEW\tkimi:reviewer\t8\tallow$' \
-    && pass "16g4d gate open: kimi: allow -> SKILL- line written" || fail "16g4d" "rc=$rc $(tail -1 "$DL")"
+clic log review gpt:reviewer b.txt allow; rc=$?
+[ $rc -eq 0 ] && [ "$(wc -l < "$DL")" = "$((n0 + 1))" ] && tail -1 "$DL" | grep -qE $'\tSKILL-REVIEW\tgpt:reviewer\t8\tallow$' \
+    && pass "16g4d gate open: gpt: allow -> SKILL- line written" || fail "16g4d" "rc=$rc $(tail -1 "$DL")"
 # 16g5: the gate check cannot run (no hooks/lib-saver-level.sh next to lib/) -> fail toward a duplicate line.
 mkdir -p "$TMP/nohooks"; cp -r "$BAJZI_DIR/lib" "$TMP/nohooks/lib"; n0="$(wc -l < "$DL")"
 (cd "$CAD" && env -u CC_WORKER_MODE -u ANTHROPIC_BASE_URL HOME="$TMP/home-closed" node "$TMP/nohooks/lib/findings-cli.js" log review bajzi:reviewer b.txt allow); rc=$?

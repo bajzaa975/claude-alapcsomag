@@ -97,13 +97,13 @@ test('live rules/prompt files name no version-named model (reviewer prose goes t
 });
 
 // F5: the review dispatch template's model line names the reviewer dispatch.md resolves (the
-// external Kimi reviewer, else the Agent reviewer on sonnet), never allow-list entry [0] (the
+// external reviewer, else the Agent reviewer on sonnet), never allow-list entry [0] (the
 // main-session launch default, which no reviewer takes).
 test('dispatch-review.md names the dispatch.md reviewer, never allow-list [0]', () => {
   const f = path.join(__dirname, '..', '..', '..', 'skills', 'mode', 'templates', 'dispatch-review.md');
   const first = fs.readFileSync(f, 'utf8').split(/\r?\n/)[0];
   assert.match(first, /^model: REVIEWER \(/);
-  assert.match(first, /per dispatch\.md `## External reviewer`: the external Kimi reviewer, every tier at L2-L3; at L1 Opus; else at L0\/L2 the Agent reviewer bajzi:reviewer on sonnet, effort high/);
+  assert.match(first, /per dispatch\.md `## External reviewer`: by writer family at L2-L3; at L1 Opus; at L0 per switch; Claude fallback bajzi:reviewer on sonnet, effort high/);
   assert.match(first, /bajzi:reviewer on sonnet, effort high/);
   assert.doesNotMatch(first, /allow-list/);
   assert.doesNotMatch(first.replace('at L1 Opus', ''), /\b(?:opus|fable|haiku)\b/i);

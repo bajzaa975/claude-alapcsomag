@@ -23,7 +23,7 @@ function run(entry, args, extraEnv = {}, opts = {}) {   // opts.cwd: the router'
   });
   // The test process may run inside Claude Code: its session id must never reach the router unless a test sets it.
   for (const k of ['CC_WORKER_MODE', 'CC_GPT_BUILDER', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'BAJZI_HOME', 'BAJZI_SESSION_LEVEL', 'BAJZI_LOCK_OWNER',
-    'GLM_MODEL', 'GLM_FAST_MODEL', 'GLM_ORCHESTRATOR_MODEL', 'GLM_ORCHESTRATOR_EFFORT', 'GLM_EFFORT', 'KIMI_API_KEY', 'KIMI_MODEL', 'KIMI_BASE_URL', 'BAJZI_ZAI_KEY_NAME',
+    'GLM_MODEL', 'GLM_FAST_MODEL', 'GLM_ORCHESTRATOR_MODEL', 'GLM_ORCHESTRATOR_EFFORT', 'GLM_EFFORT', 'BAJZI_ZAI_KEY_NAME',
     'GPT_ROUTER_KEY', 'GPT_MODEL', 'GPT_EFFORT', 'GPT_BASE_URL', 'GPT_ROUTER_CONFIG', 'ORCH_AMY_PROJECT']) delete env[k];
   for (const [k, v] of Object.entries(extraEnv)) {
     for (const o of Object.keys(env)) if (o !== k && o.toUpperCase() === k.toUpperCase()) delete env[o];   // win32 copies PATH as Path
@@ -542,8 +542,8 @@ test('R5 per-dispatch effort: --effort on the command line passes once (haiku to
   assert.deepStrictEqual(formsOf('SAVER-L3-CLAUDE.md'), [['glm_fast_model', 'high', 1, true], ['glm_model', 'high', 1, false]]);
   assert.deepStrictEqual(formsOf('SAVER-L3.md'), formsOf('SAVER-L3-CLAUDE.md'));
   assert.deepStrictEqual(cmdsOf('GLM-SESSION.md'), [['glm_model', 'high', 1, false], ['glm_fast_model', 'high', 1, true], ['glm_fast_model', 'low', 1, true], ['glm_fast_model', 'high', 1, true], ['glm_model', 'max', 1, false]]);
-  // the Kimi reviewer launch passes its --effort through unchanged
-  const k = run('kimi', ['-p', 'x', '--effort', 'max'], { KIMI_API_KEY: 'k' });
+  // the GPT reviewer launch passes its --effort through unchanged
+  const k = run('gpt', ['-p', 'x', '--effort', 'max'], { GPT_ROUTER_KEY: 'k' });
   assert.strictEqual(k.code, 0, k.stderr);
   assert.deepStrictEqual(k.childArgv.slice(-2), ['--effort', 'max']);
 });
@@ -969,51 +969,48 @@ test('perm: deny file missing (copy of the router alone, no installed plugin) ->
 });
 
 const FULLENV = { CC_CLAUDE_PREFIX_ARGS: JSON.stringify(['-e', 'console.log("FAKE_CLAUDE " + JSON.stringify({ env: process.env, argv: process.argv.slice(1) }))', '--']) };   // fake-claude.js prints only a few env keys; this prints all
-// --- kimi: third provider, never chosen by a level; reviewer switch + admin commands ---
-test('kimi: missing KIMI_API_KEY -> exit 78 naming the variable and the env file, no child', () => {
-  const c = permCtx(), r = c.go(['-p', 'x'], 'kimi');
-  assert.strictEqual(r.code, 78);
-  assert.match(r.stderr, /KIMI_API_KEY not found .*cc-router\.env/);
-  assert.doesNotMatch(r.stdout, /FAKE_CLAUDE/);
+test('obsolete and unknown entries refuse before admin or child dispatch', () => {
+  for (const entry of ['kimi', 'garbage']) {
+    for (const args of [['-p', 'x'], ['--status']]) {
+      const r = run(entry, args);
+      assert.strictEqual(r.code, 64);
+      assert.match(r.stderr, /^[^\n]*unknown CC_ROUTER_ENTRY[^\n]*\n$/);
+      assert.strictEqual(r.stdout, ''); assert.strictEqual(r.childEnv, null);
+    }
+  }
 });
-test('kimi: env block = default base URL and model, every alias + ANTHROPIC_MODEL equal; no peak refusal at 07:00Z', () => {
-  const c = permCtx(), r = c.go(['-p', 'x'], 'kimi', Object.assign({}, FULLENV, { KIMI_API_KEY: 'kk', CC_GLM_PEAK_OK: '', CC_ROUTER_NOW: '2026-11-27T07:00:00Z' }));
-  assert.strictEqual(r.code, 0, r.stderr);
-  const e = r.childEnv;
-  assert.strictEqual(e.ANTHROPIC_BASE_URL, 'https://api.kimi.ai/coding/');
-  assert.strictEqual(e.ANTHROPIC_AUTH_TOKEN, 'kk');
-  for (const k of ['ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL', 'ANTHROPIC_MODEL']) assert.strictEqual(e[k], 'kimi-k3', k);
-  assert.strictEqual(e.ENABLE_TOOL_SEARCH, 'false'); assert.strictEqual(e.API_TIMEOUT_MS, '3000000');
-  assert.strictEqual(e.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, '1'); assert.strictEqual(e.CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT, '1');
-  const g = c.go(['-p', 'x'], 'glm', { CC_GLM_PEAK_OK: '', CC_ROUTER_NOW: '2026-11-27T07:00:00Z', CC_PEAK_LOG: path.join(c.home, 'peak.log') });
-  assert.strictEqual(g.code, 75);   // control: glm is still refused
+test('stale reviewer values fall through quietly; unrelated legacy config survives writes', () => {
+  const c = permCtx(), conf = path.join(c.home, 'conf.json');
+  const env = { CC_ROUTER_CONFIG: conf, BAJZI_STATUS_DIR: c.home, CLAUDE_CODE_SESSION_ID: 'legacy' };
+  const old = { kimi_model: 'old', kimi_base_url: 'https://old.invalid/' };
+  fs.writeFileSync(conf, JSON.stringify({ ...old, reviewer: 'kimi' }));
+  const go = (...args) => c.go(['--reviewer', ...args], 'worker', env);
+  function expect(value) {
+    const r = go(); assert.strictEqual(r.code, 0); assert.strictEqual(r.stderr, ''); assert.strictEqual(r.stdout, value + '\n');
+  }
+  expect('opus');
+  fs.writeFileSync(path.join(c.home, 'legacy.reviewer'), 'kimi\n');
+  expect('opus');
+  const bad = go('kimi'); assert.strictEqual(bad.code, 64); assert.match(bad.stderr, /usage: worker --reviewer opus\|glm\|gpt/);
+  assert.strictEqual(go('glm', '--global').code, 0); expect('glm');
+  assert.deepStrictEqual(readJson(conf), { ...old, reviewer: 'glm' });
+  const status = c.go(['--status'], 'worker', env);
+  assert.match(status.stdout, /^reviewer +glm /m); assert.doesNotMatch(status.stdout, /kimi/i);
+  assert.doesNotMatch(c.go(['--router-help'], 'worker', env).stdout, /kimi/i);
 });
-test('kimi: conf kimi_model / kimi_base_url, then env KIMI_MODEL / KIMI_BASE_URL override; --model keeps ANTHROPIC_MODEL unset', () => {
-  const c = permCtx(), kgo = (x, more) => c.go(x, 'kimi', Object.assign({ CC_ROUTER_CONFIG: path.join(c.home, 'conf.json'), KIMI_API_KEY: 'kk' }, FULLENV, more));
-  const r = kgo(['-p', 'x'], { });
-  assert.strictEqual(r.code, 0, r.stderr);
-  fs.writeFileSync(path.join(c.home, 'conf.json'), JSON.stringify({ kimi_model: 'kimi-conf', kimi_base_url: 'https://conf.example/' }));
-  const a = kgo(['-p', 'x'], { });
-  assert.strictEqual(a.childEnv.ANTHROPIC_BASE_URL, 'https://conf.example/');
-  for (const k of ['ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL', 'ANTHROPIC_MODEL']) assert.strictEqual(a.childEnv[k], 'kimi-conf', k);
-  const b = kgo(['-p', 'x'], {KIMI_MODEL: 'kimi-env', KIMI_BASE_URL: 'https://env.example/' });
-  assert.strictEqual(b.childEnv.ANTHROPIC_BASE_URL, 'https://env.example/'); assert.strictEqual(b.childEnv.ANTHROPIC_MODEL, 'kimi-env');
-  const d = kgo(['-p', 'x', '--model', 'foo-1'], { });
-  assert.strictEqual(d.childEnv.ANTHROPIC_MODEL, undefined); assert.strictEqual(d.childEnv.CLAUDE_CODE_SUBAGENT_MODEL, 'kimi-conf');
-});
-test('kimi perm: bypass without the deny file -> exit 78; auto and bare bypass are rewritten to the deny file', () => {
+test('gpt perm: bypass without the deny file -> exit 78; auto and bare bypass are rewritten to the deny file', () => {
   const c = permCtx(), lone = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-lone-')), 'bin'); fs.mkdirSync(lone);
   fs.copyFileSync(ROUTER, path.join(lone, 'cc-router.js'));
-  const env = Object.assign({}, process.env, c.env, { CC_ROUTER_ENTRY: 'kimi', KIMI_API_KEY: 'k', CC_CLAUDE_BIN: process.execPath,
+  const env = Object.assign({}, process.env, c.env, { CC_ROUTER_ENTRY: 'gpt', GPT_ROUTER_KEY: 'k', CC_CLAUDE_BIN: process.execPath,
     CC_CLAUDE_PREFIX_ARGS: JSON.stringify([FAKE]), CC_ROUTER_LOG: path.join(c.home, 'l.log') });
   const r = spawnSync(process.execPath, [path.join(lone, 'cc-router.js'), '-p', 'x', '--permission-mode', 'bypassPermissions'], { env, encoding: 'utf8', cwd: c.cwd });
-  assert.strictEqual(r.status, 78); assert.match(r.stderr, /not starting kimi in bypass\/auto mode/); assert.doesNotMatch(r.stdout, /FAKE_CLAUDE/);
-  assert.deepStrictEqual(c.go(['-p', 'x', '--permission-mode', 'auto'], 'kimi', { KIMI_API_KEY: 'k' }).childArgv, BYPASS.concat('--settings', DENY, '-p', 'x'));
+  assert.strictEqual(r.status, 78); assert.match(r.stderr, /not starting gpt in bypass\/auto mode/); assert.doesNotMatch(r.stdout, /FAKE_CLAUDE/);
+  assert.deepStrictEqual(c.go(['-p', 'x', '--permission-mode', 'auto'], 'gpt', { GPT_ROUTER_KEY: 'k', GPT_EFFORT: 'medium' }).childArgv, BYPASS.concat('--settings', DENY, '-p', 'x'));
 });
-test('kimi perm: a reviewer-style --settings (deny Edit/Write) with bypass reaches the child merged with the package deny entries', () => {
+test('gpt perm: a reviewer-style --settings (deny Edit/Write) with bypass reaches the child merged with the package deny entries', () => {
   const c = permCtx(), uf = path.join(c.home, 'rev.json');
   fs.writeFileSync(uf, JSON.stringify({ permissions: { deny: ['Edit', 'Write'] } }));
-  const r = c.go(['-p', 'x', '--permission-mode', 'bypassPermissions', '--settings', uf], 'kimi', { KIMI_API_KEY: 'k' });
+  const r = c.go(['-p', 'x', '--permission-mode', 'bypassPermissions', '--settings', uf], 'gpt', { GPT_ROUTER_KEY: 'k' });
   assert.strictEqual(r.code, 0, r.stderr);
   const m = mergedOf(c, r.childArgv);
   for (const d of ['Edit', 'Write'].concat(denyObj.permissions.deny)) assert.ok(m.permissions.deny.includes(d), d);
@@ -1021,23 +1018,23 @@ test('kimi perm: a reviewer-style --settings (deny Edit/Write) with bypass reach
 });
 test('reviewer: bad value -> usage exit 64; session file vs --global conf; no value reads session, else conf, else opus', () => {
   const bad = run('worker', ['--reviewer', 'bogus']);
-  assert.strictEqual(bad.code, 64); assert.match(bad.stderr, /usage: worker --reviewer opus\|kimi\|glm\|gpt/);
+  assert.strictEqual(bad.code, 64); assert.match(bad.stderr, /usage: worker --reviewer opus\|glm\|gpt/);
   const c = permCtx(), conf = path.join(c.home, 'conf.json'), env = { CC_ROUTER_CONFIG: conf };
   const go = (a, more = {}) => c.go(a, 'worker', Object.assign({}, env, more));
   assert.strictEqual(go(['--reviewer']).stdout, 'opus\n');
   const sid = { CLAUDE_CODE_SESSION_ID: 'sess-r' }, sf = path.join(c.home, 'sessions', 'sess-r.reviewer');
-  const w = go(['--reviewer', 'kimi'], Object.assign({ BAJZI_STATUS_DIR: path.join(c.home, 'sessions') }, sid));
-  assert.strictEqual(w.code, 0, w.stderr); assert.strictEqual(fs.readFileSync(sf, 'utf8'), 'kimi\n'); assert.ok(!fs.existsSync(conf));
+  const w = go(['--reviewer', 'gpt'], Object.assign({ BAJZI_STATUS_DIR: path.join(c.home, 'sessions') }, sid));
+  assert.strictEqual(w.code, 0, w.stderr); assert.strictEqual(fs.readFileSync(sf, 'utf8'), 'gpt\n'); assert.ok(!fs.existsSync(conf));
   const g = go(['--reviewer', 'glm', '--global'], Object.assign({ BAJZI_STATUS_DIR: path.join(c.home, 'sessions') }, sid));
-  assert.strictEqual(g.code, 0, g.stderr); assert.strictEqual(readJson(conf).reviewer, 'glm'); assert.strictEqual(fs.readFileSync(sf, 'utf8'), 'kimi\n');
+  assert.strictEqual(g.code, 0, g.stderr); assert.strictEqual(readJson(conf).reviewer, 'glm'); assert.strictEqual(fs.readFileSync(sf, 'utf8'), 'gpt\n');
   const rd = Object.assign({ BAJZI_STATUS_DIR: path.join(c.home, 'sessions') }, sid);
-  assert.strictEqual(go(['--reviewer'], rd).stdout, 'kimi\n');   // session wins
-  assert.strictEqual(go(['--reviewer', '--global'], rd).stdout, 'kimi\n');
+  assert.strictEqual(go(['--reviewer'], rd).stdout, 'gpt\n');   // session wins
+  assert.strictEqual(go(['--reviewer', '--global'], rd).stdout, 'gpt\n');
   assert.strictEqual(go(['--reviewer'], { BAJZI_STATUS_DIR: path.join(c.home, 'sessions') }).stdout, 'glm\n');   // no session: conf
   const o = go(['--reviewer', 'opus', '--global']);   // outside a session --global is implied
   assert.strictEqual(readJson(conf).reviewer, 'opus');
-  const n = go(['--reviewer', 'kimi']); assert.strictEqual(readJson(conf).reviewer, 'kimi'); assert.strictEqual(o.code, 0);
-  // gpt is a reviewer too, persisted and read like kimi / glm
+  const n = go(['--reviewer', 'gpt']); assert.strictEqual(readJson(conf).reviewer, 'gpt'); assert.strictEqual(o.code, 0);
+  // Explicit global and session settings are independent.
   const conf2 = path.join(c.home, 'conf2.json'), s2 = { CC_ROUTER_CONFIG: conf2, BAJZI_STATUS_DIR: path.join(c.home, 's2') };
   const gg = go(['--reviewer', 'gpt', '--global'], s2); assert.strictEqual(gg.code, 0, gg.stderr); assert.strictEqual(readJson(conf2).reviewer, 'gpt');
   const sg = path.join(c.home, 's2', 'sess-g.reviewer'), inG = Object.assign({}, s2, { CLAUDE_CODE_SESSION_ID: 'sess-g' });
@@ -1045,23 +1042,11 @@ test('reviewer: bad value -> usage exit 64; session file vs --global conf; no va
   assert.strictEqual(go(['--reviewer'], inG).stdout, 'gpt\n');   // session wins
   assert.strictEqual(go(['--reviewer'], s2).stdout, 'gpt\n');    // no session: the conf
 });
-test('--set-kimi-model writes only kimi_model; a bad id exits 64', () => {
-  const c = permCtx(), conf = path.join(c.home, 'conf.json');
-  const r = c.go(['--set-kimi-model', 'kimi-k3.1'], 'worker', { CC_ROUTER_CONFIG: conf });
-  assert.strictEqual(r.code, 0, r.stderr); assert.deepStrictEqual(readJson(conf), { kimi_model: 'kimi-k3.1' });
-  assert.strictEqual(c.go(['--set-kimi-model', 'a b'], 'worker', { CC_ROUTER_CONFIG: conf }).code, 64);
-  assert.strictEqual(c.go(['--set-kimi-model'], 'worker', { CC_ROUTER_CONFIG: conf }).code, 64);
-  assert.match(c.go(['--router-help'], 'worker').stdout, /--set-kimi-model <id>.*--reviewer/);
-});
-test('--status shows reviewer, kimi model and KIMI_API_KEY found/MISSING, never the key', () => {
-  const c = permCtx();
-  const m = c.go(['--status'], 'worker');
-  assert.match(m.stdout, /^reviewer +opus \(default\)$/m); assert.match(m.stdout, /^kimi model +kimi-k3$/m); assert.match(m.stdout, /^KIMI_API_KEY +MISSING$/m);
-  const f = c.go(['--status'], 'worker', { KIMI_API_KEY: 'sekrit-kimi', KIMI_MODEL: 'kimi-x' });
-  assert.match(f.stdout, /^KIMI_API_KEY +found$/m); assert.match(f.stdout, /^kimi model +kimi-x/m); assert.doesNotMatch(f.stdout + f.stderr, /sekrit-kimi/);
+test('--status shows the default reviewer', () => {
+  assert.match(permCtx().go(['--status'], 'worker').stdout, /^reviewer +opus \(default\)$/m);
 });
 
-// --- gpt: fourth provider (the local ccr-gpt router), never chosen by a level; no tapped output, no error log ---
+// --- gpt: provider (the local ccr-gpt router), no tapped output, no error log ---
 const SOL = 'codex,gpt-6.2-sol', ASTRA = 'codex,gpt-6.3-astra';
 const GPTKEY = { GPT_ROUTER_KEY: 'gk', CC_ROUTER_CONFIG: path.join(os.tmpdir(), 'no-cc-router-conf.json') };   // no conf file: a cc-router.json next to the shim never leaks in
 const gptArgv = (x, more) => { const r = permCtx().go(x, 'gpt', Object.assign({}, FULLENV, GPTKEY, more)); assert.strictEqual(r.code, 0, r.stderr); return r.rawArgv.filter((a, i, v) => a.startsWith('--effort') || v[i - 1] === '--effort'); };
@@ -1073,7 +1058,7 @@ test('gpt: no key anywhere -> exit 78 naming GPT_ROUTER_KEY and the router confi
   const n = c.go(['-p', 'x'], 'gpt', { GPT_ROUTER_CONFIG: path.join(c.home, 'none.json') });
   assert.strictEqual(n.code, 78); assert.match(n.stderr, /APIKEY field of .*none\.json/);
 });
-test('gpt: env block = default router URL, sol in every alias (haiku too), the same flags as kimi; no peak refusal at 07:00Z; no kimi error log', () => {
+test('gpt: env block = default router URL, sol in every alias (haiku too); no peak refusal at 07:00Z', () => {
   const c = permCtx(), r = c.go(['-p', 'x'], 'gpt', Object.assign({}, FULLENV, { GPT_ROUTER_KEY: 'gk', CC_GLM_PEAK_OK: '', CC_ROUTER_NOW: '2026-11-27T07:00:00Z' }));
   assert.strictEqual(r.code, 0, r.stderr);
   const e = r.childEnv;
@@ -1083,7 +1068,16 @@ test('gpt: env block = default router URL, sol in every alias (haiku too), the s
   assert.strictEqual(e.ENABLE_TOOL_SEARCH, 'false'); assert.strictEqual(e.API_TIMEOUT_MS, '3000000');
   assert.strictEqual(e.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, '1'); assert.strictEqual(e.CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT, '1');
   assert.match(lastLog(r), / entry=gpt provider=gpt asked=- model=codex,gpt-6\.2-sol headless cwd=/);
-  assert.strictEqual(fs.existsSync(stateFile(r, path.join('logs', 'kimi-errors.log'))), false);
+});
+test('gpt reviewer keeps the hook marker and requested review effort on a nested launch', () => {
+  const r = permCtx().go(['-p', 'review', '--strict-mcp-config'], 'gpt', {
+    ...FULLENV, ...GPTKEY, CLAUDECODE: '1', CC_REVIEWER: '1', GPT_MODEL: 'sol', GPT_EFFORT: 'medium',
+  });
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.strictEqual(r.childEnv.CC_REVIEWER, '1');
+  assert.strictEqual(r.childEnv.CC_ROUTER_WORKER, '1');
+  assert.strictEqual(r.childEnv.ANTHROPIC_MODEL, SOL);
+  assert.deepStrictEqual(r.rawArgv.slice(-2), ['--effort', 'medium']);
 });
 test('gpt: a headless launch (-p) gets CC_GPT_BUILDER=1; an interactive gpt launch does not', () => {
   const c = permCtx();
@@ -1271,14 +1265,14 @@ test('zai-keys: a key-shaped BAJZI_ZAI_KEY_NAME is never logged, printed by --st
   const s = run('worker', ['--status'], Object.assign({ BAJZI_ZAI_KEY_NAME: shaped }, z.env)); assert.ok(!s.stdout.includes(shaped)); assert.match(s.stdout, /^ZAI_API_KEY\s+found \(key: shared\)$/m);
   const l = run('worker', ['--log'], Object.assign({ BAJZI_ZAI_KEY_NAME: shaped }, z.env)); assert.ok(!l.stdout.includes(shaped));
 });
-test('zai-keys: worker --status prints found (key: <name>) / found (key: shared) / MISSING; kimi lookup is unchanged; non-glm launches log no zai token', () => {
+test('zai-keys: worker --status prints found (key: <name>) / found (key: shared) / MISSING; gpt lookup is unchanged; non-glm launches log no zai token', () => {
   const z = zctx({ proj: KEY('proj') });
   const st = (env, cwd) => run('worker', ['--status'], Object.assign({}, z.env, env), { cwd });
   const a = st({ BAJZI_ZAI_KEY_NAME: 'proj' }); assert.match(a.stdout, /^ZAI_API_KEY\s+found \(key: proj\)$/m); noLeak(a, KEY('proj'));
   assert.match(st({}, zrepo('proj')).stdout, /^ZAI_API_KEY\s+found \(key: proj\)$/m);
   assert.match(st({}).stdout, /^ZAI_API_KEY\s+found \(key: shared\)$/m);
   assert.match(st({ ZAI_API_KEY: '' }).stdout, /^ZAI_API_KEY\s+MISSING$/m);
-  const k = zrun('kimi', ['-p', 'x'], Object.assign({ KIMI_API_KEY: 'kk', BAJZI_ZAI_KEY_NAME: 'proj' }, z.env), { cwd: zrepo('proj') });
+  const k = zrun('gpt', ['-p', 'x'], Object.assign({ GPT_ROUTER_KEY: 'kk', BAJZI_ZAI_KEY_NAME: 'proj' }, z.env), { cwd: zrepo('proj') });
   assert.strictEqual(token(k), 'kk'); assert.doesNotMatch(logOf(k), /zai-/);
   const w = zrun('worker', ['-p', 'x'], z.env); assert.doesNotMatch(logOf(w), /zai-/);
 });
@@ -1311,7 +1305,7 @@ test('--by-project text rows keep distinguishable tails; no since defaults to 24
   assert.doesNotMatch(run('worker', ['--usage', '1h'], env).stdout, /by project/);
 });
 
-// --- 1.63.0: worker launches a Claude main session at L2/L3; the GLM 5-hour limit (exit 76); the card-gated fallback marker; the Kimi error log ---
+// --- 1.63.0: worker launches a Claude main session at L2/L3; the GLM 5-hour limit (exit 76); the card-gated fallback marker ---
 const NOON = '2026-09-23T12:00:00Z';   // outside the 06:00-10:00 UTC peak window
 const jsonOf = p => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (_) { return null; } };
 const stateFile = (r, name) => path.join(r.dir, 'home', '.claude', 'bajzi', name);
@@ -1360,7 +1354,6 @@ test('tight: an interactive worker launches the gpt session (GPT astra, medium) 
   assert.strictEqual(e.GPT_MODEL, undefined); assert.strictEqual(e.GPT_EFFORT, undefined);   // never exported: a `gpt -p` worker started inside keeps the sol default
   assert.strictEqual(e.ENABLE_TOOL_SEARCH, 'false'); assert.strictEqual(e.API_TIMEOUT_MS, '3000000');
   assert.match(gptMainLog(r), /\n\S+ entry=worker provider=gpt asked=- model=codex,gpt-6\.3-astra interactive cwd=/);
-  assert.strictEqual(fs.existsSync(stateFile(r, path.join('logs', 'kimi-errors.log'))), false);
   // the level source: the env, and the machine default file start the same session
   assert.deepStrictEqual(gptMainGo(['x'], { CC_WORKER_MODE: 'tight', BAJZI_SESSION_LEVEL: '' }).rawArgv, ['x', '--effort', 'medium']);
   const sb = run('worker', ['--level', '3', '--global']);
@@ -1459,7 +1452,7 @@ test('--status names what worker starts at this level; --router-help lists --cla
   assert.match(st({ ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: 'light' }), /^worker launch\s+claude --model sonnet --effort high\s+\(interactive; Amy project: L0-L2\)$/m);
   assert.match(st({ ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: 'tight' }), /^worker launch\s+gpt session/m);   // at L3 the gpt main wins
   const help = run('worker', ['--router-help']).stdout;
-  assert.match(help, /--fallback-ok/); assert.match(help, /--reviewer \[opus\|kimi\|glm\|gpt\]/); assert.match(help, /--claude/);
+  assert.match(help, /--fallback-ok/); assert.match(help, /--reviewer \[opus\|glm\|gpt\]/); assert.match(help, /--claude/);
 });
 test('cc-router.log: a child exit appends the launch\'s fields plus exit=<code> dur_ms=<n>; a log failure never changes the exit code', () => {
   const lines = r => fs.readFileSync(path.join(r.dir, 'cc-router.log'), 'utf8').trimEnd().split('\n');
@@ -1485,7 +1478,7 @@ test('cc-router.log: a child exit appends the launch\'s fields plus exit=<code> 
   assert.strictEqual(blocked.code, 3, blocked.stderr); assert.strictEqual(blocked.stdout, 'done\n');
   assert.deepStrictEqual(fs.readdirSync(blockDir), []);
 });
-test('the exit-75 message sends the task to gpt first, then kimi, then the fallback card', () => {
+test('the exit-75 message sends the task to gpt first, then the fallback card', () => {
   const r = run('worker', ['-p', 'x'], Object.assign(peakEnv('2026-09-23T07:00:00Z'), { CC_WORKER_MODE: 'tight' }));
   assert.strictEqual(r.code, 75);
   assert.match(r.stderr, /Run the task on the gpt launcher instead/);
@@ -1495,8 +1488,8 @@ test('the exit-75 message sends the task to gpt first, then kimi, then the fallb
   assert.match(r.stderr, /GPT_MODEL=astra GPT_EFFORT=low for writing, fixing and debugging \(including work that would have run on glm_model, GLM-5\.4\)/);
   assert.match(r.stderr, /reading, search and test runs follow the GLM PEAK row of the level table \(L3 on a Claude main: GPT_MODEL=sol GPT_EFFORT=low; L2: Claude Haiku; L1 has no GLM\)/);
   assert.doesNotMatch(r.stderr, /GPT_EFFORT=high for critical work and work that would have run on glm_model|GPT_EFFORT=low for the rest/);
-  assert.match(r.stderr, /If gpt is unreachable or at its limit: use kimi/);
-  assert.match(r.stderr, /at saver level L2 then stop here and post the fallback card, and after the owner approves run worker --fallback-ok/);
+  assert.match(r.stderr, /If gpt is unreachable or at its limit: at saver level L2/);
+  assert.match(r.stderr, /at saver level L2 stop here and post the fallback card, and after the owner approves run worker --fallback-ok/);
   assert.match(r.stderr, /at L3 on a Claude main the task parks, with ONE info card per episode \(worker --fallback-ok opens nothing there\); at L0 wait for the window to end, or ask Amy/);
   assert.match(r.stderr, /Never retry on GLM inside the window/);
   assert.doesNotMatch(r.stderr, /task on Claude/);
@@ -1586,22 +1579,6 @@ test('the limit a print launch reported opens the fallback: worker --fallback-ok
   const ok = run('worker', ['--fallback-ok'], { HOME: h, USERPROFILE: h, CC_ROUTER_NOW: '2026-12-07T20:05:00Z' });
   assert.strictEqual(ok.code, 0, ok.stderr);
   assert.deepStrictEqual(jsonOf(path.join(h, '.claude', 'bajzi', 'fallback-ok.json')), { until: '2026-12-07T22:27:05.000Z', reason: 'glm-limit', set: '2026-12-07T20:05:00.000Z' });
-});
-test('kimi: a failed launch appends its exit code and the last 40 output lines to ~/.claude/bajzi/logs/kimi-errors.log; a clean one writes nothing', () => {
-  const many = Array.from({ length: 60 }, (_, i) => 'line ' + (i + 1)).join('\n') + '\n';
-  const bad = run('kimi', ['-p', 'x'], Object.assign({ KIMI_API_KEY: 'kk' }, noisyFake(many, 'boom\n', 2)));
-  assert.strictEqual(bad.code, 2, bad.stderr);
-  assert.strictEqual(bad.stdout, many, 'the output is unchanged');
-  const log = fs.readFileSync(stateFile(bad, path.join('logs', 'kimi-errors.log')), 'utf8');
-  assert.match(log, /^\n=== \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z exit=2 model=kimi-k3\n/);
-  assert.match(log, /\nline 22\n/);   // 60 lines + boom: the last 40
-  assert.match(log, /\nline 60\n/);
-  assert.match(log, /\nboom\n/);
-  assert.ok(!/\nline 21\n/.test(log), 'the last 40 lines only');
-  const ok = run('kimi', ['-p', 'x'], Object.assign({ KIMI_API_KEY: 'kk' }, noisyFake('findings\n', '', 0)));
-  assert.strictEqual(ok.code, 0, ok.stderr);
-  assert.strictEqual(ok.stdout, 'findings\n');
-  assert.strictEqual(fs.existsSync(stateFile(ok, path.join('logs', 'kimi-errors.log'))), false);
 });
 
 function balanceSandbox(t) {

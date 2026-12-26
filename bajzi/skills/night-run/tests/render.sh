@@ -197,7 +197,7 @@ for level in light quality; do
   for phrase in 'sol low' 'astra low' 'astra medium' 'astra high' 'reason=gpt' 'squash-merge'; do
     grep -Fq "$phrase" "$BRIEF"
   done
-  if grep -Eq 'glm -p|Sonnet|Kimi|bajzi:(implementer|fixer)|<!-- QUALITY' "$BRIEF"; then exit 1; fi
+  if grep -Eq 'glm -p|Sonnet|external review|bajzi:(implementer|fixer)|<!-- QUALITY' "$BRIEF"; then exit 1; fi
   ok "$level: GPT writers, Opus review, merge allowed"
 done
 for level in glm tight claude; do

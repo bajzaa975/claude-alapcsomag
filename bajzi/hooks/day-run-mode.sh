@@ -163,7 +163,7 @@ block=""
 # REVIEWER MODELS (spec Invariant 3): the reviewer allow-list of the served-model check, validated by
 # hooks/node/lib/reviewer-models.js (the one bajzi validator; BAJZI_HOME defaults to this hook's HOME so
 # the tests' fake home holds). Only on an Anthropic session -- a GLM one runs the review in the session on
-# the Kimi path and queues it only when $SAVER_QUEUE_FILE is set (GLM-SESSION.md).
+# the external path and queues it only when $SAVER_QUEUE_FILE is set (GLM-SESSION.md).
 # No review is launched on entry [0]: it is the MAIN-SESSION launch default (night-run MODEL, the
 # supervisor tick, the day-run Fable-depletion restart); reviews go to the external reviewer
 # (dispatch.md "External reviewer"), the Claude fallback is Sonnet, card-gated. Per saver level: the REVIEWER line below.
@@ -179,17 +179,17 @@ REVIEWER MODELS: the reviewer allow-list is invalid (${rv:-node unavailable}); e
         warn="$warn reviewer allow-list invalid, run /bajzi:setup."
     fi
     # both states: the review itself is routed the same way, by saver level, so the line never contradicts the saver
-    # L1 uses Opus; L3 uses the external Kimi reviewer (SAVER-L3-CLAUDE.md).
+    # L1 uses Opus; L3 uses the external reviewer (SAVER-L3-CLAUDE.md).
     # L3 fallbacks: G54 xhigh for GPT-written code, GPT astra high for GLM-written,
-    # L2 the external Kimi reviewer with the card-gated Sonnet fallback, L0 the reviewer switch (no fallback card).
+    # L2 the external reviewer with the card-gated Sonnet fallback, L0 the reviewer switch (no fallback card).
     case "$level" in
         quality | light) rline="bajzi:reviewer Agent with model opus, effort medium (Tier 2/3) or high (Tier 1/unknown); no fallback" ;;
-        glm) rline="the external Kimi reviewer (dispatch.md External reviewer); on a Kimi limit GLM-5.4 at effort xhigh; the Claude fallback bajzi:reviewer with model sonnet only after the owner approved the fallback card (worker --fallback-ok)" ;;
-        tight) rline="the external Kimi reviewer (dispatch.md External reviewer), effort high, Tier 1 max; a Kimi limit or GPT-written code -> GLM-5.4 at effort xhigh; GLM-written code -> GPT astra high; then the round parks; no Claude reviewer at L3" ;;
-        *) rline="per the reviewer switch (dispatch.md External reviewer): Kimi or GLM on the external path, else the bajzi:reviewer Agent with model sonnet, effort high; a failed external launch goes to that Sonnet reviewer with no fallback card" ;;
+        glm) rline="by writer family: GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high; dispatch.md External reviewer; fallback bajzi:reviewer sonnet high only by owner card (worker --fallback-ok)" ;;
+        tight) rline="by writer family: GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high; dispatch.md External reviewer; no Claude reviewer at L3" ;;
+        *) rline="per the reviewer switch (dispatch.md External reviewer): GPT or GLM on the external path, else the bajzi:reviewer Agent with model sonnet, effort high; a failed external launch goes to that Sonnet reviewer with no fallback card" ;;
     esac
     block="$block
-REVIEWER = $rline; never the provider that wrote the code."
+REVIEWER = $rline."
     # DESIGN (the design row of the table): ORCH_AMY_PROJECT, set by the orchestrator app at pane launch, says whether
     # this is an Amy project. Only "1" is one; "0", unset or any other value keeps the Opus design sub-agent.
     if [ "${ORCH_AMY_PROJECT:-}" = "1" ]; then

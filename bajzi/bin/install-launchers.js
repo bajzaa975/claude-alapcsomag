@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { writeAtomic, pluginVersion, semver, cmp } = require('../skills/setup/install-statusline');
 
-const launchers = ['worker', 'glm', 'kimi', 'gpt', 'ccr', 'split'];
+const launchers = ['worker', 'glm', 'gpt', 'ccr', 'split'];
 
 function readIfPresent(file) {
   try {
@@ -13,6 +13,17 @@ function readIfPresent(file) {
     if (e.code !== 'ENOENT') throw e;
     return null;
   }
+}
+
+// Only retire package shims, never an unrelated executable, link or backup.
+function retireShim(file) {
+  try {
+    if (!fs.lstatSync(file).isFile()) return false;
+    const text = fs.readFileSync(file, 'utf8');
+    if (!/CC_ROUTER_ENTRY=kimi\b/.test(text) || !text.includes('cc-router')) return false;
+    fs.unlinkSync(file);
+    return true;
+  } catch { return false; } // absent or locked: cleanup is best effort
 }
 
 // SessionStart only maintains an existing install. The initial install and test gate stay in install.sh.
@@ -49,6 +60,7 @@ function refresh({ pluginRoot, home }) {
     }
     refreshed = writeAtomic(dest, data, mode) || refreshed;
   }
+  for (const name of ['kimi', 'kimi.cmd']) refreshed = retireShim(path.join(bin, name)) || refreshed;
   refreshed = writeAtomic(stamp, version + '\n') || refreshed;
   return skipped.length ? { refreshed, version, skipped } : { refreshed, version };
 }

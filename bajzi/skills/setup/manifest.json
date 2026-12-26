@@ -249,7 +249,7 @@
     "autoMode": {
       "allow": [
         "$defaults",
-        "[bajzi] saver-mode worker: running one of the user's subscribed, routed headless workers - GLM `glm -p` (optionally `--model haiku`), GPT `gpt -p` (optionally with `GPT_MODEL`/`GPT_EFFORT` set inline, or `--model <id>`) or Kimi `kimi -p` (optionally behind `CC_REVIEWER=1` and `timeout <n>`) - with a task prompt given inline or read from a brief file this session wrote (e.g. under runtime/briefs/), in any git repository, worktree or separate working copy of the user's. `--permission-mode bypassPermissions` is allowed only together with `--settings` pointing at a deny-list settings file. Running it as a background task, waiting for it, reading its output and the read-only checks that follow are routine."
+        "[bajzi] saver-mode worker: running one of the user's subscribed, routed headless workers - GLM `glm -p` (optionally `--model haiku`) or GPT `gpt -p` (optionally with `GPT_MODEL`/`GPT_EFFORT` set inline, or `--model <id>`) (either optionally behind `CC_REVIEWER=1` and `timeout <n>`) - with a task prompt given inline or read from a brief file this session wrote (e.g. under runtime/briefs/), in any git repository, worktree or separate working copy of the user's. `--permission-mode bypassPermissions` is allowed only together with `--settings` pointing at a deny-list settings file. Running it as a background task, waiting for it, reading its output and the read-only checks that follow are routine."
       ]
     },
     "permissions": {
@@ -549,7 +549,7 @@
       "opus",
       "sonnet"
     ],
-    "note": "The reviewer allow-list (spec Invariant 3), Claude family aliases only for launches (always the newest version). ORDERED: entry [0] is the MAIN-SESSION launch default (night-run orchestrator, supervisor tick, day-run restart); no reviewer dispatch takes entry [0]: reviews go to the external reviewer (Kimi) and the Claude fallback is the bajzi:reviewer agent on Sonnet (entry [1]). Known cost: a review run on entry [0] passes the served-model check unflagged. On read, Claude ids become family aliases (opus, sonnet, haiku, fable); duplicates collapse in order. Any unknown entry voids the whole list. /bajzi:setup writes {\"reviewer_models\": [...]} to path when it is missing or invalid; a valid list that differs after normalization is drift (the owner's local swap), overwritten only on the owner's word."
+    "note": "The reviewer allow-list (spec Invariant 3), Claude family aliases only for launches (always the newest version). ORDERED: entry [0] is the MAIN-SESSION launch default (night-run orchestrator, supervisor tick, day-run restart); no reviewer dispatch takes entry [0]: external reviews use GLM or GPT and the Claude fallback is the bajzi:reviewer agent on Sonnet (entry [1]). Known cost: a review run on entry [0] passes the served-model check unflagged. On read, Claude ids become family aliases (opus, sonnet, haiku, fable); duplicates collapse in order. Any unknown entry voids the whole list. /bajzi:setup writes {\"reviewer_models\": [...]} to path when it is missing or invalid; a valid list that differs after normalization is drift (the owner's local swap), overwritten only on the owner's word."
   },
   "statusline": {
     "install": "node \"${CLAUDE_PLUGIN_ROOT}/skills/setup/install-statusline.js\"",

@@ -9,7 +9,7 @@
 # L2/L3 (glm/tight): count haiku, sonnet and opus unless a GLM peak refusal
 # was logged in the last 10 minutes. Preserve the Sonnet reviewer exemption
 # on both levels (the card-approved review fallback is at L2 only).
-# A GLM, Kimi or GPT model id is a non-Claude provider: never a violation.
+# A GLM or GPT model id is a non-Claude provider: never a violation.
 #
 # NO MODEL on the dispatch = the model the AGENT DEFINITION pins. For
 # tool_input.subagent_type=<name> (or <plugin>:<name>) the hook reads ONLY the
@@ -98,7 +98,7 @@ if [ "$SAVER_GATE_OPEN" != "yes" ]; then
     printf '{}'
     exit 0
 fi
-# A non-Anthropic host (GLM, GPT router, Kimi) remaps the Claude aliases to its own models: no Claude quota, nothing to count (as the saver guard's idle).
+# A non-Anthropic host (GLM, GPT router) remaps the Claude aliases to its own models: no Claude quota, nothing to count (as the saver guard's idle).
 if [ "$SAVER_NON_ANTHROPIC" = "yes" ]; then
     printf '{}'
     exit 0

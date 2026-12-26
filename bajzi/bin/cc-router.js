@@ -10,7 +10,6 @@
 //                  Amy project (ORCH_AMY_PROJECT=1, interactive): Sonnet high at L0-L2; at tight the gpt session.
 //                  `worker -p ...` (print) is unchanged: at L2/L3 the whole child runs on GLM
 //   glm ...        always GLM
-//   kimi ...       always Kimi (KIMI_API_KEY, base URL and model from env / cc-router.json); never chosen by a level
 //   gpt ...        always GPT through the local ccr-gpt router (key, base URL and model below); also the interactive worker launch at tight
 //   ccr code ...   compatibility with the old claude-code-router launcher: always non-Claude
 //                  (--model deepseek-* goes to DeepSeek, everything else to GLM)
@@ -23,7 +22,6 @@
 //   bajzi/sessions/<session_id>.level  the level of ONE session (--level/--set from inside it)
 //   bajzi/glm-limit.json  the Z.ai 5-hour limit a print launch hit ({reset_at, seen})
 //   bajzi/fallback-ok.json  the owner's approval of ONE GLM peak or limit episode ({until, reason, set}), written by --fallback-ok
-//   bajzi/logs/kimi-errors.log  every failed Kimi launch (exit code, last 40 output lines)
 // cc-router.log: one line per launch, and one per child exit = the same fields plus exit=<code> dur_ms=<n>
 //   zai-keys/<name>.key  per-project Z.ai key (BAJZI_ZAI_KEY_NAME, else the project name), else the shared ZAI_API_KEY
 // Exit codes (else the child's own): 64 usage error   73 a level or settings write failed   75 Z.ai peak-window refusal
@@ -41,12 +39,16 @@ const ENV_FILE = path.join(DIR, 'cc-router.env');       // optional KEY=VALUE li
 const LOG_FILE = process.env.CC_ROUTER_LOG || path.join(DIR, 'cc-router.log');
 const LIMIT_FILE = path.join(DIR, 'bajzi', 'glm-limit.json');         // reset_at: when the GLM 5-hour limit ends
 const FALLBACK_FILE = path.join(DIR, 'bajzi', 'fallback-ok.json');    // until: when the approved Claude fallback ends
-const KIMI_ERRORS = path.join(DIR, 'bajzi', 'logs', 'kimi-errors.log');
 const MODES = ['claude', 'quality', 'glm', 'tight'];            // L0..L3; 'glm' stays the L2 spelling
 const LEVEL_OF = { claude: 0, quality: 1, light: 1, glm: 2, tight: 3 };
 const GLM_MODES = ['glm', 'tight'];                            // L2/L3: `worker -p` runs the whole session on GLM; an interactive `worker` starts a main session (see the entry table above)
 const DEFAULTS = { glm_orchestrator_model: 'glm-5.4[1m]', glm_orchestrator_effort: 'medium', glm_effort: 'medium', glm_model: 'glm-5.4[1m]', glm_fast_model: 'glm-5.3-flash' };
-const entry = (process.env.CC_ROUTER_ENTRY || 'worker').toLowerCase();
+const entry = (process.env.CC_ROUTER_ENTRY ?? 'worker').toLowerCase();
+// Never let an obsolete shim fall through to a Claude launch (including admin args).
+if (!['worker', 'glm', 'gpt', 'ccr', 'split'].includes(entry)) {
+  console.error('unknown CC_ROUTER_ENTRY: ' + JSON.stringify(entry) + '; update the launcher');
+  process.exit(64);
+}
 let args = process.argv.slice(2);
 const PRINT = args.includes('-p') || args.includes('--print');   // a headless launch
 const insideClaude = !!process.env.CLAUDECODE;   // nested launch; read BEFORE the env scrub below deletes it
@@ -59,9 +61,6 @@ function writeConf(c) { fs.mkdirSync(path.dirname(CONF_FILE), { recursive: true 
 // worker entry below). Env GLM_ORCHESTRATOR_EFFORT or a cc-router.json value wins.
 const l3EffortDefault = () => resolveMode().mode === 'tight' ? 'high' : 'medium';
 function models() { const c = readConf(); if (!process.env.GLM_ORCHESTRATOR_EFFORT && !readConf(true).glm_orchestrator_effort) c.glm_orchestrator_effort = l3EffortDefault(); return { orch: process.env.GLM_ORCHESTRATOR_MODEL || c.glm_orchestrator_model, effort: process.env.GLM_ORCHESTRATOR_EFFORT || c.glm_orchestrator_effort, geffort: process.env.GLM_EFFORT || c.glm_effort, big: process.env.GLM_MODEL || c.glm_model, fast: process.env.GLM_FAST_MODEL || c.glm_fast_model }; }
-// kimi: model and base URL = env, else cc-router.json, else the default. Unverified until the live test.
-function kimiModel() { return process.env.KIMI_MODEL || readConf(true).kimi_model || 'kimi-k3'; }
-function kimiBase() { return process.env.KIMI_BASE_URL || readConf(true).kimi_base_url || 'https://api.kimi.ai/coding/'; }
 // gpt: the local ccr-gpt router. Model, effort and base URL = env, else cc-router.json, else the default. `sol` and `astra` are
 // aliases of the two router ids; any other model value is used as given. The effort reaches the child as `--effort` (the router
 // turns it into the GPT reasoning effort) unless the caller passes its own. An interactive worker launch at tight (gptMain) is the
@@ -134,8 +133,8 @@ function writeLevel(name) {
   if (target === SESSION_FILE) console.log('worker mode = ' + name + '   level L' + n + ' for this session (' + SID + '); other sessions unchanged. Use --level N --global for the machine default.' + NOSWITCH);
   else console.log('worker mode = ' + name + '   level L' + n + ' (' + name + '), machine default (' + MODE_FILE + '); running sessions that set their own level keep it.' + NOSWITCH);
 }
-// Review provider (opus|kimi|glm|gpt): the session file <STATUS_DIR>/<sid>.reviewer, else conf `reviewer`, else opus.
-const REVIEWERS = ['opus', 'kimi', 'glm', 'gpt'];
+// Review provider (opus|glm|gpt): the session file <STATUS_DIR>/<sid>.reviewer, else conf `reviewer`, else opus.
+const REVIEWERS = ['opus', 'glm', 'gpt'];
 function resolveReviewer() {
   const s = SID ? readWord(path.join(STATUS_DIR, SID + '.reviewer')) : '';
   if (REVIEWERS.includes(s)) return { value: s, src: 'session ' + SID };
@@ -194,7 +193,6 @@ function modelArg(a) { const i = a.indexOf('--model'); if (i >= 0 && a[i + 1]) r
 function effective(provider, req) {
   if (provider === 'claude') return req || '(session default)';
   if (provider === 'deepseek') return req || 'deepseek-v4-pro';
-  if (provider === 'kimi') return req || kimiModel();
   if (provider === 'gpt') return req || gptModel();
   const m = models(), r = (req || '').toLowerCase().replace(/\[.*$/, '');
   if (!r || r === 'sonnet' || r === 'opus') return glmMain(m); if (r === 'haiku') return m.fast; return req;
@@ -474,11 +472,6 @@ function workerAdmin() {
     if (!REVIEWERS.includes(val)) die('usage: worker --reviewer ' + REVIEWERS.join('|') + ' [--global]   (no value prints the current one)', 64);
     writeReviewer(val); return true;
   }
-  if (a0 === 'set-kimi-model') {
-    if (!okModel(args[1])) die('usage: worker --set-kimi-model <model-id>', 64);
-    const raw = readConf(true); raw.kimi_model = args[1]; writeConf(raw);
-    console.log('kimi_model = ' + args[1]); return true;
-  }
   if (a0 === 'set-orchestrator-effort') {
     if (!EFFORTS.includes(args[1])) die('usage: worker --set-orchestrator-effort ' + EFFORTS.join('|'), 2);
     const raw = readConf(true); raw.glm_orchestrator_effort = args[1]; writeConf(raw);
@@ -532,15 +525,13 @@ function workerAdmin() {
     console.log('ZAI_API_KEY     ' + (zk.key ? 'found (key: ' + zk.source + ')' : 'MISSING'));
     const rv = resolveReviewer();
     console.log('reviewer        ' + rv.value + ' (' + rv.src + ')');
-    console.log('kimi model      ' + kimiModel() + (process.env.KIMI_MODEL ? '   (forced by KIMI_MODEL)' : ''));
-    console.log('KIMI_API_KEY    ' + (secret('KIMI_API_KEY') ? 'found' : 'MISSING'));
     console.log('claude binary   ' + claudeExe());
     console.log('router          v' + VERSION + '   ' + __filename);
     console.log('files           ' + MODE_FILE + ' | ' + CONF_FILE + ' | ' + LOG_FILE + (SESSION_FILE ? ' | ' + SESSION_FILE : ''));
     return true;
   }
   if (a0 === 'router-help') {
-    console.log('worker --status | --mode | --level 0|1|2|3 [--global] | --set claude|quality|light|glm|tight [--global] | --fallback-ok | --set-orchestrator-model <id> | --set-orchestrator-effort low|medium|high|xhigh|max | --set-effort low|medium|high|xhigh|max | --set-model <id> | --set-fast-model <id> | --set-kimi-model <id> | --reviewer [opus|kimi|glm|gpt] [--global] | --log [n] | --usage [since] [--until <t>] [--window A..B] [--by-project] [--json] | --balance-check | --balance-weekly | --balance-install | --meter-reading <provider> <pct> [--at <ISO>] [--asked <ISO>] | --step0 [since] [--json] | --routing-report [--since|--all-projects|--out <file>] | --routing-selftest\nworker --claude <claude args>: at tight (L3) a Claude main session instead of the gpt one; elsewhere the flag does nothing\nanything else is passed to Claude Code unchanged, e.g.  worker -p "..." --model sonnet   (--fallback-ok: approve the Claude fallback until the GLM peak window or the 5-hour limit ends; exit 64 outside both)'); return true;
+    console.log('worker --status | --mode | --level 0|1|2|3 [--global] | --set claude|quality|light|glm|tight [--global] | --fallback-ok | --set-orchestrator-model <id> | --set-orchestrator-effort low|medium|high|xhigh|max | --set-effort low|medium|high|xhigh|max | --set-model <id> | --set-fast-model <id> | --reviewer [opus|glm|gpt] [--global] | --log [n] | --usage [since] [--until <t>] [--window A..B] [--by-project] [--json] | --balance-check | --balance-weekly | --balance-install | --meter-reading <provider> <pct> [--at <ISO>] [--asked <ISO>] | --step0 [since] [--json] | --routing-report [--since|--all-projects|--out <file>] | --routing-selftest\nworker --claude <claude args>: at tight (L3) a Claude main session instead of the gpt one; elsewhere the flag does nothing\nanything else is passed to Claude Code unchanged, e.g.  worker -p "..." --model sonnet   (--fallback-ok: approve the Claude fallback until the GLM peak window or the 5-hour limit ends; exit 64 outside both)'); return true;
   }
   return false;
 }
@@ -560,7 +551,6 @@ if (entry === 'ccr') {
     console.log('ccr shim (cc-router v' + VERSION + '): no router service is needed; "ccr code" routes per process. Nothing to ' + (sub || 'do') + '.'); process.exit(0);
   } else die('this is the cc-router shim; only "ccr code [claude args]" is supported (got: ' + (sub || 'nothing') + ')', 64);
 } else if (entry === 'glm') { provider = 'glm'; }
-else if (entry === 'kimi') { provider = 'kimi'; }
 else if (entry === 'gpt') { provider = 'gpt'; }
 else if (entry === 'split') {   // the main session stays on the Claude subscription: no level read, no peak refusal
   if (args.some(a => a === '--settings' || a.startsWith('--settings='))) die('split passes its own --settings (the OS sandbox); drop yours, or start plain claude', 64);
@@ -605,7 +595,7 @@ if (provider === 'glm' && process.env.CC_GLM_PEAK_OK !== '1') {
     try { fs.mkdirSync(path.dirname(log), { recursive: true }); fs.appendFileSync(log, now.toISOString() + ' entry=' + entry + '\n'); } catch (_) {}
     die('GLM refused: Z.ai peak window 14:00-18:00 UTC+8 (' + fmtLocal(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 6))) +
         '-' + fmtLocal(new Date(peakEnd(now))) + ' local) costs 3x quota. ' +
-        'Run the task on the gpt launcher instead (gpt -p, same brief on stdin): GPT_MODEL=astra GPT_EFFORT=high for Tier 1 or critical work only, GPT_MODEL=astra GPT_EFFORT=low for writing, fixing and debugging (including work that would have run on glm_model, GLM-5.4), and reading, search and test runs follow the GLM PEAK row of the level table (L3 on a Claude main: GPT_MODEL=sol GPT_EFFORT=low; L2: Claude Haiku; L1 has no GLM). If gpt is unreachable or at its limit: use kimi; at saver level L2 then stop here and post the fallback card, and after the owner approves run worker --fallback-ok (the Claude fallback writers pass until the window ends); at L3 on a Claude main the task parks, with ONE info card per episode (worker --fallback-ok opens nothing there); at L0 wait for the window to end, or ask Amy. Never retry on GLM inside the window. Set CC_GLM_PEAK_OK=1 to override.', 75);
+        'Run the task on the gpt launcher instead (gpt -p, same brief on stdin): GPT_MODEL=astra GPT_EFFORT=high for Tier 1 or critical work only, GPT_MODEL=astra GPT_EFFORT=low for writing, fixing and debugging (including work that would have run on glm_model, GLM-5.4), and reading, search and test runs follow the GLM PEAK row of the level table (L3 on a Claude main: GPT_MODEL=sol GPT_EFFORT=low; L2: Claude Haiku; L1 has no GLM). If gpt is unreachable or at its limit: at saver level L2 stop here and post the fallback card, and after the owner approves run worker --fallback-ok (the Claude fallback writers pass until the window ends); at L3 on a Claude main the task parks, with ONE info card per episode (worker --fallback-ok opens nothing there); at L0 wait for the window to end, or ask Amy. Never retry on GLM inside the window. Set CC_GLM_PEAK_OK=1 to override.', 75);
   }
 }
 
@@ -627,15 +617,7 @@ if (provider === 'glm') {
     CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT: '1' });   // GLM ids are not in Claude Code's model catalog; silences the yellow warning
   if (!asked) env.ANTHROPIC_MODEL = glmMain(m);
   if (!args.some(a => a === '--effort' || a.startsWith('--effort=')) && (!insideClaude || effective('glm', asked) === m.big)) args = args.concat(['--effort', insideClaude ? m.geffort : m.effort]);   // top-level: orchestrator effort; nested `glm -p` worker served by glm_model: glm_effort (the flash rung / other ids get none)
-} else if (provider === 'kimi') {   // the Z.ai peak refusal above is glm-only and never applies here
-  const key = secret('KIMI_API_KEY'); if (!key) die('KIMI_API_KEY not found (environment variable, or a line in ' + ENV_FILE + ').', 78);
-  const m = kimiModel();
-  Object.assign(env, { ANTHROPIC_BASE_URL: kimiBase(), ANTHROPIC_AUTH_TOKEN: key,
-    ANTHROPIC_DEFAULT_OPUS_MODEL: m, ANTHROPIC_DEFAULT_SONNET_MODEL: m, ANTHROPIC_DEFAULT_HAIKU_MODEL: m,
-    CLAUDE_CODE_SUBAGENT_MODEL: m, API_TIMEOUT_MS: '3000000', ENABLE_TOOL_SEARCH: 'false', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-    CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT: '1' });
-  if (!asked) env.ANTHROPIC_MODEL = m;
-} else if (provider === 'gpt') {   // as kimi: no Z.ai peak refusal, no tapped output, no error log
+} else if (provider === 'gpt') {   // no Z.ai peak refusal, no tapped output, no error log
   const key = gptKey(); if (!key) die('GPT router key not found: GPT_ROUTER_KEY (environment variable, or a line in ' + ENV_FILE + ') or the APIKEY field of ' + gptConfigFile() + '.', 78);
   const m = gptModel();
   Object.assign(env, { ANTHROPIC_BASE_URL: gptBase(), ANTHROPIC_AUTH_TOKEN: key,
@@ -833,7 +815,7 @@ const logExit = code => { if (!exitLogged) { exitLogged = true; appendLog(logged
 
 // --- tapped output (print launches only; an interactive session keeps stdio inherit) ---
 // The child's bytes reach our stdout/stderr unchanged and on the fly, while they are read as text.
-const tapped = PRINT && (provider === 'glm' || provider === 'kimi');
+const tapped = PRINT && provider === 'glm';
 // GLM: the Z.ai 5-hour limit line (sample: `API Error: Request rejected (429) · [1308][Usage limit reached for 5 hour. Your limit
 // will reset at 2026-12-08 06:27:05][<req id>]`, then exit 1). `held` keeps a tail, the line may be split across chunks. Without a
 // readable reset time the launch still ends with 76 and no glm-limit.json.
@@ -848,17 +830,7 @@ const limitHit = inner => {
   if (until) try { fs.mkdirSync(path.dirname(LIMIT_FILE), { recursive: true }); fs.writeFileSync(LIMIT_FILE, JSON.stringify({ reset_at: until.toISOString(), seen: new Date(routerNow().getTime()).toISOString() }) + '\n'); } catch (_) {}
   process.stderr.write('[glm] GLM 5-hour limit' + (until ? ' until ' + until.toISOString() : '') + ' -- at saver level L2 post the fallback card for a Claude writer or reviewer step (worker --fallback-ok after approval); at L3 on a Claude main the task parks, with ONE info card per episode; L1 has no GLM\n');
 };
-// Kimi: the last 40 output lines (each capped) of a failed launch go to kimi-errors.log.
-let tail = '';
-const last = [];
 const read = text => {
-  if (provider === 'kimi') {
-    tail += text;
-    const lines = tail.split('\n');
-    tail = lines.pop();
-    for (const l of lines) { last.push(l.slice(0, 2000)); if (last.length > 40) last.shift(); }
-    return;
-  }
   if (limitSeen) return;
   held = (held + text).slice(-2048);
   const m = LIMIT_RE.exec(held);   // only a closed bracket: half a line carries no reset time yet
@@ -874,13 +846,6 @@ let own = null, status = null, pending = 0, closed = false;   // own: the child'
 const flush = () => { if (status !== null && (!tapped || closed) && !pending) process.exit(status); };
 const finish = () => {
   if (provider === 'glm' && !limitSeen && held.includes('[1308][')) limitHit(held.slice(held.lastIndexOf('[1308][') + 7));   // the line never closed
-  if (provider === 'kimi' && own !== 0) {   // the exit code and the last 40 output lines, for whoever reads why the round fell back
-    try {
-      fs.mkdirSync(path.dirname(KIMI_ERRORS), { recursive: true });
-      const lines = tail ? last.concat(tail) : last;
-      fs.appendFileSync(KIMI_ERRORS, '\n=== ' + new Date(routerNow().getTime()).toISOString() + ' exit=' + own + ' model=' + kimiModel() + '\n' + (lines.length ? lines.join('\n') + '\n' : '(no output)\n'));
-    } catch (_) {}
-  }
   status = limitSeen ? 76 : own;
   logExit(status);
   flush();

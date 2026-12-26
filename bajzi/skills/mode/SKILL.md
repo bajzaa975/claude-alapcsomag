@@ -97,8 +97,8 @@ summaries, 4 first-round fixes, 5 implementing.
 |---|---|---|---|
 | **L0 Claude** | - | - | everything |
 | **L1 Quality** | - | - | Fable main, effort medium (never writes code or runs checks); Haiku low for reads and checks, Fable plan critic; bajzi:reviewer Agent with model opus, effort medium (Tier 2/3) or high (Tier 1/unknown), both rounds; no fallback. GPT writes: sol low for simple changes, sol medium for long documents, astra low for real programming, high for risk or Tier 1. |
-| **L2 Optimized** (shown `L2 (Opt.)`) | locate, checks, long files, mechanical changes and fixes | Tier 1 / risk-bearing slices, their fixes, debugging + documents > 100 lines | the main agent (Opus, effort medium; never writes code, never checks); reviews on Kimi (a Kimi limit: GLM-5.4 at xhigh); the Claude fallback column of the L2 table (Haiku for flash classes, Sonnet for GLM classes and real programming) only after the owner's fallback card |
-| **L3 Tight** | locate, tests/lint/build, long-file summaries, implement/fix of a mechanical slice (real programming -> GPT astra low) | a Tier 1 / risk-bearing slice, debugging, documents > 100 lines | no Claude rung: the default main is the GPT session (GPT astra, effort medium; `GPT-SESSION.md`); a manual Claude main (`worker --claude`: Sonnet, effort high; never writes code, never checks) runs the L3 Claude-main table unchanged (`SAVER-L3.md`); reviews on the Kimi external path for every tier (effort high, Tier 1 max; a Kimi limit: GLM-5.4 xhigh for GPT-written code, GPT astra high for GLM-written); no Claude fallback column, no card |
+| **L2 Optimized** (shown `L2 (Opt.)`) | locate, checks, long files, mechanical changes and fixes | Tier 1 / risk-bearing slices, their fixes, debugging + documents > 100 lines | the main agent (Opus, effort medium; never writes code, never checks); reviews by writer family; the Claude fallback column of the L2 table (Haiku for flash classes, Sonnet for GLM classes and real programming) only after the owner's fallback card |
+| **L3 Tight** | locate, tests/lint/build, long-file summaries, implement/fix of a mechanical slice (real programming -> GPT astra low) | a Tier 1 / risk-bearing slice, debugging, documents > 100 lines | no Claude rung: the default main is the GPT session (GPT astra, effort medium; `GPT-SESSION.md`); a manual Claude main (`worker --claude`: Sonnet, effort high; never writes code, never checks) runs the L3 Claude-main table unchanged (`SAVER-L3.md`); reviews by writer family; no Claude fallback column, no card |
 
 On the L3 Claude-main table and the L2 table (`SAVER-L3-CLAUDE.md`, `SAVER-RULES.md`) Tier 2/3 code is split by difficulty: a mechanical change (docs, rename, config, a located one-file fix, small wiring, test-only edits), implement or fix, -> the flash rung; real programming (new behaviour, multi-file logic, a non-trivial fix) -> GPT astra low first; when it is unclear, real programming.
 
@@ -110,17 +110,17 @@ One exception, at L2 only: after the owner approves a fallback card (one per GLM
 opens the L2 table's Claude fallback column until the episode ends (`bajzi:implementer`,
 `bajzi:implementer-risk` or `bajzi:fixer` with model haiku or sonnet stated on the dispatch; Haiku for the flash classes, Sonnet for the GLM classes and real programming).
 At L1 (`SAVER-L1.md`) GPT down or at limit parks the task with ONE info card per episode naming `/bajzi:level 0`; no GLM, peak rule or Claude writer. A Fable limit follows FABLE DEPLETION. At L1 and L3 `worker --fallback-ok` opens nothing.
-Nothing falls back on its own: any other GLM failure is one fresh GLM retry, then park. L0 (`worker --level 0`) is the all-Claude override.
+Outside review: any other GLM failure is one fresh GLM retry, then park. L0 (`worker --level 0`) is the all-Claude override.
 
 GLM models (`~/.claude/cc-router.json`): a top-level GLM session (started with `glm`, or `worker -p`) runs on
 `glm_orchestrator_model` (default `glm-5.4[1m]`, effort `high` at L3, `medium` at L2; env `GLM_ORCHESTRATOR_EFFORT` or `glm_orchestrator_effort` overrides it); its sub-agents and every `glm -p` dispatch, GLM rung and
 flash rung alike, run on `glm_model` (default `glm-5.4[1m]`, default effort `medium`, `glm_effort`) / `glm_fast_model` (default `glm-5.3-flash`). At L2 the Z.ai peak (06:00-10:00 UTC) moves the GLM rows to GPT and reading Haiku, and a Claude writer, reviewer or Opus step parks the task until the owner's fallback card (above); at L3 on a Claude main, the rungs go to their GPT fallbacks instead (no card), and with GLM and GPT both down the task parks with one info card per episode - the main session never writes code.
 At L3 on a Claude main, the rung's effort sits in the L3 Claude-main table's command forms (`SAVER-L3-CLAUDE.md`: FLASH `--effort high`, G54 `--effort high`); a GLM session's dispatch lines carry their own `--effort` per task class (`GLM-SESSION.md`).
-At L2 every dispatch line carries `--effort high`, on the flash rung or on `glm_model` (`SAVER-RULES.md`, the L2 table).
+At L2 every GLM writer dispatch line carries `--effort high`, on the flash rung or on `glm_model` (`SAVER-RULES.md`, the L2 table).
 
 Fixed rules, all levels: a risk-bearing slice is implemented on GLM only from `glm_model` up, never
-on the flash rung; checker != writer: code the flash model wrote is checked by GLM-5.4, code GLM-5.4 wrote by Kimi (at L2 the one exception is a GLM-5.4 xhigh
-self-check of a Tier 1 slice at a Kimi limit, named in one line of the closing report; at L3 that check goes to GPT astra); elsewhere the review is queued, never downgraded; the GLM
+on the flash rung. At L2/L3, checker != writer: GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high.
+Use dispatch.md `## External reviewer` for mixed ranges and last-fallback self-checks; fixes stay in the writer family. The GLM
 peak-window ban applies at every level that uses GLM (L2-L3), enforced by the shim: a peak exit (75) or the GLM 5-hour limit (76)
 at L2 runs the GPT and reading-Haiku rungs with no card, and parks only a Claude writer, reviewer or Opus step until the owner's fallback card opens the Claude fallback column of the L2 table (never Opus); at L3 on a Claude main,
 no card opens anything and the main session never writes code: the rungs go to their GPT fallbacks, and with GLM and GPT both down the task parks with one info card per episode.

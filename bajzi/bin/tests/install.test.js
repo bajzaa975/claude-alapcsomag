@@ -7,7 +7,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 
 const BIN = path.join(__dirname, '..');
 const INSTALL = path.join(BIN, 'install.sh');
-const LAUNCHERS = ['worker', 'worker.cmd', 'glm', 'glm.cmd', 'kimi', 'kimi.cmd', 'gpt', 'gpt.cmd', 'ccr', 'ccr.cmd', 'split', 'split.cmd'];
+const LAUNCHERS = ['worker', 'worker.cmd', 'glm', 'glm.cmd', 'gpt', 'gpt.cmd', 'ccr', 'ccr.cmd', 'split', 'split.cmd'];
 const SRC = Object.fromEntries([
   ['cc-router.js', path.join(BIN, 'cc-router.js')],
   ...LAUNCHERS.map((f) => [f, path.join(BIN, 'launchers', f)]),
@@ -32,14 +32,20 @@ function install(home) {
 const bytes = (p) => fs.readFileSync(p);
 const baks = (dst) => fs.readdirSync(dst).filter((f) => f.endsWith('.bak')).sort();
 
-test('fresh install: all thirteen files byte-identical to the repo copies, no backups', () => {
+test('fresh install: all eleven files byte-identical to the repo copies, no backups', () => {
   const { home, dst } = decoy();
   try {
+    fs.mkdirSync(dst, { recursive: true });
+    const old = path.join(dst, 'kimi.cmd');
+    fs.writeFileSync(old, 'CC_ROUTER_ENTRY=kimi node cc-router.js');
+    if (process.platform !== 'win32') fs.symlinkSync(old, path.join(dst, 'kimi'));
     install(home);
+    if (process.platform !== 'win32') assert.ok(fs.lstatSync(path.join(dst, 'kimi')).isSymbolicLink());
+    assert.ok(!fs.existsSync(old));
     for (const [f, src] of Object.entries(SRC)) assert.ok(bytes(src).equals(bytes(path.join(dst, f))), f);
     assert.deepStrictEqual(baks(dst), []);
     if (process.platform !== 'win32') {  // win32 reports no exec bits
-      for (const f of ['worker', 'glm', 'kimi', 'gpt', 'ccr', 'split']) assert.ok(fs.statSync(path.join(dst, f)).mode & 0o111, f + ' not executable');
+      for (const f of ['worker', 'glm', 'gpt', 'ccr', 'split']) assert.ok(fs.statSync(path.join(dst, f)).mode & 0o111, f + ' not executable');
     }
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
@@ -48,9 +54,14 @@ test('second run changes nothing: same mtimes, no backup file', () => {
   const { home, dst } = decoy();
   try {
     install(home);
+    const shim = 'set "CC_ROUTER_ENTRY=kimi"\r\nnode cc-router.js';
+    fs.writeFileSync(path.join(dst, 'kimi.cmd'), shim);
+    fs.writeFileSync(path.join(dst, 'kimi'), 'other cc-router');
     const before = Object.keys(SRC).map((f) => fs.statSync(path.join(dst, f)).mtimeMs);
     const r = install(home);
-    assert.strictEqual((r.stdout.match(/^unchanged: /gm) || []).length, 13, r.stdout);
+    assert.strictEqual((r.stdout.match(/^unchanged: /gm) || []).length, 11, r.stdout);
+    assert.ok(!fs.existsSync(path.join(dst, 'kimi.cmd')));
+    assert.strictEqual(bytes(path.join(dst, 'kimi')).toString(), 'other cc-router');
     const after = Object.keys(SRC).map((f) => fs.statSync(path.join(dst, f)).mtimeMs);
     assert.deepStrictEqual(after, before);
     assert.deepStrictEqual(baks(dst), []);

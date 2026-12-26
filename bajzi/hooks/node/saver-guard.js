@@ -8,7 +8,7 @@
 // Refusal 3 (bulk work on the main thread only, L1-L3): a Read of a file over 300 lines without limit 300 or less, a Grep/Glob
 // over the whole project, a test/lint/build runner, a whole-file read in the shell. Warn mode (the default) allows and logs
 // cause=warn; <home>/.claude/bajzi/saver-refusal3 with `deny` on its first line turns it into a deny. Lines starting with glm,
-// gpt, kimi, worker, claude -p or git are never flagged.
+// gpt, worker, claude -p or git are never flagged.
 // - L1 Quality: GPT writes; Claude reads on Haiku, reviews on explicit opus and critiques plans on Fable.
 // - L3 on Claude: only the Fable critic and a web-fetch on Haiku. No fallback writers at L1 or L3.
 // - L2: the read-only helpers of the table (Explore/Plan and web-fetch on Haiku, bajzi:reviewer, bajzi:plan-critic) and
@@ -65,7 +65,7 @@ const CODE_DIRS = new Set(['skills', 'agents', 'commands', 'hooks']);   // a .md
 const SINKS =/^(?:\/dev\/null|&[\d-]|\$null)$/i;
 // Refusal 3: a test/lint/build runner as the command word (after leading env assignments and `cd <dir> &&`), and the command words never flagged.
 const RUNNER = /^(npm|pnpm|yarn) (run )?(test|lint|build)|^(node --test|pytest|ruff|eslint|tsc|make|cargo (test|build)|go test|shellcheck|bash \S*tests?\/)/;
-const NEVER_BULK = /^(?:glm|gpt|kimi|worker|git)$/;
+const NEVER_BULK = /^(?:glm|gpt|worker|git)$/;
 const NOT_TEXT = /\.(?:pdf|png|jpe?g|gif|webp|ico|bmp|zip|gz)$/i;   // read as an image or an archive: its bytes are no line count
 const BULK = { a: 'a Read of a whole file over 300 lines', b: 'a Grep/Glob over the whole project', c: 'a test, lint or build run', d: 'a whole file over 300 lines read in the shell' };
 
@@ -95,7 +95,7 @@ const HELPER_CLASS = {
   'web-fetch': 'a web-fetch on anything but Haiku (the same call with model haiku passes here)',
 };
 // A writer's work is a code write, and refusal 2 denies that on the main thread here: a writer's text sends the work to a headless worker
-// alone. Each other class names its table row: the reviewer the Kimi external path, the plan critic its G54 fallback, the readers the
+// alone. Each other class names its table row: the reviewer the external path, the plan critic its G54 fallback, the readers the
 // own-thread way out (a read of <= 300 lines, a note) or the flash rung.
 const r1Reason = (n, word, env, type) => {
   const t = typeof type === 'string' ? type : ''; const low = t.toLowerCase(); const writer = FALLBACK_WRITERS.test(t);
@@ -105,7 +105,7 @@ const r1Reason = (n, word, env, type) => {
       : writer || low === 'general-purpose' ? QUALITY_CODE(env) : `${QUALITY_READ} ${QUALITY_CODE(env)}`;
     return `saver-guard: this session is at L1 (${word}) but runs on Claude: dispatch refused by SAVER-L1.md: ${route}`;
   }
-  const route = low === 'bajzi:reviewer' ? 'Reviews here run on the Kimi external reviewer (dispatch.md `## External reviewer`), effort high, Tier 1 max.'
+  const route = low === 'bajzi:reviewer' ? 'Reviews by writer family (dispatch.md `## External reviewer`): GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high.'
     : low === 'bajzi:plan-critic' ? `Its fallback G54 high -> park: ${G54_FORM(env)}`
     : writer ? `Hand it to a headless worker: ${WORKER_FORMS(env)}`
     : `Do it in this thread (files <= 300 lines), or ${WORKER_FORMS(env)}`;

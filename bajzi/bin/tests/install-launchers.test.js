@@ -9,7 +9,7 @@ const { spawnSync } = require('node:child_process');
 const { refresh } = require('../install-launchers');
 
 const version = '1.10.0';
-const shells = ['worker', 'glm', 'kimi', 'gpt', 'ccr', 'split'];
+const shells = ['worker', 'glm', 'gpt', 'ccr', 'split'];
 const names = ['cc-router.js', ...shells, ...shells.map(name => `${name}.cmd`)];
 const content = name => `new ${name}${name.endsWith('.cmd') ? '\r\n' : '\n'}`;
 const read = file => fs.readFileSync(file, 'utf8');
@@ -143,3 +143,20 @@ for (const broken of ['statusline', 'launchers']) {
     assert.equal(read(f.dest('cc-router.js')), broken === 'launchers' ? 'old router' : content('cc-router.js'));
   });
 }
+
+test('refresh retires only regular old router shims, not backups, foreign files or symlinks', t => {
+  const f = fixture(t), shim = 'CC_ROUTER_ENTRY=kimi exec node cc-router.js';
+  put(f.dest('cc-router.js'), 'old');
+  for (const name of ['kimi', 'kimi.cmd', 'kimi.bak']) put(f.dest(name), shim);
+  refresh(f);
+  for (const name of ['kimi', 'kimi.cmd']) assert.ok(!fs.existsSync(f.dest(name)));
+  assert.equal(read(f.dest('kimi.bak')), shim);
+  put(f.dest('kimi'), 'CC_ROUTER_ENTRY=kimi'); put(f.dest('kimi.cmd'), 'cc-router.js');
+  assert.equal(refresh(f).refreshed, false);
+  assert.equal(read(f.dest('kimi')), 'CC_ROUTER_ENTRY=kimi'); assert.equal(read(f.dest('kimi.cmd')), 'cc-router.js');
+  if (process.platform !== 'win32') {
+    fs.unlinkSync(f.dest('kimi'));
+    fs.symlinkSync(f.dest('kimi.bak'), f.dest('kimi'));
+    refresh(f); assert.ok(fs.lstatSync(f.dest('kimi')).isSymbolicLink());
+  }
+});
