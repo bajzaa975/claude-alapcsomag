@@ -27,7 +27,7 @@ function fixture(t) {
     const o = JSON.parse(r.stdout);
     return { sys: o.systemMessage, ctx: o.hookSpecificOutput.additionalContext, raw: r.stdout };
   }
-  return { d, dir, load };
+  return { d, dir, load, env };
 }
 
 function run(body, { ageDays } = {}) {
@@ -81,7 +81,7 @@ test('prompt block is labelled model-written, body extracted, context says not b
 const NOW = 1800000000;
 const record = (pane, ts = NOW) => JSON.stringify({ session_id: 'session', pane_id: pane, ts });
 function shared(t) {
-  const { dir, load } = fixture(t);
+  const { d, dir, load, env } = fixture(t);
   const owners = path.join(dir, '.owners');
   const md = (name) => path.join(dir, `${name}.md`);
   const side = (name) => path.join(owners, `${name}.md.json`);
@@ -95,7 +95,7 @@ function shared(t) {
   }
   write('feat-x');
   write('mine', NOW - 60);
-  return { md, side, write, claim, read: (pane) => load(pane, NOW) };
+  return { d, env, md, side, write, claim, read: (pane) => load(pane, NOW) };
 }
 function branch(r) {
   assert.match(r.sys, /HANDOFF loaded: .*feat-x\.md/);
@@ -243,4 +243,64 @@ test('redirect instructions survive the body cap', (t) => {
   assert.match(ctx, /truncated at 8000/);
   assert.match(ctx, /skipped .*feat-x\.md.*another pane/i);
   assert.match(ctx, /keep writing .*mine\.md/i);
+});
+
+test('external launches stay bounded with 3 and 120 siblings, including a redirect', (t) => {
+  const { d, env, claim, write, read } = shared(t);
+  claim('feat-x', record('peer'));
+  claim('mine', record('local'));
+  const bin = path.join(d, 'wrappers');
+  const log = path.join(bin, 'launches');
+  fs.mkdirSync(bin);
+  for (const cmd of 'cat sed head tr cut git date stat find basename awk wc iconv grep sort tail'.split(' ')) {
+    fs.writeFileSync(path.join(bin, cmd), `#!/bin/bash
+printf '%s\\n' ${cmd} >> "\${0%/*}/launches"
+PATH=\${PATH#*:} exec ${cmd} "$@"
+`, { mode: 0o755 });
+  }
+  const key = Object.keys(env).find(k => k.toUpperCase() === 'PATH');
+  env[key] = bin + path.delimiter + env[key];
+  env.HANDOFF_BUDGET_SECONDS = '60';
+  function count(pane) {
+    fs.writeFileSync(log, '');
+    const { sys, ctx } = read(pane);
+    assert.match(ctx, pane ? /mine content/ : /feat-x content/);
+    assert.match(sys, /newer handovers exist/);
+    const calls = fs.readFileSync(log, 'utf8').trim().split(/\r?\n/);
+    assert.ok(calls.includes('git') && calls.length <= 6, calls.join(' '));
+    return calls.length;
+  }
+  function measure(n) {
+    // The branch and own files are already present; each has n other files.
+    for (let i = 1; i < n; i++) {
+      write(`other-${i}`, NOW + 1);
+      claim(`other-${i}`, record('peer'));
+    }
+    return [count(''), count('local')];
+  }
+  assert.deepEqual(measure(3), measure(120));
+});
+
+test('zero budget keeps pane selection and stale banner, skips warnings and list ages explicitly', (t) => {
+  const { d, env, claim, write, md, read } = shared(t);
+  env.HANDOFF_BUDGET_SECONDS = '0';
+  claim('feat-x', record('peer'));
+  claim('mine', record('local'));
+  write('mine', NOW - 10 * 86400);
+  write('other');
+  const { sys, ctx } = read('local');
+  assert.match(ctx, /^STALE HANDOFF:.*mine content/s);
+  assert.match(sys, /Newer handover check skipped/);
+  assert.doesNotMatch(sys, /newer handovers exist/);
+  fs.unlinkSync(md('feat-x'));
+  const r = spawnSync('bash', [HOOK], { env, input: JSON.stringify({ cwd: d }), encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const list = JSON.parse(r.stdout).systemMessage;
+  assert.match(list, /mine\.md.*other\.md.*Age check skipped/s);
+  assert.doesNotMatch(list, /updated /);
+});
+
+test('handoff-load SessionStart timeout is 10 seconds', () => {
+  const entries = require('../../hooks.json').hooks.SessionStart.flatMap(group => group.hooks);
+  assert.equal(entries.find(h => h.command.includes('handoff-load.sh')).timeout, 10);
 });

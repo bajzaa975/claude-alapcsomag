@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.75.1
+- SessionStart loads handoffs with fewer processes, making it less likely to time out on busy machines. If time runs short, it still selects your pane’s handoff and tells you which optional checks it skipped.
+
 ## 1.75.0
 - Removed Kimi from routing and launchers. L2/L3 reviews now cross GLM and GPT writer families. Upgrades retire only matching old shims; usage history remains readable.
 

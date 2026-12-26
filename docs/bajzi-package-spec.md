@@ -469,8 +469,8 @@ failure. Every normal path of `pre-tool.js` (allow, deny, warn, unknown tool, em
 stdin, missing optional files) exits 0 (a deny is the JSON envelope on exit 0), so `block` never
 fires on a healthy run (`hooks-onfailure.test.js`). `dispatch-guard.sh` is a discipline guard, so it stays fail-open (timeout 5, no `onFailure`; mode.sh 13m pins the wiring, 13l its exit-0 on malformed input). Every other entry (noise-filter,
 post-tool/injection-scan which is warn-only, routing-counter, session-signal, handoff-load,
-methodology-guard, day-run-mode, radar, writer-guard notice) has no `onFailure` and timeout 5: a
-crash there must never block work. Claude Code before 2.1.295 ignores the key and fails open as
+methodology-guard, day-run-mode, radar, writer-guard notice) has no `onFailure` and timeout 5
+(10 for `handoff-load.sh`): a crash there must never block work. Claude Code before 2.1.295 ignores the key and fails open as
 before.
 
 **Night run (`/bajzi:night-run`)** - the skill plans in an interactive session (PHASE A-D) and
@@ -1270,6 +1270,15 @@ A record without a numeric `ts` counts as live. Fails open on any
 error (a failed sidecar write included) and on a missing `session_id` with no `ORCH_PANE_ID`. The owner's record is the newer (by `ts`) of that status record and the per-checkout registry record `<git common dir>/bajzi/sessions/<id>.json` (a pane with another home dir writes only the latter). The deny text also names the sidecar path, which the owner may delete when the session is dead (killed without a SessionEnd). Exempt (no sidecar, no check): `runtime/handoff/night-latest.md`, and `runtime/handoff/night-*.md` when the session's environment has `BAJZI_NIGHT_STORY=1` (the night-run story launch in `run.sh` sets it; a story killed at its budget leaves an owner record no successor could outlive); every other `night-*` name (BASE's `night-base-<stamp>.md`, `night-mode.md`) is a branch-slug handoff and stays guarded. The slug
 derivation in `handoff-load.sh` and the skill is unchanged. Tests: `handoff-guard.test.js` (temp dirs only).
 
+**handoff-load.sh startup cost**: the SessionStart timeout is 10 seconds. With a branch or own-pane
+file, at most six external launches regardless of sibling count: `git symbolic-ref`, a clock fallback
+on older Bash, date parsing and/or mtime lookup, one `find` for newer siblings, and one byte-oriented
+`awk` for prompt, body and JSON. Bash builtins derive the slug and scan sidecars. After 4 elapsed
+seconds (`HANDOFF_BUDGET_SECONDS`, set to 0 to force the fallback), skip the newer-sibling check
+or remaining list ages and say so in `systemMessage`. Never skip pane selection, loading or the
+loaded file’s stale check. This budget is checked between steps, not a watchdog: if a required step
+hangs, the harness can still kill the hook before it emits anything.
+
 **handoff-load.sh own pane file**: only when the branch file exists and its `.owners/<slug>.md.json`
 names a different non-empty pane, a non-empty `ORCH_PANE_ID` selects its own newest existing handoff
 by sidecar `ts` (epoch seconds, `0 <= now - ts < 86400`, `HANDOFF_NOW` overrides now). Compare pane ids
@@ -1284,7 +1293,7 @@ from newer-sibling warnings. Otherwise selection is unchanged, including legacy 
 
 **handoff-load.sh staleness**: the age comes from the leading `YYYY-MM-DD[ HH:MM]` of the handover's
 `Updated:` line (any ` · Task: ...` tail ignored; GNU `date -d`, else BSD `date -j -f`); a missing,
-unparsable or future date falls back to the file mtime (`HANDOFF_NOW` epoch overrides "now", tests
+unparsable or future date falls back to the file mtime (GNU `date -r` or BSD `stat`; `HANDOFF_NOW` epoch overrides "now", tests
 only). Older than `HANDOFF_STALE_DAYS` (default 3) days -> `additionalContext` starts with a
 `STALE HANDOFF: last updated <n> days ago (<date>) ...` banner (before "The contents of ...", never
 cut by the size cap below) and the `systemMessage` age text ends with `STALE`. Any date failure: no
@@ -1298,7 +1307,7 @@ the prompt as a plain instruction, never in the owner's voice.
 
 **handoff-load.sh size cap**: the handover injected as `additionalContext` (after the PROMPT
 section is stripped) is capped at `HANDOFF_CAP_BYTES` (8000, top of the script). A longer one is cut
-at the last full line within the cap (never mid-character) and followed by
+at the last full line within the cap (if none fits, at a UTF-8 character boundary) and followed by
 `[handover truncated at 8000 bytes: read <path> for the rest]`; shorter ones are injected unchanged.
 The `systemMessage` is unaffected. `/bajzi:handoff` and the night BRIEF tell sessions never to write
 secrets into a handover (it is re-injected every session; `runtime/` is never secret-scanned).
@@ -3674,8 +3683,8 @@ Current versions (the `release.test.js` row reads the first line below):
 
 | Release unit | Current version | Where the version lives |
 |---|---|---|
-| bajzi plugin release | 1.75.0 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
-| `bajzi-cowork` variant | 1.75.0 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
+| bajzi plugin release | 1.75.1 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
+| `bajzi-cowork` variant | 1.75.1 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
 | `cache-timer`, `nightrun-pane` mods | 0.1.0 | each mod's own `.claude-plugin/plugin.json` and its marketplace entry |
 Skill descriptions stay short: purpose + trigger phrases only; they load into every session's start-up context.
 
