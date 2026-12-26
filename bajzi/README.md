@@ -9,7 +9,7 @@ A token-efficient working method for Claude Code and Cowork.
 | `/bajzi:setup` | full machine setup per `skills/setup/manifest.json`: plugins, settings, rtk, status line, user-scope MCPs | on a new machine |
 | `/bajzi:setup --check` | one `DRIFT` line per difference between this machine and the manifest; changes nothing | any time |
 | `/bajzi:project-setup` | applies the repo's `.claude/project-profile.json` (`--check` diffs it); with no `size`/`hosting` it first asks five start questions. Sizes XS/S/M/L (additive kit; upgrade = change `size`, add `gate` for M/L, rerun), hosting local/github. Hosting local installs a pre-push guard that refuses GitHub remotes; limits: `git push --no-verify` bypasses it, and a fresh clone runs no hook until you run `git config core.hooksPath .githooks` in it | once per repo |
-| `/bajzi:handoff` | `runtime/handoff/<slug>.md`, where `/bajzi:handoff` derives `<slug>` from the current branch (`handoff-load.sh` resolves the same name), plus a pasteable opening prompt | before `/clear`, when the context guard warns |
+| `/bajzi:handoff` | `runtime/handoff/<slug>.md`, where `/bajzi:handoff` derives `<slug>` from the current branch (`handoff-load.sh` resolves the same name), or the pane's own recent handoff on a shared branch, plus a pasteable opening prompt | before `/clear`, when the context guard warns |
 | `/bajzi:modszertan` | GSD vs superpowers vs none → `.claude/METHODOLOGY` | once per repo |
 | `/bajzi:autopilot` | unsupervised work session with a decision log | when you leave the machine |
 | `/bajzi:mode` | day-run working mode on/off, status | any time |

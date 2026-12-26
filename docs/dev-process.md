@@ -61,7 +61,7 @@ Sources: `docs/methodology-guide.md`, `docs/slice-format.md`, `docs/findings-for
     - The install candidate is the last closed, owner-accepted SHA, never HEAD blindly.
 - **Unattended multi-slice runs:** the Workflow tool, driven by a `/bajzi` skill. The owner must opt in. Slice ids are full names. Advice line and budget: `docs/workflow-budget.md`.
 - **Files that carry state:**
-  - handoff: `runtime/handoff/<branch-slug>.md`;
+  - handoff: `runtime/handoff/<branch-slug>.md` by default;
   - decision log: `runtime/DECISIONS.md`, committed once per sprint;
   - run reports: `runtime/AUTOPILOT-REPORT.md` and `runtime/DAY-RUN.log`.
 
@@ -144,7 +144,7 @@ The orchestrating session never writes slice code, fixes or reviews itself. Ever
 
 ## 8. Hooks (enforced by the harness, not by prompts)
 - **SessionStart:**
-  - handoff-load: loads the branch handoff and prints its opening prompt;
+  - handoff-load: loads the branch handoff or the pane's recent own handoff and prints its opening prompt;
   - methodology-guard;
   - day-run and saver rules;
   - radar;
@@ -169,10 +169,10 @@ The orchestrating session never writes slice code, fixes or reviews itself. Ever
 
 ## 9. Handoff and context
 - Run `/bajzi:handoff` and `/clear` when a hook reports the context limit. In an orchestrator pane the app runs both itself, and a session never asks the owner for `/clear`.
-- **The file:** `runtime/handoff/<branch-slug>.md`, untracked, at most ~40 lines, with exactly one opening-prompt code block. No secrets in it.
+- **The file:** `runtime/handoff/<branch-slug>.md` or the pane's own file in that folder, untracked, at most ~40 lines, with exactly one opening-prompt code block. No secrets in it.
 - **When to rewrite it:** after every slice commit and every verdict, when a hook reports the context limit, and before any stop.
 - **Do not overwrite a peer:** never overwrite another session's handoff that is less than 2 hours old.
-- **Topic notes** go in the same folder and are listed in the branch file.
+- **Topic notes** go in the same folder. Write them before the handoff and list them in it.
 
 ## 10. Rules that cause damage when forgotten
 - Run `git fetch` before judging git state. Stage with `git add -- <files>`, never `-A`. Never route state-changing git through rtk.

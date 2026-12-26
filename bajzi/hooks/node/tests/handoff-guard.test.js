@@ -23,7 +23,7 @@ function status(env, sid, rec) {
   fs.writeFileSync(path.join(env.BAJZI_STATUS_DIR, `${sid}.event.json`),
     JSON.stringify({ state: 'working', cwd: '/work/peer', pane_id: 'pane-9', ts: now(), ...rec }));
 }
-const ENV = (x = {}) => ({ BAJZI_STATUS_DIR: tmpDir('bajzi-hg-st-'), ...x });
+const ENV = (x = {}) => ({ ORCH_PANE_ID: undefined, BAJZI_STATUS_DIR: tmpDir('bajzi-hg-st-'), ...x });
 const inp = (p, f, sid = ME, tool_name = 'Write') => ({ session_id: sid, cwd: p, hook_event_name: 'PreToolUse', tool_name, tool_input: { file_path: f } });
 const sc = (p) => JSON.parse(fs.readFileSync(sidecar(p), 'utf8'));
 
@@ -70,9 +70,9 @@ test('empty pane on both sides is not a match -> live peer denies', () => {
   assert.strictEqual(check(inp(p, file(p)), env).kind, 'deny');
 });
 
-test('live other session -> deny with the exact text; the sidecar is left alone', () => {
+test('live other session without a pane -> deny with the exact text; the sidecar is left alone', () => {
   const p = proj();
-  const env = ENV({ ORCH_PANE_ID: 'pane-me' });
+  const env = ENV();
   owner(p, { session_id: PEER, pane_id: 'pane-9', ts: now() });
   status(env, PEER, { cwd: '/work/peer', pane_id: 'pane-9' });
   const r = check(inp(p, file(p)), env);
@@ -81,6 +81,22 @@ test('live other session -> deny with the exact text; the sidecar is left alone'
   assert.strictEqual(r.reason, `handoff-guard: ${file(p)} belongs to live session ${PEER} (pane pane-9, cwd /work/peer). `
     + 'Do not write it; ask the owner. There is no alternative file: the SessionStart loader would never find it. '
     + `If that session is dead (killed, no SessionEnd), the owner may delete its sidecar ${sidecar(p)}.`);
+  for (const pane of ['', 'Bad', 'a/b', '*', 'x'.repeat(61)]) {
+    assert.strictEqual(check(inp(p, file(p)), { ...env, ORCH_PANE_ID: pane }).reason, r.reason);
+  }
+  assert.strictEqual(sc(p).session_id, PEER);
+});
+
+test('live peer deny tells a pane how to keep its own handoff', () => {
+  const p = proj();
+  const env = ENV({ ORCH_PANE_ID: 'local' });
+  owner(p, { session_id: PEER, pane_id: 'peer', ts: now() });
+  status(env, PEER, {});
+  const r = check(inp(p, file(p)), env);
+  assert.strictEqual(r.kind, 'deny');
+  assert.match(r.reason, /existing.*local\.md/i);
+  assert.match(r.reason, /loader.*\.owners/i);
+  assert.doesNotMatch(r.reason, /ask the owner|no alternative/);
   assert.strictEqual(sc(p).session_id, PEER);
 });
 

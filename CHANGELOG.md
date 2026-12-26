@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.74.0
+- Fixed: When another pane owns the branch handoff, SessionStart loads this pane's newest handoff under 24 hours old if available. The write guard now tells the pane where to save its own handoff.
+
 ## 1.73.0
 - Changed: The global rules, guides and mode texts count context in tokens as reported by the hooks, no longer in percent. In an orchestrator app pane a session never asks the owner for `/clear`, because the app clears it. Machines get the new global rules through `/bajzi:setup`, which now reports outdated rule items (`DRIFT global-rules outdated`) and replaces only those.
 - Changed: At the hard context limit a session can still post a card to the owner (`ask_owner`, `owner_answered`, and the ToolSearch lookup that loads them). Every other blocked tool stays blocked.

@@ -32,12 +32,14 @@ brain note '<one line, no single quote>'
 ```
 
 - No mkdir, no pipe, no other Bash command. The structure and the peer check below still apply; skip
-  any step that needs a refused tool. At most one Write and one Bash call (the slug command or the
-  brain note), then stop. Only if the owner must act, one `mcp__orch-bus__ask_owner` card is allowed too.
+  any step that needs a refused tool. At most one Write and one Bash call (slug or brain note), then
+  stop. Only if `handoff-guard` denies the named path and names this pane's own file, make one second
+  Write to that file. Only if the owner must act, one `mcp__orch-bus__ask_owner` card is allowed too.
 
 ## Where the file goes
 
-`runtime/handoff/<slug>.md` (create the directory if it does not exist).
+Default: `runtime/handoff/<slug>.md` (create the directory if missing). If SessionStart redirected
+this pane, keep using the loaded file instead, including for the Brain check and opening prompt.
 
 `<slug>` is the sanitized current branch name. Derive it with EXACTLY this command — the
 SessionStart hook (`hooks/handoff-load.sh`) derives it the same way, and if the two drift you will
@@ -60,8 +62,8 @@ all of them give `default`. That is correct, do not try to work around it with s
 **Migration:** if `runtime/HANDOFF.md` (the old single-file path) exists, MOVE it to
 `runtime/handoff/<slug>.md` as part of this write — `git mv` if it is tracked, otherwise `mv`.
 The hook still reads the old path, so nothing breaks if you skip it, but do not leave both.
-Topic notes live in the same folder (`runtime/handoff/<topic>.md`); the branch file must
-list every topic note it relies on.
+Write topic notes (`runtime/handoff/<topic>.md`) BEFORE the handoff: the newest own entry wins.
+List every topic note the handoff relies on.
 
 **Directory and gitignore (first write):** handovers are session scratch and must never be
 committed. Before writing, run exactly this from the repo root. It creates the directory, and adds
@@ -86,10 +88,11 @@ session's file is overwritten without a question when that session has ended or 
 night-run story session (the runner sets `BAJZI_NIGHT_STORY=1` on its launch), so a session on a
 night-named branch is guarded like any other.
 
-If the guard denies the write, a live session owns the file. STOP: show the owner the deny text
-(session id, pane, cwd) and ask. Do not write another file name: the SessionStart loader only reads
-`runtime/handoff/<slug>.md` and would never find it. Delete the sidecar only when the owner confirms
-that session is dead.
+On denial with `ORCH_PANE_ID` set, write this pane's own handoff loaded at session start, else
+`runtime/handoff/<ORCH_PANE_ID>.md` if the guard names it. No owner question needed. When another
+pane owns the branch file, SessionStart loads this pane's newest existing handoff under 24 hours old
+by `.owners` timestamp. Without a pane or a safe alternative, STOP: show the owner the deny text and
+ask. Delete the sidecar only when the owner confirms that session is dead.
 
 Without hooks (the Cowork build ships skills only) check by hand before writing: if the target file
 already exists, read its `Owner-session:` line. Same session as yours: overwrite, no question.
@@ -147,7 +150,7 @@ Put this as step 1 in the opening prompt's numbered steps whenever anything is i
 
 ## Brain note check (before writing the file)
 
-Before the file is overwritten, run `node <skill dir>/brain-note-check.js runtime/handoff/<slug>.md`
+Before the file is overwritten, run `node <skill dir>/brain-note-check.js runtime/handoff/<actual-file>.md`
 (`<skill dir>` = the folder of this SKILL.md). If it printed `BRAIN-NOTE: none since last handoff`
 AND the handoff you are about to write has an entry under `## Pending decisions`, first run
 `brain note "<decision>"` for 1-3 of those decisions not yet in the Brain (English, one line, no
@@ -164,7 +167,7 @@ holding a ready, pasteable prompt for the next session. The plugin's `SessionSta
 `/clear` — so the format is fixed, do not deviate from it.
 
 The prompt must work as a standalone instruction, and must contain:
-- what we are continuing (one sentence), and that the details are in `runtime/handoff/<slug>.md`;
+- what we are continuing (one sentence), and the actual handoff path for details;
 - **the decisions already made, each attributed** ("the owner decided X on <date>, source: <card, message or commit>"; Amy's: "Amy decided ..."), with the note NOT to ask about them again; a decision you cannot source is written "unverified: X";
 - the concrete next steps, numbered;
 - the important pitfalls, if a wrong first step could cause damage;
@@ -196,8 +199,8 @@ else (no code block, no `/clear` sentence, no stale-files line):
 
 `Handoff saved: runtime/handoff/<slug>.md`
 
-Never fully silent. If the guard denies the write (a live session owns the file), ask as usual
-instead. If the guard let a different session's handover through (its owner had ended or been silent for 24 hours), or,
+Use the actual filename instead of `<slug>.md` for a pane handoff. Never fully silent. On denial follow the peer rule above.
+If the guard let a different session's handover through (its owner had ended or been silent for 24 hours), or,
 without hooks, that handover is older than 2 hours, keep the
 one line and append the notice to it:
 `Handoff saved: runtime/handoff/<slug>.md (replaced an older handover from <its Owner-session>)`. If nothing but the
@@ -210,8 +213,8 @@ Do nothing else.
 - **Claude Code:** the plugin's SessionStart hook automatically loads the handover for the current
   task after `/clear`, `/compact` and `resume`, and prints the suggested prompt. Automatically
   prefilling the input field is not supported — the prompt appears in copyable form.
-  If no handover exists for the current task but others do, the hook lists them and loads NOTHING
-  — that is deliberate, so you never resume the wrong task.
+  A pane redirect names both files. Without a branch file the hook checks the legacy path, then
+  loads a lone recent sibling with a warning or lists the alternatives.
 - **Cowork:** if hooks are not enabled, the file is still produced; at the start of a new
   conversation the user pastes the suggested prompt, or asks Claude to read
   `runtime/handoff/<slug>.md`.

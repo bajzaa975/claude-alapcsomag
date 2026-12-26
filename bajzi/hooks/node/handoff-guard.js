@@ -7,7 +7,7 @@
 // carries BAJZI_NIGHT_STORY=1): a story killed at its budget leaves a non-closed owner record no successor could outlive.
 // Any other night-* name (BASE's night-base-<stamp>.md, night-mode.md) is an ordinary branch-slug handoff and stays guarded. The owner's record is the newer of its status record
 // and its per-checkout registry record (another home dir's pane writes only the latter).
-// The file name stays runtime/handoff/<slug>.md (the loader and the orchestrator read it). Fails open on any error.
+// A pane can keep its own handoff beside the branch file; SessionStart finds it via .owners. Fails open on any error.
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -56,10 +56,13 @@ function check(input, env = process.env) {
   // shortcut: a status record without a numeric ts counts as live (as in live-sessions.js), a hand-edited one needs a manual delete.
   const dead = !rec || rec.state === 'closed' || (typeof rec.ts === 'number' && Date.now() / 1000 - rec.ts > MAX_AGE_S);
   if (dead) { claim(side, mine); return null; }
+  const advice = /^[a-z0-9._-]{1,60}$/.test(pane)
+    ? `Do not write it. Keep this pane's existing handoff in the same folder, or use runtime/handoff/${pane}.md if none. The SessionStart loader finds it by its .owners sidecar. `
+    : 'Do not write it; ask the owner. There is no alternative file: the SessionStart loader would never find it. ';
   return {
     kind: 'deny', rule: RULE,
     reason: `handoff-guard: ${file} belongs to live session ${oid} (pane ${rec.pane_id || o.pane_id || '-'}, cwd ${rec.cwd || '-'}). `
-      + 'Do not write it; ask the owner. There is no alternative file: the SessionStart loader would never find it. '
+      + advice
       + `If that session is dead (killed, no SessionEnd), the owner may delete its sidecar ${side}.`,
   };
 }
