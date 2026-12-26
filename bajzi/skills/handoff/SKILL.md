@@ -62,8 +62,7 @@ all of them give `default`. That is correct, do not try to work around it with s
 **Migration:** if `runtime/HANDOFF.md` (the old single-file path) exists, MOVE it to
 `runtime/handoff/<slug>.md` as part of this write — `git mv` if it is tracked, otherwise `mv`.
 The hook still reads the old path, so nothing breaks if you skip it, but do not leave both.
-Write topic notes (`runtime/handoff/<topic>.md`) BEFORE the handoff: the newest own entry wins.
-List every topic note the handoff relies on.
+Write topic notes (`runtime/handoff/<topic>.md`) BEFORE the handoff and list every note it relies on.
 
 **Directory and gitignore (first write):** handovers are session scratch and must never be
 committed. Before writing, run exactly this from the repo root. It creates the directory, and adds
@@ -78,6 +77,8 @@ fi
 
 ## Do not overwrite a live peer
 
+Keep `# HANDOFF` at the start of the first line. Never overwrite a file without that header as a handoff.
+
 Where the bajzi hooks are installed, a PreToolUse guard (`handoff-guard`) enforces this on every
 Write/Edit/MultiEdit of a `runtime/handoff/*.md` file. It records the writer in
 `runtime/handoff/.owners/<file>.json` (session id, pane id, time; already inside the ignored
@@ -90,9 +91,10 @@ night-named branch is guarded like any other.
 
 On denial with `ORCH_PANE_ID` set, write this pane's own handoff loaded at session start, else
 `runtime/handoff/<ORCH_PANE_ID>.md` if the guard names it. No owner question needed. When another
-pane owns the branch file, SessionStart loads this pane's newest existing handoff under 24 hours old
-by `.owners` timestamp. Without a pane or a safe alternative, STOP: show the owner the deny text and
-ask. Delete the sidecar only when the owner confirms that session is dead.
+pane owns the branch file, SessionStart loads this pane's newest file under 24 hours old by `.owners`
+timestamp whose first line starts with `# HANDOFF`, or the branch file if none qualifies.
+Without a pane or a safe alternative, STOP: show the owner the deny text and ask. Delete the sidecar
+only when the owner confirms that session is dead.
 
 Without hooks (the Cowork build ships skills only) check by hand before writing: if the target file
 already exists, read its `Owner-session:` line. Same session as yours: overwrite, no question.

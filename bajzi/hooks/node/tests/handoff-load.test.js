@@ -85,7 +85,7 @@ function shared(t) {
   const owners = path.join(dir, '.owners');
   const md = (name) => path.join(dir, `${name}.md`);
   const side = (name) => path.join(owners, `${name}.md.json`);
-  function write(name, mtime = NOW, body = `${name} content`) {
+  function write(name, mtime = NOW, body = `# HANDOFF — ${name}\n${name} content`) {
     fs.writeFileSync(md(name), body);
     fs.utimesSync(md(name), mtime, mtime);
   }
@@ -162,6 +162,40 @@ test('newest own ts wins over mtime, including at age zero and without a final n
   assert.doesNotMatch(r.sys, /newer handovers.*feat-x\.md/);
 });
 
+test('a newer own note cannot displace an older handoff or become the write target', (t) => {
+  const { claim, write, read } = shared(t);
+  claim('feat-x', record('peer'));
+  claim('mine', record('local', NOW - 60));
+  write('decisions', NOW, '# Decisions\n# HANDOFF mentioned later\n');
+  claim('decisions', record('local'));
+  const r = read('local');
+  assert.match(r.ctx, /mine content/);
+  for (const text of [r.sys, r.ctx]) {
+    assert.match(text, /keep writing .*mine\.md/i);
+    assert.doesNotMatch(text, /keep writing .*decisions\.md/i);
+  }
+});
+
+test('only an own note or empty file gives the same branch output as no pane', (t) => {
+  const { claim, write, read } = shared(t);
+  claim('feat-x', record('peer'));
+  claim('mine', record('local'));
+  for (const body of ['# Topic notes\n', '']) {
+    write('mine', NOW, body);
+    const r = read('local');
+    branch(r);
+    assert.equal(r.raw, read().raw);
+  }
+});
+
+test('a handoff header without a terminating newline qualifies', (t) => {
+  const { claim, write, read } = shared(t);
+  claim('feat-x', record('peer'));
+  write('mine', NOW, '# HANDOFF');
+  claim('mine', record('local'));
+  assert.match(read('local').ctx, /keep writing .*mine\.md/i);
+});
+
 test('empty and unset pane output is byte-identical with or without sidecars', (t) => {
   const { claim, read } = shared(t);
   const expected = read().raw;
@@ -203,7 +237,7 @@ test('unsafe names and symlinks do not qualify', (t) => {
 test('redirect instructions survive the body cap', (t) => {
   const { claim, write, read } = shared(t);
   claim('feat-x', record('peer'));
-  write('mine', NOW, 'body\n'.repeat(2000));
+  write('mine', NOW, '# HANDOFF\n' + 'body\n'.repeat(2000));
   claim('mine', record('local'));
   const { ctx } = read('local');
   assert.match(ctx, /truncated at 8000/);

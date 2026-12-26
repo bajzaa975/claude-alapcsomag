@@ -3,7 +3,8 @@
 #
 # Handovers live at runtime/handoff/<slug>.md, where <slug> is the sanitized git branch name
 # ("default" outside a repo). If another pane owns that file, prefer this pane's newest
-# handover under 24 hours old. The legacy single-file runtime/HANDOFF.md is still read.
+# handover under 24 hours old whose first line starts with "# HANDOFF" (by owner timestamp).
+# The legacy single-file runtime/HANDOFF.md is still read.
 #
 # It provides two things:
 #   1. systemMessage      -> shown to the USER in the terminal (this holds the
@@ -84,6 +85,7 @@ select_pane_file() {
     local string_re='([^"\\'$'\001-\037'']|\\(["\\/bfnrt]|u[0-9a-fA-F]{4}))*'
     local record_re='^[{]"session_id":"'$string_re'","pane_id":"('$string_re')","ts":([0-9]{1,18})[}]$'
     local owner_pane owner_ts side name best='' newest=-1 now
+    local header='# HANDOFF' prefix
     [[ ! -L $owners && ! -L $f ]] || return
     read_owner "$owners/$slug.md.json" || return
     # Encode the env value once like JSON.stringify, then compare literally, never as a pattern.
@@ -108,7 +110,10 @@ select_pane_file() {
         read_owner "$side" || continue
         [[ $owner_pane == "$pane" ]] || continue
         (( owner_ts > newest && owner_ts <= now && now - owner_ts < 86400 )) || continue
-        [[ -f $hdir/$name && ! -L $hdir/$name ]] || continue
+        [[ -f $hdir/$name && ! -L $hdir/$name && -r $hdir/$name ]] || continue
+        # Notes also have sidecars. Read just the prefix; no final newline required.
+        IFS= read -r -n "${#header}" prefix 2>/dev/null < "$hdir/$name" || continue
+        [[ $prefix == "$header" ]] || continue
         best=$name; newest=$owner_ts
     done
     [[ -n $best && -r $hdir/$best ]] || return
