@@ -72,6 +72,14 @@ case "$branch" in
 esac
 
 # ---------------------------------------------------------------------------- helpers
+# PATH can override the native tools. Try the likely form first, but trust only
+# bounded decimal epochs (no octal prefixes or expressions in Bash arithmetic).
+case $OSTYPE in
+    darwin*|*bsd*) time_forms=(bsd gnu) ;;
+    *) time_forms=(gnu bsd) ;;
+esac
+epoch_re='^-?(0|[1-9][0-9]{0,17})$'
+
 # Read the clock once. The lone-sibling recency check uses real time even in tests.
 clock_now() {
     if [[ -n ${EPOCHSECONDS:-} && ${BASH_VERSINFO[0]} -ge 5 ]]; then
@@ -79,18 +87,25 @@ clock_now() {
     else
         now=$(date +%s 2>/dev/null)
     fi
+    [[ $now =~ $epoch_re ]] || now=''
 }
 now=${HANDOFF_NOW:-}
 [[ -n $now ]] || clock_now
 
 # GNU date or BSD stat gives both the epoch and local calendar date in one launch.
 mtime_of() {
-    local stamp
-    case $OSTYPE in
-        darwin*|*bsd*) stamp=$(stat -f '%m %Sm' -t '%Y-%m-%d' "$1" 2>/dev/null) ;;
-        *) stamp=$(date -r "$1" '+%s %F' 2>/dev/null) ;;
-    esac
-    mtime=${stamp%% *}; mdate=${stamp#* }
+    local form stamp
+    mtime=''; mdate=''
+    for form in "${time_forms[@]}"; do
+        case $form in
+            bsd) stamp=$(stat -f '%m %Sm' -t '%Y-%m-%d' "$1" 2>/dev/null) ;;
+            gnu) stamp=$(date -r "$1" '+%s %F' 2>/dev/null) ;;
+        esac
+        # GNU stat -f can print filesystem data even on failure.
+        [[ $stamp == *' '* && ${stamp%% *} =~ $epoch_re ]] || continue
+        mtime=${stamp%% *}; mdate=${stamp#* }
+        return 0
+    done
 }
 
 # Match the guard's one-line JSON.stringify format, not fragments of a broken record.
@@ -150,20 +165,24 @@ select_pane_file() {
 
 # Age of a handover, computed ONCE per file into AGE_S (seconds, empty if unknown) and AGE_DATE.
 # Source: the leading YYYY-MM-DD[ HH:MM] of its "Updated:" line (tail like " · Task: x" ignored),
-# parsed with GNU `date -d`, else BSD `date -j -f`; a missing, unparsable or future date falls back
+# parsed with GNU `date -d` or BSD `date -j -f`; a missing, unparsable or future date falls back
 # to the file mtime. HANDOFF_NOW (epoch seconds) overrides "now" (tests). Never fails the hook.
 age_info() {
-    local line d t m h
+    local line d t form m='' h
     local updated='^Updated:[[:space:]]*([0-9]{4}-[0-9]{2}-[0-9]{2})(.([0-9]{2}:[0-9]{2}))?'
     AGE_S=''; AGE_DATE=''; age_sfx=''
-    [[ -n $now ]] || return 0
+    [[ $now =~ $epoch_re ]] || return 0
     while IFS= read -r line || [[ -n $line ]]; do
         [[ $line =~ $updated ]] || continue
         d=${BASH_REMATCH[1]}; t=${BASH_REMATCH[3]:-00:00}
-        case $OSTYPE in
-            darwin*|*bsd*) m=$(date -j -f '%Y-%m-%d %H:%M' "$d $t" +%s 2>/dev/null) ;;
-            *) m=$(date -d "$d $t" +%s 2>/dev/null) ;;
-        esac
+        for form in "${time_forms[@]}"; do
+            case $form in
+                bsd) m=$(date -j -f '%Y-%m-%d %H:%M' "$d $t" +%s 2>/dev/null) ;;
+                gnu) m=$(date -d "$d $t" +%s 2>/dev/null) ;;
+            esac
+            [[ $m =~ $epoch_re ]] && break
+            m=''
+        done
         break
     done 2>/dev/null < "$1"
     if ! [ "${m:-}" -le "$now" ] 2>/dev/null; then

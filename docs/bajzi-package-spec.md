@@ -1271,7 +1271,7 @@ error (a failed sidecar write included) and on a missing `session_id` with no `O
 derivation in `handoff-load.sh` and the skill is unchanged. Tests: `handoff-guard.test.js` (temp dirs only).
 
 **handoff-load.sh startup cost**: the SessionStart timeout is 10 seconds. With a branch or own-pane
-file, at most six external launches regardless of sibling count: `git symbolic-ref`, a clock fallback
+file, at most six external launches on the normal GNU path regardless of sibling count: `git symbolic-ref`, a clock fallback
 on older Bash, date parsing and/or mtime lookup, one `find` for newer siblings, and one byte-oriented
 `awk` for prompt, body and JSON. Bash builtins derive the slug and scan sidecars. After 4 elapsed
 seconds (`HANDOFF_BUDGET_SECONDS`, set to 0 to force the fallback), skip the newer-sibling check
@@ -1292,9 +1292,10 @@ and say to keep writing the loaded file. The note is outside the body cap; the s
 from newer-sibling warnings. Otherwise selection is unchanged, including legacy and lone-sibling paths.
 
 **handoff-load.sh staleness**: the age comes from the leading `YYYY-MM-DD[ HH:MM]` of the handover's
-`Updated:` line (any ` · Task: ...` tail ignored; GNU `date -d`, else BSD `date -j -f`); a missing,
-unparsable or future date falls back to the file mtime (GNU `date -r` or BSD `stat`; `HANDOFF_NOW` epoch overrides "now", tests
-only). Older than `HANDOFF_STALE_DAYS` (default 3) days -> `additionalContext` starts with a
+`Updated:` line (any ` · Task: ...` tail ignored; GNU `date -d` or BSD `date -j -f`); a missing,
+unparsable or future date falls back to the file mtime (GNU `date -r` or BSD `stat`). Both lookups
+try the platform's likely form first, then the other if the epoch is not a plain decimal integer.
+`HANDOFF_NOW` overrides "now" for tests only. Older than `HANDOFF_STALE_DAYS` (default 3) days -> `additionalContext` starts with a
 `STALE HANDOFF: last updated <n> days ago (<date>) ...` banner (before "The contents of ...", never
 cut by the size cap below) and the `systemMessage` age text ends with `STALE`. Any date failure: no
 banner, valid JSON, exit 0. The age text and the banner share one age calculation.

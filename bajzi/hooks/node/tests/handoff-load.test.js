@@ -48,6 +48,25 @@ test('10-day-old Updated: with Task tail and fresh mtime -> banner first', () =>
   assert.match(r.ctx.split('\n')[0], /^STALE HANDOFF: .*\b(9|10) days/);
   assert.ok(r.sys.includes('STALE'));
 });
+test('Darwin with GNU tools: parse Updated and load a recent lone sibling', async (t) => {
+  const { d, dir, env, load } = fixture(t);
+  for (const cmd of ['date', 'stat']) {
+    const r = spawnSync('bash', ['-c', `${cmd} --version`], { encoding: 'utf8', env });
+    if (!r.stdout.includes('GNU coreutils')) return t.skip('requires GNU date and stat');
+  }
+  env.BASH_ENV = path.join(d, 'darwin.sh');
+  fs.writeFileSync(env.BASH_ENV, 'OSTYPE=darwin\n');
+  env.TZ = 'UTC';
+  await t.test('fresh branch file with old Updated gets the stale banner', () => {
+    fs.writeFileSync(path.join(dir, 'feat-x.md'), `Updated: ${dayStr(-10)} 00:00\nbody\n`);
+    assert.match(load().ctx, /^STALE HANDOFF: last updated 10 days/);
+  });
+  await t.test('recent lone sibling loads by mtime', () => {
+    fs.unlinkSync(path.join(dir, 'feat-x.md'));
+    fs.writeFileSync(path.join(dir, 'other.md'), 'sibling body\n');
+    assert.match(load().ctx, /sibling body/);
+  });
+});
 test('no Updated: + 10-day-old mtime -> banner', () => {
   const r = run('body\n', { ageDays: 10 });
   assert.match(r.ctx.split('\n')[0], /^STALE HANDOFF: last updated 10 days/);
