@@ -14,8 +14,9 @@ If a `CTX-HARD ...` line is in your context, the guard now allows almost nothing
 branch (skip "Where the file goes", the directory step and the gitignore check; the app creates the
 directory and ignores it):
 
-- The line names the absolute target `<root>/runtime/handoff/<slug>.md`: Write that path verbatim.
-- No CTX-HARD line (the hook is absent, or you only expect the limit): run this ONE command,
+- If the SessionStart note says to keep writing the loaded file, Write that file instead of the branch file.
+- Otherwise, if CTX-HARD names `<root>/runtime/handoff/<slug>.md`, Write that path verbatim.
+- Otherwise (no CTX-HARD line), run this ONE command,
   then slugify its output by the slug rule below (an empty output or a failure is `default`, never
   `git rev-parse --abbrev-ref`) and Write `runtime/handoff/<slug>.md`:
 
@@ -59,9 +60,10 @@ echo "$slug"
 Not a repo, detached HEAD, git missing, or the "dubious ownership" error on a root-owned repo —
 all of them give `default`. That is correct, do not try to work around it with sudo.
 
-**Migration:** if `runtime/HANDOFF.md` (the old single-file path) exists, MOVE it to
-`runtime/handoff/<slug>.md` as part of this write — `git mv` if it is tracked, otherwise `mv`.
-The hook still reads the old path, so nothing breaks if you skip it, but do not leave both.
+**Migration:** If the SessionStart note says to keep writing the loaded file, leave
+`runtime/HANDOFF.md` where it is. Otherwise, if it exists, MOVE it to `runtime/handoff/<slug>.md`
+as part of this write — `git mv` if it is tracked, otherwise `mv`.
+
 Write topic notes (`runtime/handoff/<topic>.md`) BEFORE the handoff and list every note it relies on.
 
 **Directory and gitignore (first write):** handovers are session scratch and must never be
