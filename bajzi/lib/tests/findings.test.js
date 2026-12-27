@@ -1347,6 +1347,56 @@ test('FC copy fixer: round 2 STOP points to r2 even when called on r1', () => {
   } finally { t.rm(); }
 });
 
+function stoppedWithoutRetry(r, reason) {
+  assert.strictEqual(r.status, 3, r.stderr);
+  assert.match(r.stderr, reason);
+  assert.doesNotMatch(r.stderr, /bajzi-authorize|--owner/);
+}
+
+for (const round of [2, 1]) {
+  test(`FC copy fixer: no owner retry on r${round} when r3 exists`, () => {
+    const t = amyRepo();
+    try {
+      t.w('runtime/findings/s42-r1.md', R1);
+      t.w(thirdFile, thirdText);
+      stoppedWithoutRetry(t.run('copy', 'fixer', `runtime/findings/s42-r${round}.md`), /round 3 was already run/);
+    } finally { t.rm(); }
+  });
+}
+
+test('FC copy fixer: no owner retry for a capped twin when its own r3 exists', () => {
+  const t = twinRepo();
+  try {
+    t.cap('y', `${t.c0}..${t.c2}`); t.r1('x', `${t.c0}..${t.c2}`);
+    t.w('runtime/findings/x-r3.md', thirdText.replace('s42', 'x'));
+    stoppedWithoutRetry(fixerCopy(t, 'x'), /round 3 was already run/);
+  } finally { t.rm(); }
+});
+
+test('FC copy fixer: no owner retry for an invalid slice id or a missing or mismatched r2 target', () => {
+  const t = cliRepo('round-target-');
+  try {
+    const file = 'runtime/findings/s42-r2.md';
+    const second = r2([['F1', 'major', 'open']]);
+    t.w('runtime/findings/alias.md', second);
+    stoppedWithoutRetry(t.run('copy', 'fixer', 'runtime/findings/alias.md'), /s42-r2\.md/);
+    t.w(file, second.replace('s42', 'other'));
+    t.w('runtime/findings/s42-r1.md', R1);
+    stoppedWithoutRetry(fixerCopy(t, 's42'), /s42-r2\.md/);
+    t.w(file, second.replace('s42', 'BAD'));
+    stoppedWithoutRetry(t.run('copy', 'fixer', file), /slice id/);
+  } finally { t.rm(); }
+});
+
+test('FC copy fixer: no owner retry for a misnamed capped twin', () => {
+  const t = twinRepo();
+  try {
+    t.cap('y', `${t.c0}..${t.c2}`); t.r1('x', `${t.c0}..${t.c2}`);
+    t.fs.renameSync(t.path.join(t.d, 'runtime/findings/x-r1.md'), t.path.join(t.d, 'runtime/findings/alias-r1.md'));
+    stoppedWithoutRetry(fixerCopy(t, 'alias'), /x-r1\.md/);
+  } finally { t.rm(); }
+});
+
 test('FC copy fixer: a new slice id re-covering a capped slice range on the same line -> exit 3 naming it', () => {
   const t = twinRepo();
   try {

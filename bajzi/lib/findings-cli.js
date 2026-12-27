@@ -435,10 +435,26 @@ acceptance: ${s.acceptance}`);
     const dir = path.posix.dirname(fwd(file));
     const r2 = path.posix.join(dir, `${doc.slice}-r2.md`);
     const round3 = flag && doc.round === 2;
-    const ownerHint = (marker, target) => `On a new owner card, put "bajzi-authorize ${marker} ${doc.slice}" in the text of exactly one option; do not recommend it. After the owner chooses it directly, run copy fixer "${target}" --owner <card id>.`;
+    const r3 = path.posix.join(dir, `${doc.slice}-r3.md`);
+    const alreadyRun = `${doc.slice}-r3.md exists; round 3 was already run`;
+    function ownerHint(marker, target) {
+      if (fs.existsSync(r3)) return alreadyRun;
+      if (!ID_RE.test(doc.slice)) return 'Invalid slice id.';
+      if (marker === 'twin' && path.posix.basename(target) !== `${doc.slice}-r1.md`) return `File name must be ${doc.slice}-r1.md.`;
+      // A retry can point at a different file. Never let a bad target change this STOP's exit code.
+      if (marker === 'round3' && (doc.round !== 2 || target !== fwd(file))) {
+        const reason = `Expected a valid round-2 findings file for ${doc.slice} at ${target}.`;
+        try {
+          const v = F.validate(read(target));
+          if (!v.ok || v.doc.kind !== 'findings' || v.doc.slice !== doc.slice || v.doc.round !== 2) return reason;
+        } catch { return reason; }
+      }
+      const intro = marker === 'round3' ? 'Round 3 needs owner or Amy authorisation. ' : '';
+      return `${intro}On a new owner card, put "bajzi-authorize ${marker} ${doc.slice}" in the text of exactly one option; do not recommend it. After the owner chooses it directly, run copy fixer "${target}" --owner <card id>.`;
+    }
     // An owner twin unlock never reopens a slice that already reached round 2.
     if (!round3 && doc.kind === 'findings' && (doc.round === 2 || fs.existsSync(r2))) {
-      die(3, `STOP: round 2 was the last skill round${doc.round === 2 ? '' : ` (${r2} exists)`}; close routes open findings. Round 3 needs owner or Amy authorisation. ${ownerHint('round3', r2)}`);
+      die(3, `STOP: round 2 was the last skill round${doc.round === 2 ? '' : ` (${r2} exists)`}; close routes open findings. ${ownerHint('round3', r2)}`);
     }
     const rows = flag ? ledgerRows(file) : [];
     if (flag) {
@@ -446,7 +462,7 @@ acceptance: ${s.acceptance}`);
       checkId(doc.slice);
       const name = `${doc.slice}-r${doc.round}.md`;
       if (path.posix.basename(fwd(file)) !== name) die(2, `${file}: name must be ${name}`);
-      if (fs.existsSync(path.posix.join(dir, `${doc.slice}-r3.md`))) die(3, `STOP: ${doc.slice}-r3.md exists; round 3 was already run`);
+      if (fs.existsSync(r3)) die(3, `STOP: ${alreadyRun}`);
       if (rows.some((r) => r[2] === id)) die(3, 'STOP: this authorisation was already used');
       // An owner card overrides the per-slice cap; ids stay single use.
       if (flag !== '--owner') {
