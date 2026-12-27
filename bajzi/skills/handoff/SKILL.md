@@ -38,8 +38,8 @@ brain note '<one line, no single quote>'
 
 ## Where the file goes
 
-Default: `runtime/handoff/<slug>.md` (create the directory if missing). If SessionStart redirected
-this pane, keep using the loaded file instead, including for the Brain check and opening prompt.
+Default: `runtime/handoff/<slug>.md` (create the directory if missing). If the SessionStart note says to
+keep writing the loaded file, use it instead, including for the Brain check and opening prompt.
 
 `<slug>` is the sanitized current branch name. Derive it with EXACTLY this command — the
 SessionStart hook (`hooks/handoff-load.sh`) derives it the same way, and if the two drift you will
@@ -90,9 +90,9 @@ night-run story session (the runner sets `BAJZI_NIGHT_STORY=1` on its launch), s
 night-named branch is guarded like any other.
 
 On denial with `ORCH_PANE_ID` set, write this pane's own handoff loaded at session start, else
-`runtime/handoff/<ORCH_PANE_ID>.md` if the guard names it. No owner question needed. When another
-pane owns the branch file, SessionStart loads this pane's newest file under 24 hours old by `.owners`
-timestamp whose first line starts with `# HANDOFF`, or the branch file if none qualifies.
+`runtime/handoff/<ORCH_PANE_ID>.md` if the guard names it. No owner question needed. If the branch file is
+missing, unowned or another pane's, SessionStart prefers this pane's newest `# HANDOFF` file
+under 24 hours old by `.owners` timestamp, ahead of the legacy file or siblings.
 Without a pane or a safe alternative, STOP: show the owner the deny text and ask. Delete the sidecar
 only when the owner confirms that session is dead.
 
@@ -215,7 +215,7 @@ Do nothing else.
 - **Claude Code:** the plugin's SessionStart hook automatically loads the handover for the current
   task after `/clear`, `/compact` and `resume`, and prints the suggested prompt. Automatically
   prefilling the input field is not supported — the prompt appears in copyable form.
-  A pane redirect names both files. Without a branch file the hook checks the legacy path, then
+  Without a branch or recent own file the hook checks the legacy path, then
   loads a lone recent sibling with a warning or lists the alternatives.
 - **Cowork:** if hooks are not enabled, the file is still produced; at the start of a new
   conversation the user pastes the suggested prompt, or asks Claude to read

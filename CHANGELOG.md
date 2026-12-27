@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.76.0
+- SessionStart now prefers your pane's recent handoff even when the branch file is missing or its owner is unknown. The note tells you where to save the next handoff.
+
 ## 1.75.2
 - Round 3 and capped-twin refusals now show the exact authorisation text and where to put it on a new owner card. The review and fix skills include a ready-to-paste option. Approval rules are unchanged.
 

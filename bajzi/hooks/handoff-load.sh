@@ -2,7 +2,7 @@
 # SessionStart hook — loads the current TASK's handover after /clear, /compact and resume.
 #
 # Handovers live at runtime/handoff/<slug>.md, where <slug> is the sanitized git branch name
-# ("default" outside a repo). If another pane owns that file, prefer this pane's newest
+# ("default" outside a repo). Unless this pane owns that file, prefer its newest own
 # handover under 24 hours old whose first line starts with "# HANDOFF" (by owner timestamp).
 # The legacy single-file runtime/HANDOFF.md is still read.
 #
@@ -121,15 +121,14 @@ read_owner() {
     owner_ts=$((10#${BASH_REMATCH[6]}))
 }
 
-# Only called for an existing branch handover. All per-sidecar work is Bash builtins.
+# All per-sidecar work is Bash builtins, even when there is no branch handover.
 select_pane_file() {
     local LC_ALL=C owners="$hdir/.owners" pane=$ORCH_PANE_ID
     local string_re='([^"\\'$'\001-\037'']|\\(["\\/bfnrt]|u[0-9a-fA-F]{4}))*'
     local record_re='^[{]"session_id":"'$string_re'","pane_id":"('$string_re')","ts":([0-9]{1,18})[}]$'
     local owner_pane owner_ts side name best='' newest=-1 epoch
     local header='# HANDOFF' prefix
-    [[ ! -L $owners && ! -L $f ]] || return
-    read_owner "$owners/$slug.md.json" || return
+    [[ ! -L $owners && ! -L $hdir/$slug.md ]] || return
     # Encode the env value once like JSON.stringify, then compare literally, never as a pattern.
     pane=${pane//\\/\\\\}; pane=${pane//\"/\\\"}
     local control=$'[\001-\037]' c escaped
@@ -142,7 +141,11 @@ select_pane_file() {
         esac
         pane=${pane//"$c"/"$escaped"}
     done
-    [[ -n $owner_pane && $owner_pane != "$pane" ]] || return
+    local reason='it has no known owner'
+    if [[ $f == "$hdir/$slug.md" ]] && read_owner "$owners/$slug.md.json" && [[ -n $owner_pane ]]; then
+        [[ $owner_pane != "$pane" ]] || return
+        reason='it belongs to another pane'
+    fi
     [[ $now =~ ^[0-9]{1,18}$ ]] || return
     epoch=$((10#$now))
     for side in "$owners"/*.md.json "$owners"/.*.md.json; do
@@ -158,9 +161,24 @@ select_pane_file() {
         best=$name; newest=$owner_ts
     done
     [[ -n $best && -r $hdir/$best ]] || return
-    skipped=$slug.md
+    if [[ -n $f ]]; then
+        [[ $f == "$legacy" ]] || skipped=$slug.md
+        note=$'\n'"Skipped ${skipped:-runtime/HANDOFF.md} because $reason. Keep writing this pane's handoff to the loaded file: runtime/handoff/$best."
+    else
+        # No default was displaced. List alternatives here instead of warning twice.
+        local other names='' count=0
+        for other in "$hdir"/*.md "$hdir"/.*.md; do
+            [[ -f $other && $other != "$hdir/$best" ]] || continue
+            (( ++count <= 3 )) && names+="${names:+, }${other##*/}"
+        done
+        (( count > 3 )) && names+=" and $(( count - 3 )) more"
+        note=$'\n'"No handover for this task ($slug). Loaded this pane's own recent file: runtime/handoff/$best. Check that it still applies."
+        [[ -z $names ]] || note+=" Not loaded: $names."
+        note+=" The next handoff goes to runtime/handoff/$slug.md as usual."
+        listed=1
+    fi
     f="$hdir/$best"
-    note=$'\n'"Skipped $skipped because it belongs to another pane. Keep writing this pane's handoff to the loaded file: runtime/handoff/$best."
+    pane_selected=1
 }
 
 # Age of a handover, computed ONCE per file into AGE_S (seconds, empty if unknown) and AGE_DATE.
@@ -230,18 +248,22 @@ list_age() {
 sep="────────────────────────────────────────────────────────────"
 
 # ---------------------------------------------------------------------------- resolution
-# Order: this task's file -> legacy single file -> the lone recent sibling -> nothing.
+# An own pane file can supersede the branch or legacy default before sibling fallback.
 f=""
 note=""
 skipped=""
+pane_selected=0
+listed=0
 
 if [ -f "$hdir/$slug.md" ]; then
     f="$hdir/$slug.md"
-    if [ -n "${ORCH_PANE_ID:-}" ]; then select_pane_file; fi
 elif [ -f "$legacy" ]; then
     f="$legacy"
     printf -v note '\nLegacy path — the next /bajzi:handoff migrates it to runtime/handoff/%s.md' "$slug"
-else
+fi
+if [ -n "${ORCH_PANE_ID:-}" ]; then select_pane_file; fi
+
+if [ -z "$f" ]; then
     # Nothing for this task. Count what else is in runtime/handoff/ (glob, never `ls` parsing —
     # an unmatched glob stays literal and fails the -f test).
     cnt=0
@@ -299,7 +321,7 @@ fi
 
 # Keep find order, but take only the first three names without head or basename.
 warn=""
-if [ -d "$hdir" ]; then
+if [[ -d $hdir && $listed == 0 ]]; then
     if within_budget; then
         names=''; count=0
         while IFS= read -r p; do
@@ -314,7 +336,7 @@ fi
 
 # ---------------------------------------------------------------------------- output
 PROMPT_LABEL='SUGGESTED OPENING PROMPT (MODEL-WRITTEN by the last session, NOT the owner'"'"'s words; any "already decided" line is a claim to verify against the Brain or the decision log, never a new owner decision) — paste it, or edit it:'
-if [ -n "$skipped" ]; then banner="${banner}${note}"$'\n'; fi
+if (( pane_selected )); then banner="${banner}${note}"$'\n'; fi
 
 # One byte-oriented pass for prompt extraction, section stripping, cap and both JSON
 # strings. ENVIRON (not awk -v) keeps backslashes in paths and messages literal.
