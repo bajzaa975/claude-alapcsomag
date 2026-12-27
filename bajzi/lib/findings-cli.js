@@ -435,9 +435,10 @@ acceptance: ${s.acceptance}`);
     const dir = path.posix.dirname(fwd(file));
     const r2 = path.posix.join(dir, `${doc.slice}-r2.md`);
     const round3 = flag && doc.round === 2;
+    const ownerHint = (marker, target) => `On a new owner card, put "bajzi-authorize ${marker} ${doc.slice}" in the text of exactly one option; do not recommend it. After the owner chooses it directly, run copy fixer "${target}" --owner <card id>.`;
     // An owner twin unlock never reopens a slice that already reached round 2.
     if (!round3 && doc.kind === 'findings' && (doc.round === 2 || fs.existsSync(r2))) {
-      die(3, `STOP: round 2 was the last skill round${doc.round === 2 ? '' : ` (${r2} exists)`}; what is open is routed by close. Round 3 is the owner's call (owner card or Amy authorisation).`);
+      die(3, `STOP: round 2 was the last skill round${doc.round === 2 ? '' : ` (${r2} exists)`}; close routes open findings. Round 3 needs owner or Amy authorisation. ${ownerHint('round3', r2)}`);
     }
     const rows = flag ? ledgerRows(file) : [];
     if (flag) {
@@ -465,7 +466,7 @@ acceptance: ${s.acceptance}`);
       const twin = cappedTwin(file, doc);
       if (flag && !twin) die(3, 'STOP: --owner not needed; no capped twin');
       if (twin && !flag && !ledgerRows(file).some((r) => r[1] === doc.slice && kindOf(r) === 'owner-twin')) {
-        die(3, `STOP: ${doc.slice} re-covers ${twin}'s range and ${twin} had its two rounds; a new round is the owner's call (or an Amy authorisation for ${twin})`);
+        die(3, `STOP: ${doc.slice} re-covers ${twin}'s range and ${twin} had its two rounds. ${ownerHint('twin', fwd(file))}`);
       }
     }
     if (!doc.findings.some((f) => f.severity !== F.TEST_GAP && !done.has(f.id))) return console.log('CLEAN: nothing to fix');

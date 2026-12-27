@@ -1456,6 +1456,8 @@ on 200 and exits 0; any other outcome exits 1 with one reason line (never the to
 
 **Owner (`--owner`).** The asking pane must run the call in its own project (P = Hm), even if another project is registered. Only that pane sees `answer` and `answered_via`. Look up the exact id among its recent cards (20 newest, answered within 24 h); require `status: answered`, no default, and `answered_via` equal to `drawer` or `telegram`, never `session`, `amy` or `accept_all`. Exactly one option must carry the marker for this slice: `bajzi-authorize round3 <slice>` for r2, `bajzi-authorize twin <slice>` for r1. Match whole tokens (neither adjacent character may be a lowercase letter, digit or hyphen), counting both kinds together. The marked letter must not be `recommended` because bulk acceptance by phone can look like a direct answer. Require the exact string `Owner's answer to "<title>": <L>) <option text>` built from the card. A trailing note denies: read it and ask again. No Amy-only screening applies to a direct owner decision.
 
+Marker errors and a recommended marked option require a new card: an answered card cannot be edited. The gate gives the exact marker and its placement. The review and fix skills give a ready-to-paste round-3 option. The unflagged `copy fixer` STOP also shows the `--owner <card id>` retry: use the current slice’s r1 file for a capped twin, but its r2 file and `round3` marker if r2 already exists.
+
 **Amy (`--amy`).** It allows only if `authority === "amy"`, the
 subject is exactly `bajzi-authorize round3 <slice> <project-id>` (the 3-word `bajzi-authorize round3 <slice>` only when R and the home repo share one main checkout; a 4-word subject needs `amy-fetch.js root <P>` (P = the main checkout of R) to exit 0 with `registered === true` and a non-empty string `project` equal to the 4th word, home or sibling), neither the id nor the slice is in the ledger of any worktree of P and no exception applies.
 
@@ -3684,8 +3686,8 @@ Current versions (the `release.test.js` row reads the first line below):
 
 | Release unit | Current version | Where the version lives |
 |---|---|---|
-| bajzi plugin release | 1.75.1 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
-| `bajzi-cowork` variant | 1.75.1 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
+| bajzi plugin release | 1.75.2 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
+| `bajzi-cowork` variant | 1.75.2 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
 | `cache-timer`, `nightrun-pane` mods | 0.1.0 | each mod's own `.claude-plugin/plugin.json` and its marketplace entry |
 Skill descriptions stay short: purpose + trigger phrases only; they load into every session's start-up context.
 

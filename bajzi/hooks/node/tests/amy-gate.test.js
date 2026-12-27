@@ -428,8 +428,10 @@ const ownerCmd = (file = 'runtime/findings/s1-r2.md') => fcCmd(file).replace('--
 const roundMarker = 'bajzi-authorize round3 s1';
 const twinMarker = 'bajzi-authorize twin s1';
 function card(marker = roundMarker, over = {}) {
+  return optionCard(`Allow (${marker})`, over);
+}
+function optionCard(text, over = {}) {
   const title = 'One more round?';
-  const text = `Allow (${marker})`;
   const c = { id: ID, kind: 'question', status: 'answered', default_taken: false, title, recommended: 'A',
     options: [{ letter: 'A', text: 'Stop' }, { letter: 'B', text }], answered_via: 'drawer',
     answer: `Owner's answer to "${title}": B) ${text}`, ...over };
@@ -448,6 +450,25 @@ test('owner: drawer and telegram allow the exact marked answer, including owner-
   }
 });
 
+for (const skill of ['review', 'fix']) {
+  test(`owner: ${skill} ready option requires a direct, non-defaulted, non-recommended choice`, async () => {
+    const md = fs.readFileSync(path.join(NODE_DIR, '../../skills', skill, 'SKILL.md'), 'utf8');
+    const [, option] = md.match(/`([^`\n]+\(bajzi-authorize round3 <slice>\))`/);
+    const text = option.replace('<slice>', 's1');
+    const home = HOME_RUN(repo());
+    optionCard(text);
+    const allowed = await gate(ownerCmd(), home);
+    assert.ifError(allowed.err);
+    assert.strictEqual(allowed.res, null);
+    for (const over of [{ default_taken: true }, { status: 'open', answer: undefined }]) {
+      optionCard(text, over);
+      denied(await gate(ownerCmd(), home), /no direct owner answer/);
+    }
+    optionCard(text, { recommended: 'B' });
+    denied(await gate(ownerCmd(), home), /new card.*bajzi-authorize round3 s1.*must not be recommended/i);
+  });
+}
+
 test('owner: denies a card whose marker option is the recommended one', async () => {
   card(roundMarker, { recommended: 'B', answered_via: 'telegram' });
   denied(await gate(ownerCmd(), HOME_RUN(repo())), /recommended/);
@@ -457,11 +478,11 @@ test('owner: marker for slice s1-t2 does not unlock s1', async () => {
   const home = HOME_RUN(repo());
   for (const marker of [`${roundMarker}-t2`, `x-${roundMarker}`, `${roundMarker}a`, twinMarker, 'unmarked']) {
     card(marker);
-    denied(await gate(ownerCmd(), home), /marker/);
+    denied(await gate(ownerCmd(), home), /marker.*bajzi-authorize round3 s1/);
   }
   for (const second of [roundMarker, twinMarker]) {
     card().options[0].text = second;
-    denied(await gate(ownerCmd(), home), /marker/);
+    denied(await gate(ownerCmd(), home), /marker.*bajzi-authorize round3 s1/);
   }
 });
 
@@ -520,7 +541,7 @@ test('owner: r1 needs twin, r2 needs round3 and the document must match the file
   assert.ifError(allowed.err);
   assert.strictEqual(allowed.res, null);
   card();
-  denied(await gate(ownerCmd(r1), home), /marker/);
+  denied(await gate(ownerCmd(r1), home), /marker.*bajzi-authorize twin s1/);
   fs.writeFileSync(path.join(d, r2), first);
   denied(await gate(ownerCmd(), home), /round-2/);
 });

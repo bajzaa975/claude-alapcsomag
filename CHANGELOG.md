@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.75.2
+- Round 3 and capped-twin refusals now show the exact authorisation text and where to put it on a new owner card. The review and fix skills include a ready-to-paste option. Approval rules are unchanged.
+
 ## 1.75.1
 - SessionStart loads handoffs with fewer processes, making it less likely to time out on busy machines. If time runs short, it still selects your pane’s handoff and tells you which optional checks it skipped.
 

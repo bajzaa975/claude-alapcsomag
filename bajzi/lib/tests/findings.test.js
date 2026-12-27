@@ -1332,6 +1332,21 @@ function twinRepo() {
 }
 const fixerCopy = (t, id) => t.run('copy', 'fixer', `runtime/findings/${id}-r1.md`);
 
+test('FC copy fixer: round 2 STOP points to r2 even when called on r1', () => {
+  const t = cliRepo('round-stop-');
+  try {
+    t.w('runtime/findings/s42-r1.md', R1);
+    t.w('runtime/findings/s42-r2.md', r2([['F1', 'major', 'open']]));
+    for (const round of [2, 1]) {
+      const r = t.run('copy', 'fixer', `runtime/findings/s42-r${round}.md`);
+      assert.strictEqual(r.status, 3);
+      assert.match(r.stderr, /bajzi-authorize round3 s42/);
+      assert.match(r.stderr, /copy fixer "?runtime\/findings\/s42-r2\.md"? --owner <card id>/);
+      assert.doesNotMatch(r.stderr, /bajzi-authorize twin|s42-r1\.md/);
+    }
+  } finally { t.rm(); }
+});
+
 test('FC copy fixer: a new slice id re-covering a capped slice range on the same line -> exit 3 naming it', () => {
   const t = twinRepo();
   try {
@@ -1339,6 +1354,8 @@ test('FC copy fixer: a new slice id re-covering a capped slice range on the same
     const r = fixerCopy(t, 'x');
     assert.strictEqual(r.status, 3, r.stderr);
     assert.match(r.stderr, /re-covers y's range/);
+    assert.match(r.stderr, /bajzi-authorize twin x/);
+    assert.match(r.stderr, /copy fixer "?runtime\/findings\/x-r1\.md"? --owner <card id>/);
     assert.ok(!t.fs.existsSync(t.path.join(t.d, 'runtime/findings/x-r1.fixer.md')));
   } finally { t.rm(); }
 });

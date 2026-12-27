@@ -63,10 +63,12 @@ function checkCard(cards, p) {
   // ID_RE permits only lowercase letters, digits and hyphens; escape the hyphens explicitly.
   const marker = new RegExp(`(?<![a-z0-9-])bajzi-authorize (round3|twin) ${p.slice.replace(/-/g, '\\x2d')}(?![a-z0-9-])`, 'g');
   const marked = options.flatMap((o) => Array.from(o.text.matchAll(marker), (m) => ({ option: o, kind: m[1] })));
-  if (marked.length !== 1 || marked[0].kind !== (p.round === 2 ? 'round3' : 'twin')) return no('expected one matching marker for this slice and round');
+  const kind = p.round === 2 ? 'round3' : 'twin';
+  const retry = `send a new card: put the marker "bajzi-authorize ${kind} ${p.slice}" in the text of exactly one option; it must not be recommended`;
+  if (marked.length !== 1 || marked[0].kind !== kind) return no(retry);
   const { letter, text } = marked[0].option;
   // Telegram bulk acceptance can also be recorded as a telegram answer.
-  if (card.recommended === letter) return no('the marked option must not be recommended');
+  if (card.recommended === letter) return no(retry);
   const expected = `Owner's answer to "${title}": ${letter}) ${text}`;
   if (answer === expected) return null;
   return no(answer.startsWith(expected) ? 'the owner added a note; read it and ask again' : 'the owner did not choose the marked option');
