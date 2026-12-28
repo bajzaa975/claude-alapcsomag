@@ -31,17 +31,96 @@ function due(host = os.hostname(), now = Date.now()) {
   if (!s.checked || now - s.checked >= 4 * HOUR) jobs.push('check');
   return jobs;
 }
-function takeLock(lock) {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try { fs.writeFileSync(lock, String(Date.now()), { flag: 'wx' }); return true; }
-    catch (e) {
-      if (e.code !== 'EEXIST') throw e;
-      try {
-        if (attempt || Date.now() - fs.statSync(lock).mtimeMs < HOUR) return false;
-        fs.unlinkSync(lock);
-      } catch (err) { if (err.code !== 'ENOENT') throw err; }
-    }
+// Everything an owner card says, in both languages; `card_language` in balance.json picks one ("en" unless it is "hu").
+const DISPLAY = { claude: 'Claude', gpt: 'GPT', glm: 'GLM' }, ORDER = ['claude', 'gpt', 'glm'];
+const TEXT = {
+  en: {
+    lang: 'en', weekly: 'Weekly usage summary', yes: 'Yes, I agree (only noted)', no: 'No (only noted)',
+    intro: 'This is the weekly usage summary. It only reports: nothing was changed.',
+    why: 'The answer is only written down; nothing changes by itself.',
+    info: 'This is information only; no answer is needed.',
+    note: 'The answer is only written down: Yes or No switches nothing by itself, and answering is optional.',
+    ask: 'Write in English.',
+    warn: n => `${n}: the weekly allowance may run out`,
+    used: (n, pct) => `${n}: ${pct} of the weekly allowance is used.`,
+    unknown: n => `${n}: how much is left is not known.`,
+    expected: pct => `It is expected to reach ${pct} by the reset.`,
+    lasts: 'At this rate it lasts until the reset.',
+    runsOut: (day, date) => `At this rate it runs out on day ${day} of the period (${date}), before the reset.`,
+    hits: n => `It hit the 5-hour limit ${n} ${n === 1 ? 'time' : 'times'}.`,
+    ranOut: 'The weekly allowance already ran out.',
+    resets: when => `It resets on ${when}.`,
+    reset: when => `It reset on ${when}.`,
+    top: names => `Most used by: ${names}.`,
+    missing: names => `Data is missing from these computers: ${names}. The real use may therefore be higher.`,
+    percentages: names => `To add exact percentages, look up on the provider's own page how much of the weekly allowance is already used (${names}), and write it in the answer like this: glm 40 gpt 90. The number is the percent of the weekly allowance already used.`,
+  },
+  hu: {
+    lang: 'hu', weekly: 'Heti használati összesítő', yes: 'Igen, egyetértek (csak feljegyzem)', no: 'Nem (csak feljegyzem)',
+    intro: 'Ez a heti használati összesítő. Csak beszámol, semmit nem változtat.',
+    why: 'A választ csak feljegyezzük; magától semmi nem változik.',
+    info: 'Ez csak tájékoztatás, válasz nem kell.',
+    note: 'A választ csak feljegyezzük: az Igen vagy Nem magától semmit nem kapcsol át, válaszolni nem kötelező.',
+    ask: 'Írj magyarul.',
+    warn: n => `${n}: elfogyhat a heti keret`,
+    used: (n, pct) => `${n}: a heti keret ${pct}-a fogyott el.`,
+    unknown: n => `${n}: nem ismert, mennyi keret maradt.`,
+    expected: pct => `Visszaálláskor várhatóan ${pct} lesz.`,
+    lasts: 'Ezzel a tempóval kitart a visszaállásig.',
+    runsOut: (day, date) => `Ezzel a tempóval a ${day}. napon (${date}) elfogy, a visszaállás előtt.`,
+    hits: n => `${n} alkalommal érte el az 5 órás limitet.`,
+    ranOut: 'A heti keret már elfogyott.',
+    resets: when => `A keret újra teljes lesz ${when}.`,
+    reset: when => `A keret ${when} lett újra teljes.`,
+    top: names => `Legtöbbet használt projektek: ${names}.`,
+    missing: names => `Hiányzik az adat ezekről a gépekről: ${names}. A valós használat ezért magasabb lehet.`,
+    percentages: names => `Ha pontos százalékokat is megadna, a szolgáltató saját oldalán nézze meg, a heti keret mennyi fogyott el (${names}), és írja a válaszba így: glm 40 gpt 90. A szám a már felhasznált heti keret százaléka.`,
+  },
+};
+const language = cfg => TEXT[cfg.card_language === 'hu' ? 'hu' : 'en'];
+
+// A time for a person: the weekday and the day in the card zone, with HH:MM unless `time` is false. Never ISO.
+function when(t, T, time = true) {
+  const v = Object.fromEntries(new Intl.DateTimeFormat(T.lang, { timeZone: zone, weekday: 'long', day: 'numeric', month: 'long',
+    ...(time ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}) }).formatToParts(t).map(p => [p.type, p.value]));
+  const day = T.lang === 'hu' ? `${v.month} ${v.day}.` : `${v.day} ${v.month}`;
+  return `${v.weekday}, ${day}${time ? (T.lang === 'hu' ? `, ${v.hour}:${v.minute}-kor` : ` at ${v.hour}:${v.minute}`) : ''}`;
+}
+// A store the data is missing from: the VM label carries its date since as ISO.
+const computer = (label, T) => label.replace(/^VM since (\d{4})-(\d\d)-(\d\d)$/, (m, y, mo, d) => `VM (${when(Date.UTC(y, mo - 1, d, 12), T, false)})`);
+
+// One provider in plain words; only what is known is said. `span` is its period: start, and whether it is over.
+function providerText(cfg, p, b, span) {
+  const T = language(cfg), a = b.pace, out = [], name = DISPLAY[p] || p, events = b.limit_events;
+  const pct = v => (Number.isFinite(v) ? `${Math.round(v)}%` : null);
+  const used = pct(a.meter), projected = pct(a.projected), reset = Date.parse(a.reset);
+  const hits = events.filter(e => e.window === '5h').length, ranOut = events.some(e => e.window === 'period');
+  out.push(used ? T.used(name, used) : T.unknown(name));
+  if (projected) out.push(T.expected(projected));
+  // Day N of the period is [start + (N - 1) days, start + N days): it runs out before the reset only while N fits the
+  // period. Once it ran out, that is said instead of a rate.
+  if (!ranOut) {
+    if (a.day && span.since + a.day * DAY <= reset) out.push(T.runsOut(a.day, when(span.since + (a.day - 1) * DAY, T, false)));
+    else if (projected) out.push(T.lasts);
   }
+  if (hits) out.push(T.hits(hits));
+  if (ranOut) out.push(T.ranOut);
+  out.push(span.closed ? T.reset(when(reset, T)) : T.resets(when(reset, T)));
+  const projects = new Map();
+  for (const u of b.users) projects.set(u.project, (projects.get(u.project) || 0) + size(u.tokens));
+  const top = [...projects].sort((x, y) => y[1] - x[1]).slice(0, 3).map(x => x[0]);
+  if (top.length) out.push(T.top(top.join(', ')));
+  return out.join(' ');
+}
+
+// The weekly card: what happened per provider, what is missing, the assessment, what an answer does, how to give
+// percentages. routing-status.md keeps the technical report; the card repeats none of its numbers.
+function weeklyCard(cfg, report, assessment) {
+  const T = language(cfg), providers = Object.keys(report.blocks), order = ORDER.filter(p => providers.includes(p)).concat(providers.filter(p => !ORDER.includes(p)));
+  const missing = [...new Set(providers.flatMap(p => report.blocks[p].pace.missing || []))];
+  return [T.intro, '', ...order.map(p => providerText(cfg, p, report.blocks[p], report.spans[p])),
+    ...(missing.length ? ['', T.missing(missing.map(l => computer(l, T)).join(', '))] : []),
+    '', assessment, '', T.note, ...(report.ask.length ? ['', T.percentages(report.ask.join(', '))] : [])].join('\n');
 }
 function history(now, trim) {
   const f = file('meter-history.jsonl'), rows = [];
@@ -57,15 +136,20 @@ function history(now, trim) {
   return rows;
 }
 async function snapshot(cfg, now, anchor, weekly, merged) {
-  const samples = history(now, weekly), blocks = {}, ask = [], numbers = {};
+  const samples = history(now, weekly), blocks = {}, ask = [], numbers = {}, spans = {}, providers = Object.keys(cfg.schedule);
   const lines = ['# Routing balance — ' + iso(now), ...merged.issues];
-  for (const p of Object.keys(cfg.schedule)) {
+  for (const p of providers) {
     const reset = p === 'claude' && samples.filter(r => r.ts * 1000 <= anchor && r.seven_reset * 1000 > anchor).at(-1)?.seven_reset * 1000;
-    const { start, end } = balance.period(p, anchor, cfg, reset);
-    const closed = now >= end, until = closed ? end - 1 : now;
+    const { start, end } = balance.period(p, anchor, cfg, reset), closed = now >= end;
+    spans[p] = { since: start, until: closed ? end - 1 : now, closed, end };
+  }
+  // One walk of the transcript stores for every provider period; each report then reads its own ready scan result.
+  const scans = await balance.accountScans(cfg, providers.map(p => spans[p]));
+  for (const [i, p] of providers.entries()) {
+    const { since: start, until, closed, end } = spans[p];
     if (!closed && p !== 'claude') ask.push(p);
-    // Only compute pace for this period, avoiding unrelated provider rescans.
-    const data = await balance.report({ since: start, until, merged, cfg: { ...cfg, schedule: { [p]: cfg.schedule[p] } } });
+    // Only compute pace for this period.
+    const data = await balance.report({ since: start, until, merged, cfg: { ...cfg, schedule: { [p]: cfg.schedule[p] } }, scanned: scans[i] });
     const b = blocks[p] = data.providers[p], a = b.pace;
     const used = size(b.measured.tokens);
     const users = new Map();
@@ -84,15 +168,19 @@ async function snapshot(cfg, now, anchor, weekly, merged) {
     numbers[p] = { messages: b.msgs, used, points, meter: a.meter, projected: a.projected,
       limits: b.limit_events.length, period: +a.ran_out, top: top.map(x => x[1]) };
   }
-  return { text: lines.join('\n'), blocks, ask, numbers };
+  return { text: lines.join('\n'), blocks, ask, numbers, spans };
 }
 function execute(...args) {
   const task = require('node:util').promisify(execFile)(...args);
   task.child.stdin?.end();
   return task;
 }
-async function assess(numbers, runner) {
-  const prompt = 'Assess subscription pace in 3-5 plain sentences. End with exactly one yes/no suggestion as a question on its own line.\n' +
+// The assessment is written in the card language, for a reader who is not technical. It gets numeric aggregates only:
+// no project names and no transcript text.
+async function assess(numbers, runner, T) {
+  const prompt = `${T.ask} Explain these weekly subscription usage numbers for someone who is not technical: 3-5 short sentences, ` +
+    'no token counts, say what the numbers mean in practice. End with exactly one yes/no question on its own line that says ' +
+    'concretely what would change and why.\n' +
     'measured counts only usage at or after the measurement start, so 0 means no measured usage in this window, not missing tracking.\n';
   const env = { ...process.env, BAJZI_BALANCE_SKIP: '1' };
   delete env.CLAUDECODE;
@@ -110,9 +198,9 @@ async function assess(numbers, runner) {
     return `assessment unavailable (${reason})`;
   }
 }
-function card(id, title, question, why, ask = false) {
+function card(T, id, title, question, why, ask = false) {
   return { id, kind: ask ? 'question' : 'info', title: title.slice(0, 80), question, why,
-    options: ask ? [{ letter: 'A', text: 'Yes' }, { letter: 'B', text: 'No' }] : [],
+    options: ask ? [{ letter: 'A', text: T.yes }, { letter: 'B', text: T.no }] : [],
     recommended: ask ? 'B' : null, blocking: false, source: { label: 'routing-balance' } };
 }
 function flush(cfg, s) {
@@ -140,8 +228,9 @@ async function answers(cfg, s, now, merged) {
       try { console.log(await balance.recordReading(p, +value, Number.isFinite(at) ? at : now, q.asked, merged)); }
       catch (e) { console.log(e.message); }
     }
-    const choice = answer.match(/^(yes|no|a|b)\b/i)?.[1];
-    if (choice) atomic(status(), read(status()) + `\n${id}: ${/^(yes|a)$/i.test(choice) ? 'Yes' : 'No'}\n`);
+    // A letter, Yes/No, or the beginning of the option text in either card language.
+    const choice = answer.match(/^(yes|no|igen|nem|a|b)\b/i)?.[1];
+    if (choice) atomic(status(), read(status()) + `\n${id}: ${/^(yes|a|igen)$/i.test(choice) ? 'Yes' : 'No'}\n`);
     delete s.questions[id];
     delete s.pending[id];
   }
@@ -154,7 +243,8 @@ async function run(job, { host = os.hostname(), now = Date.now(), runner = execu
     return;
   }
   const lock = file('balance-run.lock');
-  if (!takeLock(lock)) return;
+  if (!sync.takeLock(lock)) return;   // the daily job may hold it: this job simply waits for its next start
+  const stop = sync.timeLimit(), T = language(cfg);
   try {
     if (catchUp && !due(host, now).includes(job)) return;
     const merged = await sync.merge({ host, now });
@@ -164,13 +254,12 @@ async function run(job, { host = os.hostname(), now = Date.now(), runner = execu
     const report = await snapshot(cfg, now, anchor, weekly, merged);
     if (weekly) {
       const id = `balance-all-${anchor}-weekly`;
-      const assessment = await assess(report.numbers, runner);
+      const assessment = await assess(report.numbers, runner, T);
       const prior = decisions(read(status()));
       const text = [report.text, '', assessment, ...prior, ''].join('\n');
       atomic(status(), text);
       if (s.week !== anchor) {
-        const meters = report.ask.length ? `\nOptional: current meters (${report.ask.join(', ')})? asked: ${iso(now)}` : '';
-        s.pending[id] = card(id, 'Weekly routing balance', text + meters, 'Record only; no automatic routing changes.', true);
+        s.pending[id] = card(T, id, T.weekly, weeklyCard(cfg, report, assessment), T.why, true);
         s.questions[id] = { asked: now, ask: report.ask };
       }
       s.week = anchor;
@@ -178,7 +267,7 @@ async function run(job, { host = os.hostname(), now = Date.now(), runner = execu
       for (const [p, b] of Object.entries(report.blocks)) {
         const id = `balance-${p}-${Date.parse(b.pace.reset)}-warning`;
         if (!b.pace.warn || s.warnings[p] === id) continue;
-        s.pending[id] = card(id, `${p} subscription warning`, balance.format({ providers: { [p]: b } }), `Reset: ${b.pace.reset}`);
+        s.pending[id] = card(T, id, T.warn(DISPLAY[p] || p), providerText(cfg, p, b, report.spans[p]), T.info);
         s.warnings[p] = id;
       }
       s.checked = now;
@@ -189,7 +278,7 @@ async function run(job, { host = os.hostname(), now = Date.now(), runner = execu
       atomic(status(), [weeklyText, ...decisions(checkText), '<!-- check -->', report.text].join('\n'));
     }
     atomic(stateFile(), JSON.stringify(s));
-  } finally { fs.rmSync(lock, { force: true }); }
+  } finally { stop(); fs.rmSync(lock, { force: true }); }
 }
 function install({ env = process.env, exec = execFileSync } = {}) {
   const router = path.resolve(__dirname, '../bin/cc-router.js');
@@ -208,4 +297,4 @@ function install({ env = process.env, exec = execFileSync } = {}) {
     ...['weekly', 'check'].map(job => `Register-ScheduledTask -TaskName bajzi-balance-${job} -Action (New-ScheduledTaskAction -Execute wsl.exe -Argument '${args} --balance-${job}') -Trigger $${job} -Force`)].join('\n');
   exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { stdio: 'inherit' });
 }
-module.exports = { run, due, install, configPath: () => file('balance.json') };
+module.exports = { run, due, snapshot, providerText, install, configPath: () => file('balance.json') };

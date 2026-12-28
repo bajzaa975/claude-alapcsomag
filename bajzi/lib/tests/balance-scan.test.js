@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { PROVIDERS, KIND_LABEL, providerOf, classifyLimit, kindOf, scan } = require('../balance-scan');
+const { PROVIDERS, KIND_LABEL, providerOf, classifyLimit, kindOf, scan, scanWindows } = require('../balance-scan');
 
 // Every fixture is built in a temp dir at run time. The limit texts are the real wordings with a made-up hash and
 // date. T0 is 16:00 in Beijing on a summer day: a z.ai reset time is written in Beijing time, 8 hours ahead of UTC.
@@ -267,4 +267,45 @@ test('scan: a root that is not a readable directory is counted, a bad argument t
   for (const bad of [{ roots: f.a }, { since: at(0) }, { roots: [], since: 'yesterday' }, { roots: [], since: at(0), until: 'soon' }, { roots: [], since: at(0), measure_start: 'x' }, {}]) {
     await assert.rejects(scan(bad), /scan: /, JSON.stringify(bad));
   }
+});
+
+test('scanWindows: one walk, every window exactly what its own scan returns', async (t) => {
+  const f = stores(t);
+  const late = put(f.a, '-late/s8.jsonl', [msg('glm-5.4', 45, [5, 5, 0, 0], { cwd: path.join(f.root, 'late'), entrypoint: 'sdk-cli' })]);
+  fs.utimesSync(late, new Date(at(30)), new Date(at(30)));   // not older than one window's start, older than a later one's
+  // One request id written twice with two timestamps, in two windows.
+  const first = msg('glm-5.4', 10, [5, 5, 0, 0], { cwd: path.join(f.root, 'late-copy'), entrypoint: 'sdk-cli' });
+  put(f.b, '-late-copy/s9.jsonl', [first, { ...again(first), timestamp: at(130) }]);
+  const roots = [...f.roots, path.join(f.root, 'not-mounted')];
+  const windows = [WINDOW, WINDOW,                                          // the same window twice
+    { since: at(30), until: null, measure_start: at(30) },                   // overlapping, open
+    { since: at(120), until: at(180), measure_start: null },                 // adjacent to the first
+    { since: at(-60), until: at(-15), measure_start: at(-60) },              // another start, no overlap
+    { since: at(40), until: at(121), measure_start: at(40) },                // starts after the late file's mtime
+    { since: new Date(at(10)), until: new Date(at(11)), measure_start: T0 }, // a Date and a number are times too
+    { since: at(-15), until: at(180), measure_start: at(10) }];              // holds both timestamps of the request id
+  const both = await scanWindows({ roots, windows });
+  assert.deepStrictEqual(both, await Promise.all(windows.map((w) => scan({ roots, ...w }))));
+  const msgs = (r, project) => r.providers.glm.users.filter((u) => u.project === project).map((u) => u.msgs);
+  assert.deepStrictEqual([msgs(both[0], 'late'), msgs(both[5], 'late')], [[1], []]);            // seen by its own windows only
+  assert.deepStrictEqual([both[0].files, both[2].files, both[5].files], [14, 14, 13]);
+  // The same request id counts once inside a window, and once more in the other window that holds its second record.
+  assert.deepStrictEqual([0, 3, 7].map((i) => msgs(both[i], 'late-copy')), [[1], [1], [1]]);
+  assert.deepStrictEqual(both.map((r) => [r.missing_roots, r.missing_indices]), windows.map(() => [1, [2]]));
+});
+
+test('scanWindows: every transcript is opened once for all windows; a bad argument throws', async (t) => {
+  const f = stores(t), opened = [], eachLine = require('../usage').eachLine;
+  t.mock.method(require('../usage'), 'eachLine', (file, fn) => { opened.push(file); return eachLine(file, fn); });
+  const windows = [WINDOW, { since: at(30), until: at(125), measure_start: null }, { since: at(-15), until: at(45), measure_start: at(10) }];
+  const both = await scanWindows({ roots: f.roots, windows }), one = opened.length;
+  assert.deepStrictEqual(both, await Promise.all(windows.map((w) => scan({ roots: f.roots, ...w }))));
+  assert.deepStrictEqual([one, new Set(opened.slice(0, one)).size, both[0].files], [12, 12, 12]);   // three separate scans: 36
+  assert.equal(opened.length, 48);
+  for (const bad of [{ roots: [] }, { roots: [], windows: null }, { roots: [], windows: [null] }, { roots: [], windows: [{ since: 'x' }] },
+    { roots: [], windows: [{ since: at(0), until: 'soon' }] }, { roots: [], windows: [{ since: at(0), measure_start: 'x' }] }]) {
+    await assert.rejects(scanWindows(bad), /scanWindows: /, JSON.stringify(bad));
+  }
+  await assert.rejects(scanWindows({ windows: [] }), /scanWindows: roots/);
+  assert.deepStrictEqual(await scanWindows({ roots: [], windows: [] }), []);
 });

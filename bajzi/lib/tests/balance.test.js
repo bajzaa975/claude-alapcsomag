@@ -87,6 +87,16 @@ test('missing stores suppress the projection but not the reference', () => {
   assert.doesNotMatch(text, /no reference yet/);
 });
 
+test('a report given a ready scan of its window equals one that scans the window itself', async t => {
+  const f = fixture(t), cfg = B.config(), scan = (w) => require('../balance-scan').scan({ roots: B.roots(cfg), ...w, measure_start: cfg.measure_start });
+  f.usage(start + hour); f.usage(start + 3 * hour, true);
+  const windows = await B.accountScans(cfg, [{ since: start, until: start + 4 * hour }, { since: start + 2 * hour, until: null }]);
+  assert.deepEqual(windows, await Promise.all([{ since: start, until: start + 4 * hour }, { since: start + 2 * hour }].map(scan)));
+  assert.deepEqual(windows.map(w => w.files), [1, 1]);
+  const data = await B.report({ since: start, until: start + 4 * hour, scanned: windows[0] });
+  assert.deepEqual(data.providers, (await f.report(start + 4 * hour)).providers);
+});
+
 test('historical usage still renders without a schedule, projection or warning', async t => {
   const f = fixture(t); f.usage(start + hour, false, 'kimi-k3');
   const data = await f.report(start + 2 * hour);

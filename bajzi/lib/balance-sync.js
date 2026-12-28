@@ -6,7 +6,7 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { config, roots } = require('./balance');
-const { scan, PROVIDERS } = require('./balance-scan');
+const { scanWindows, PROVIDERS } = require('./balance-scan');
 
 const HOUR = 3600000, DAY = 24 * HOUR, MAX_BYTES = 1024 * 1024, MAX_FILES = 64;
 const dir = () => path.join(process.env.BAJZI_METER_DIR || path.join(os.homedir(), '.claude', 'bajzi'), 'balance');
@@ -16,6 +16,7 @@ const validHost = h => typeof h === 'string' && h.length <= 120 && /^[A-Za-z0-9.
   !h.startsWith('-') && !/^\.*$/.test(h) && !/^(?:0x[\da-f]+|\d+)(?:\.(?:0x[\da-f]+|\d+))*\.?$/i.test(h);
 const stateDir = host => path.join(dir(), `.sync-${host}`);
 const marker = (host, now) => path.join(stateDir(host), dateOf(now) + '.started');
+const finished = (host, now) => path.join(stateDir(host), dateOf(now) + '.done');
 const mkdir = d => fs.mkdirSync(d, { recursive: true, mode: 0o700 });
 function atomic(file, data) {
   const tmp = `${file}.${randomUUID()}.tmp`;
@@ -63,25 +64,49 @@ function block(p, b, hour) {
   return { ...usage(b), measured: usage(b.measured), models: Object.fromEntries(models), users, limit_events, refusals };
 }
 
-async function writeDay(host, start, end, cfg, stores) {
-  const date = dateOf(start), buckets = [], missing = [];
-  stores.forEach((root, i) => {
-    try {
-      check(fs.statSync(root).isDirectory());
-      fs.accessSync(root, fs.constants.R_OK | fs.constants.X_OK);
-    } catch { missing.push(i); }
-  });
-  // One scan across ALL roots per window: a transcript copied between homes counts once.
-  for (let hour = start; hour < end; hour += HOUR) {
-    const data = await scan({ roots: stores, since: hour, until: Math.min(end, hour + HOUR), measure_start: cfg.measure_start });
-    const providers = {};
+// The day file of [start, end) from its hours' scan results, one per UTC hour from `start`: a bucket per nonempty hour,
+// so a reset or reading can split a day at hour granularity.
+function dayFile(host, start, end, missing, datas) {
+  const buckets = [];
+  datas.forEach((data, k) => {
+    const hour = start + k * HOUR, providers = {};
     for (const p of PROVIDERS) {
       const b = data.providers[p];
       if (b.msgs || b.limit_events.length || b.refusals.length) providers[p] = block(p, b, hour);
     }
     if (Object.keys(providers).length) buckets.push({ hour: iso(hour), providers });
+  });
+  return { host, date: dateOf(start), final: end === start + DAY, missing, buckets };
+}
+
+// [a, b) cut into UTC hours; the last one may be shorter.
+const hours = (a, b) => Array.from({ length: Math.ceil((b - a) / HOUR) }, (_, k) => ({ since: a + k * HOUR, until: Math.min(b, a + (k + 1) * HOUR) }));
+
+// A job still running this long ends the whole process with a failure, so that no job holds the run lock or a day
+// claim up to the hour after which another run takes them over. The reads are async: a timer that keeps nothing
+// alive is enough, and a job that ends clears it. BAJZI_BALANCE_LIMIT_MS overrides the limit (tests).
+const LIMIT_MS = Number(process.env.BAJZI_BALANCE_LIMIT_MS) > 0 ? Number(process.env.BAJZI_BALANCE_LIMIT_MS) : 20 * 60 * 1000;
+const timeLimit = () => { const timer = setTimeout(() => process.exit(1), LIMIT_MS); timer.unref(); return () => clearTimeout(timer); };
+
+// Exclusive claim of `lock`, a small file that holds the claim time. A claim less than an hour old is left alone: its
+// process may still be running. An older one (that process died) is taken over: it is first moved aside under a name
+// of this process, so that of two takers only one gets it, and put back untouched when it turns out to be a new claim
+// that replaced the stale one in between.
+function takeLock(lock) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try { fs.writeFileSync(lock, String(Date.now()), { flag: 'wx' }); return true; }
+    catch (e) { if (e.code !== 'EEXIST') throw e; }
+    try {
+      const claim = fs.statSync(lock);
+      if (attempt || Date.now() - claim.mtimeMs < HOUR) return false;
+      const aside = `${lock}.${process.pid}.stale`;
+      fs.renameSync(lock, aside);
+      const moved = fs.statSync(aside), replaced = moved.ino !== claim.ino || moved.mtimeMs !== claim.mtimeMs;
+      if (replaced) fs.renameSync(aside, lock); else fs.unlinkSync(aside);
+      if (replaced) return false;
+    } catch (err) { if (err.code !== 'ENOENT') throw err; }   // released in between: one more try
   }
-  atomic(path.join(dir(), `${host}-${date}.json`), { host, date, final: end === start + DAY, missing, buckets });
+  return false;
 }
 
 function parse(file, today) {
@@ -205,22 +230,43 @@ function ready(cfg, host) {
   check(validHost(host));
   return true;
 }
+// A day is due until a run finished it. A claim less than an hour old is left alone: its run may still be going, or
+// has died and is waited out. An older one is taken over by the next run, so no day's summary is lost.
 function due(host = os.hostname(), now = Date.now()) {
-  return ready(config(), host) && !fs.existsSync(marker(host, now));
+  if (!ready(config(), host)) return false;
+  if (fs.existsSync(finished(host, now))) return false;
+  try { return Date.now() - fs.statSync(marker(host, now)).mtimeMs >= HOUR; }
+  catch (e) { if (e.code !== 'ENOENT') throw e; return true; }
 }
 async function runDaily({ host = os.hostname(), now = Date.now(), exec = execFile } = {}) {
   const cfg = config();
   if (!ready(cfg, host)) return;
-  mkdir(stateDir(host));
-  try { fs.writeFileSync(marker(host, now), '', { flag: 'wx' }); }
-  catch (e) { if (e.code === 'EEXIST') return; throw e; }
-  const today = dateOf(now), start = Date.parse(today), stores = roots(cfg);
-  await writeDay(host, start - DAY, start, cfg, stores);
-  await writeDay(host, start, +now, cfg, stores);
-  return collect(host, today, cfg, exec);
+  const lock = path.join(path.dirname(dir()), 'balance-run.lock');   // the status jobs' run lock
+  if (!takeLock(lock)) return;   // a status job runs: the day is left unclaimed, so it stays due
+  const stop = timeLimit();
+  try {
+    mkdir(stateDir(host));
+    if (!takeLock(marker(host, now)) || fs.existsSync(finished(host, now))) return;
+    const today = dateOf(now), start = Date.parse(today), stores = roots(cfg), missing = [];
+    for (const [i, root] of stores.entries()) {
+      try {
+        check(fs.statSync(root).isDirectory());
+        fs.accessSync(root, fs.constants.R_OK | fs.constants.X_OK);
+      } catch { missing.push(i); }
+    }
+    // One walk across ALL roots and both days, yesterday whole and today up to now: a transcript copied between
+    // homes counts once, and is read once however many hours hold its records.
+    const days = [hours(start - DAY, start), hours(start, +now)];
+    const datas = await scanWindows({ roots: stores, windows: days.flat().map((w) => ({ ...w, measure_start: cfg.measure_start })) });
+    atomic(path.join(dir(), `${host}-${dateOf(start - DAY)}.json`), dayFile(host, start - DAY, start, missing, datas.slice(0, days[0].length)));
+    atomic(path.join(dir(), `${host}-${today}.json`), dayFile(host, start, +now, missing, datas.slice(days[0].length)));
+    const result = await collect(host, today, cfg, exec);
+    fs.writeFileSync(finished(host, now), '', { flag: 'wx' });
+    return result;
+  } finally { stop(); fs.rmSync(lock, { force: true }); }
 }
 async function merge({ host = os.hostname(), now = Date.now() } = {}) {
   const cfg = config();
   if (ready(cfg, host)) return collect(host, dateOf(now), cfg, null);
 }
-module.exports = { due, runDaily, merge, MAX_BYTES, MAX_FILES };
+module.exports = { due, runDaily, merge, takeLock, timeLimit, dayFile, MAX_BYTES, MAX_FILES };

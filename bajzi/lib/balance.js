@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { scan } = require('./balance-scan');
+const { scan, scanWindows } = require('./balance-scan');
 const defaults = require('./balance-defaults.json');
 const HOUR = 3600000, DAY = 24 * HOUR, MIN_CLAUDE_SPAN_MS = 6 * HOUR;
 const dir = () => process.env.BAJZI_METER_DIR || path.join(os.homedir(), '.claude', 'bajzi');
@@ -77,10 +77,14 @@ function missingStores(cfg, data, merged, since, until) {
   }
   return missing;
 }
-// Live roots replace the primary snapshot. Remote usage is hourly; event timestamps are exact.
-async function accountScan(cfg, merged, since, until) {
+// One walk of the live roots for several [since, until) windows: result i is the scan accountScan starts from.
+const accountScans = (cfg, windows) => scanWindows({ roots: roots(cfg), windows: windows.map(({ since, until }) => ({ since, until, measure_start: Date.parse(cfg.measure_start) })) });
+// Live roots replace the primary snapshot. Remote usage is hourly; event timestamps are exact. `scanned` is a ready
+// scan of the same window (from accountScans); without it the window is scanned here. The result is this call's own:
+// remote days are added into it.
+async function accountScan(cfg, merged, since, until, scanned) {
   const start = Date.parse(cfg.measure_start);
-  const data = await scan({ roots: roots(cfg), since, until, measure_start: start });
+  const data = scanned || await scan({ roots: roots(cfg), since, until, measure_start: start });
   for (const day of merged?.days || []) {
     if (day.host === cfg.primary_host) continue;
     for (const { hour, providers } of day.buckets) {
@@ -149,11 +153,11 @@ function fit(samples) {
   for (const s of samples) { xy += (s.at - at) * (s.pct - pct); xx += (s.at - at) ** 2; }
   return { at, pct, rate: Math.max(0, xy / xx) };
 }
-async function report({ since, until, cfg = config(), merged }) {
+async function report({ since, until, cfg = config(), merged, scanned }) {
   const now = until == null ? Date.now() : +new Date(until);
   since = +new Date(since);
   merged ??= await account(cfg, now);
-  const data = await accountScan(cfg, merged, since, now);
+  const data = await accountScan(cfg, merged, since, now, scanned);
   const samples = history(now), rows = readings().filter(r => r.at <= now && r.at >= Date.parse(cfg.measure_start));
   for (const p of Object.keys(cfg.schedule)) {
     const block = data.providers[p], claude = p === 'claude';
@@ -204,4 +208,4 @@ function format(data) {
   }
   return lines.join('\n');
 }
-module.exports = { MIN_CLAUDE_SPAN_MS, config, roots, period, recordReading, report, format };
+module.exports = { MIN_CLAUDE_SPAN_MS, config, roots, period, recordReading, accountScans, report, format };

@@ -4,7 +4,9 @@
 // Claude Code's own transcripts. scan({ roots, since, until, measure_start }) walks every transcript under the roots
 // (recursive, sub-agents included, one record counted once across roots) and returns, per provider, the messages and
 // the tokens as four separate sums (nothing is weighted or totalled across providers), the users (session kind, agent
-// type, project folder name) and the limit events. Reading only: no LLM call, nothing written, no path in the output.
+// type, project folder name) and the limit events. scanWindows({ roots, windows }) answers several windows from one
+// walk and one read per file, each exactly what its own scan returns. Reading only: no LLM call, nothing written, no
+// path in the output.
 const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
@@ -97,8 +99,8 @@ function projectOf(cwd) {
 }
 
 // Every *.jsonl under dir (a symlinked directory is not followed) whose mtime is not older than since, in path
-// order. The directory reads and the stats run in parallel: on a store mounted from the other OS one call costs
-// milliseconds, and even a one-day window has to look at every file of the store.
+// order, each with its mtime. The directory reads and the stats run in parallel: on a store mounted from the other
+// OS one call costs milliseconds, and even a one-day window has to look at every file of the store.
 async function transcripts(dir, since) {
   const out = [];
   const walk = async (d) => {
@@ -107,14 +109,26 @@ async function transcripts(dir, since) {
     await Promise.all(entries.map(async (e) => {
       const p = path.join(d, e.name);
       if (e.isDirectory()) await walk(p);
-      else if (e.isFile() && e.name.endsWith('.jsonl') && ((await mtime(p)) ?? -Infinity) >= since) out.push(p);
+      else if (e.isFile() && e.name.endsWith('.jsonl')) {
+        const m = await mtime(p);
+        if ((m ?? -Infinity) >= since) out.push({ file: p, mtime: m });
+      }
     }));
   };
   await walk(dir);
-  return out.sort();
+  return out.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
 }
 
 const empty = () => ({ msgs: 0, tokens: tokens(), measured: { msgs: 0, tokens: tokens() }, models: new Map(), users: new Map(), file: new Map(), limit_events: [], refusals: [] });
+const finish = (res) => {
+  for (const P of Object.values(res.providers)) {
+    P.models = Object.fromEntries([...P.models].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)));
+    delete P.file;
+    P.users = [...P.users.values()].sort((a, b) => size(b.tokens) - size(a.tokens) || b.msgs - a.msgs);
+    for (const list of [P.limit_events, P.refusals]) list.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+  }
+  return res;
+};
 
 function addEvent(res, ev, lastModel, o, ts) {
   const provider = lastModel ? providerOf(lastModel) : ev.provider || 'unknown';   // the model before the event, else the wording, else unknown
@@ -123,8 +137,10 @@ function addEvent(res, ev, lastModel, o, ts) {
   else res.providers[provider].limit_events.push({ ...base, window: ev.window, reset_at: ev.reset_at, warn: ev.warn, project: projectOf(o.cwd) });
 }
 
-// One transcript: usage, limit events and the signals of its session kind, in file order.
-async function scanFile(file, win, seen, res) {
+// One transcript for every window in `open` (indexes into wins, seen and res): usage, limit events and the signals of
+// its session kind, in file order. The file is read once; entrypoint, cwd and the last model are its state, shared by
+// the windows; each window keeps its own seen set, users and file maps.
+async function scanFile(file, wins, open, seen, res, span) {
   let entrypoint, cwd, lastModel = null;
   try {
     await U.eachLine(file, (l) => {
@@ -136,61 +152,93 @@ async function scanFile(file, win, seen, res) {
       if (!m || typeof m !== 'object') return;
       if (typeof m.model === 'string' && m.model && m.model !== SYNTHETIC && !o.isApiErrorMessage) lastModel = m.model;
       const ts = Date.parse(o.timestamp);
-      if (!(ts >= win.since) || (win.until !== null && !(ts < win.until))) return;   // an unparsable timestamp is out of the window
-      const key = o.requestId || m.id || o.uuid;
-      if (key) { if (seen.has(key)) return; seen.add(key); }
+      if (!(ts >= span.oldest && ts < span.newest)) return;   // in no window; an unparsable timestamp is out of every window
+      const key = o.requestId || m.id || o.uuid, hits = [];
+      for (const k of open) {
+        const w = wins[k];
+        if (!(ts >= w.since) || (w.until !== null && !(ts < w.until))) continue;
+        if (key) { if (seen[k].has(key)) continue; seen[k].add(key); }
+        hits.push(k);
+      }
+      if (!hits.length) return;
       const ev = classifyLimit(o);
-      if (ev) { addEvent(res, ev, lastModel, o, ts); return; }
-      if (o.isApiErrorMessage || m.model === SYNTHETIC || !m.usage || typeof m.usage !== 'object') return;   // an API error is no usage record
-      const P = res.providers[providerOf(m.model)];
-      const project = projectOf(o.cwd);
-      const row = P.file.get(project) || P.file.set(project, { msgs: 0, tokens: tokens() }).get(project);
-      const t = tok(m.usage);
-      const model = m.model || '(none)';
-      row.msgs++; add(row.tokens, t);
-      P.msgs++; add(P.tokens, t);
-      P.models.set(model, (P.models.get(model) || 0) + 1);
-      if (ts >= win.start) { P.measured.msgs++; add(P.measured.tokens, t); }
+      for (const k of hits) {
+        const w = wins[k];
+        if (ev) { addEvent(res[k], ev, lastModel, o, ts); continue; }
+        if (o.isApiErrorMessage || m.model === SYNTHETIC || !m.usage || typeof m.usage !== 'object') continue;   // an API error is no usage record
+        const P = res[k].providers[providerOf(m.model)];
+        const project = projectOf(o.cwd);
+        const row = P.file.get(project) || P.file.set(project, { msgs: 0, tokens: tokens() }).get(project);
+        const t = tok(m.usage);
+        const model = m.model || '(none)';
+        row.msgs++; add(row.tokens, t);
+        P.msgs++; add(P.tokens, t);
+        P.models.set(model, (P.models.get(model) || 0) + 1);
+        if (ts >= w.start) { P.measured.msgs++; add(P.measured.tokens, t); }
+      }
     });
   } catch { /* unreadable or vanished transcript: skipped */ }
   // Group usage by session kind.
   const kind = kindOf({ file, cwd, entrypoint });
   const agentType = kind === 'sub-agent' ? (readJson(file.replace(/\.jsonl$/, '.meta.json')) || {}).agentType : null;
   const agent_type = typeof agentType === 'string' && agentType ? agentType : null;
-  for (const P of Object.values(res.providers)) {
-    for (const [project, r] of P.file) {
-      const k = JSON.stringify([kind, agent_type, project]);
-      const u = P.users.get(k) || P.users.set(k, { kind, agent_type, project, msgs: 0, tokens: tokens() }).get(k);
-      u.msgs += r.msgs; add(u.tokens, r.tokens);
+  for (const k of open) {
+    for (const P of Object.values(res[k].providers)) {
+      for (const [project, r] of P.file) {
+        const key = JSON.stringify([kind, agent_type, project]);
+        const u = P.users.get(key) || P.users.set(key, { kind, agent_type, project, msgs: 0, tokens: tokens() }).get(key);
+        u.msgs += r.msgs; add(u.tokens, r.tokens);
+      }
+      P.file.clear();
     }
-    P.file.clear();
   }
 }
 
-// Reads the transcript stores `roots` (the default one first, the config's extra roots after it) for the window
-// [since, until) and returns { since, until, measure_start, files, missing_roots, missing_indices, providers }. Records before
+// One window with its times as millisecond numbers; until null = open, measure_start null = the window start.
+function windowOf(w, name) {
+  const win = { since: ms(w && w.since), until: w && w.until != null ? ms(w.until) : null, start: NaN };
+  const measured = w && w.measure_start != null;
+  if (measured) win.start = ms(w.measure_start);
+  if (!Number.isFinite(win.since) || (win.until !== null && !Number.isFinite(win.until)) || (measured && !Number.isFinite(win.start))) {
+    throw new Error(`${name}: since, until and measure_start must be times (Date, milliseconds or an ISO string)`);
+  }
+  return { ...win, start: measured ? win.start : win.since };
+}
+
+// Reads the transcript stores `roots` (the default one first, the config's extra roots after it) ONCE, from the oldest
+// `since`, and returns one result per validated window, in their order. Result i is what a walk for window i alone
+// returns: { since, until, measure_start, files, missing_roots, missing_indices, providers }. Each window sees a file
+// whose mtime is at or after its own `since` (the `files` count too) and keeps its own seen set, so one record counts
+// once inside a window and once in each window that holds it: nothing is deduplicated across windows. Records before
 // measure_start are outside `measured`, the only token block pace and reference may read; limit events are not cut by
 // it. Times in, times out: ISO-UTC, `until` null for an open window.
-async function scan({ roots, since, until = null, measure_start = null } = {}) {
-  if (!Array.isArray(roots)) throw new Error('scan: roots must be an array of directories');   // missing roots never read as "no transcripts"
-  const win = { since: ms(since), until: until === null ? null : ms(until), start: measure_start === null ? ms(since) : ms(measure_start) };
-  if (!Number.isFinite(win.since) || (win.until !== null && !Number.isFinite(win.until)) || !Number.isFinite(win.start)) {
-    throw new Error('scan: since, until and measure_start must be times (Date, milliseconds or an ISO string)');
-  }
-  const seen = new Set();
-  const res = { since: iso(win.since), until: win.until === null ? null : iso(win.until), measure_start: iso(win.start), files: 0, missing_roots: 0, missing_indices: [],
-    providers: Object.fromEntries(PROVIDERS.map((p) => [p, empty()])) };
+async function walk(roots, wins) {
+  const res = wins.map((win) => ({ since: iso(win.since), until: win.until === null ? null : iso(win.until), measure_start: iso(win.start), files: 0, missing_roots: 0, missing_indices: [],
+    providers: Object.fromEntries(PROVIDERS.map((p) => [p, empty()])) }));
+  const seen = wins.map(() => new Set()), span = { oldest: Math.min(...wins.map((w) => w.since)), newest: Math.max(...wins.map((w) => w.until ?? Infinity)) };
   for (const [i, root] of roots.entries()) {
-    if (!isDir(root)) { res.missing_indices.push(i); res.missing_roots++; continue; }   // a store that is not mounted is seen, never silently empty
-    for (const f of await transcripts(root, win.since)) { res.files++; await scanFile(f, win, seen, res); }
+    if (!isDir(root)) { for (const r of res) { r.missing_indices.push(i); r.missing_roots++; } continue; }   // a store that is not mounted is seen, never silently empty
+    for (const f of await transcripts(root, span.oldest)) {
+      const open = [];
+      wins.forEach((w, k) => { if (f.mtime >= w.since) { res[k].files++; open.push(k); } });   // as if this window walked alone
+      if (open.length) await scanFile(f.file, wins, open, seen, res, span);
+    }
   }
-  for (const P of Object.values(res.providers)) {
-    P.models = Object.fromEntries([...P.models].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)));
-    delete P.file;
-    P.users = [...P.users.values()].sort((a, b) => size(b.tokens) - size(a.tokens) || b.msgs - a.msgs);
-    for (const list of [P.limit_events, P.refusals]) list.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
-  }
-  return res;
+  return res.map(finish);
+}
+const noRoots = (name) => new Error(`${name}: roots must be an array of directories`);   // missing roots never read as "no transcripts"
+
+// Several windows ({ since, until, measure_start }) of the same roots, from one walk and one read per file.
+async function scanWindows({ roots, windows } = {}) {
+  if (!Array.isArray(roots)) throw noRoots('scanWindows');
+  if (!Array.isArray(windows)) throw new Error('scanWindows: windows must be an array of { since, until, measure_start }');
+  return walk(roots, windows.map((w) => windowOf(w, 'scanWindows')));
 }
 
-module.exports = { PROVIDERS, KIND_LABEL, providerOf, classifyLimit, kindOf, scan };
+// The window [since, until) and its measured block.
+async function scan({ roots, since, until = null, measure_start = null } = {}) {
+  if (!Array.isArray(roots)) throw noRoots('scan');
+  return (await walk(roots, [windowOf({ since, until, measure_start }, 'scan')]))[0];
+}
+
+module.exports = { PROVIDERS, KIND_LABEL, providerOf, classifyLimit, kindOf, scan, scanWindows };

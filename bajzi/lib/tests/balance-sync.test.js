@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
-const { due, runDaily, merge, MAX_BYTES, MAX_FILES } = require('../balance-sync');
+const { due, runDaily, merge, takeLock, dayFile, MAX_BYTES, MAX_FILES } = require('../balance-sync');
+const { scan } = require('../balance-scan'), balance = require('../balance');
 
 const host = 'fixture-local', alias = 'fixture-ssh', remote = 'fixture-remote';
 const date = '2024-02-01', now = Date.parse(date + 'T14:30Z'), tomorrow = now + 86400000;
@@ -208,6 +209,102 @@ test('exclusive marker permits one job per host/day; only primary pulls', async 
   await f.run(undefined, now, remote);
   assert.equal(due(remote, now), false);
   assert.equal(f.calls.length, 1);
+});
+test('one daily run opens every transcript once and writes the day files of an hour-by-hour scan', async t => {
+  const f = fixture(t, []), state = path.dirname(f.file), other = path.join(state, `${host}-2024-02-02.json`);
+  for (const [root, rows] of [[f.local, [['11:59', 3], ['12:00', 7], ['03:10', 2]]], [f.extra, [['13:30', 5], ['23:59', 11]]]]) {
+    for (const [time, n] of rows) f.record(root, time, n);
+  }
+  const opened = [], eachLine = require('../usage').eachLine;
+  t.mock.method(require('../usage'), 'eachLine', (file, fn) => { opened.push(file); return eachLine(file, fn); });
+  await f.run(undefined, tomorrow);
+  assert.equal(opened.length, 2);   // 39 hour windows over two stores would be 78
+  // The same files from one scan per hour: yesterday is 2024-02-01, today runs to 14:30.
+  const start = Date.parse(date), stores = [f.local, f.extra], datas = [];
+  for (let hour = start; hour < tomorrow; hour += 3600000) {
+    datas.push(await scan({ roots: stores, since: hour, until: Math.min(tomorrow, hour + 3600000), measure_start: balance.config().measure_start }));
+  }
+  assert.equal(datas.length, 39);
+  assert.deepEqual(read(f.file), dayFile(host, start, start + 86400000, [], datas.slice(0, 24)));
+  assert.deepEqual(read(other), dayFile(host, start + 86400000, tomorrow, [], datas.slice(24)));
+  assert.deepEqual(read(f.file).buckets.map(b => b.providers.glm.tokens.input), [2, 3, 7, 5, 11]);
+});
+// The run lock is shared with the status jobs; the claims of a host live in its balance/.sync-<host> folder.
+const runLock = f => path.join(path.dirname(path.dirname(f.file)), 'balance-run.lock');
+const claims = f => path.join(path.dirname(f.file), '.sync-' + host);
+test('the day is due until a run finishes it: a claim under an hour old waits, an older one is taken over', async t => {
+  const f = fixture(t), state = claims(f);
+  const started = path.join(state, new Date().toISOString().slice(0, 10) + '.started'), done = started.replace(/started$/, 'done');
+  fs.mkdirSync(state, { recursive: true });
+  assert.equal(due(host, Date.now()), true);
+  fs.writeFileSync(started, '');
+  assert.equal(due(host, Date.now()), false);   // its run may still be going
+  fs.utimesSync(started, new Date(Date.now() - 3600000), new Date(Date.now() - 3600000));
+  assert.equal(due(host, Date.now()), true);    // it died: an hour later the day is due again
+  fs.writeFileSync(done, '');
+  assert.equal(due(host, Date.now()), false);   // finished
+  fs.unlinkSync(done);
+  await f.run(undefined, Date.now());
+  assert.equal(fs.existsSync(done), true);
+  assert.equal(due(host, Date.now()), false);
+});
+test('a daily that hangs is ended by the time limit, and the day is done once its claim is stale', async t => {
+  const f = fixture(t), state = claims(f), folder = path.dirname(f.file);  const script = `require(${JSON.stringify(require.resolve('../balance-sync'))}).runDaily({ host: ${JSON.stringify(host)}, now: ${now},
+    exec: () => setInterval(() => {}, 1000) }).then(() => console.log('ended'), () => console.log('failed'));`;
+  const began = Date.now();
+  let status = 0;
+  try {
+    cp.execFileSync(process.execPath, ['-e', script], { env: { ...process.env, BAJZI_BALANCE_LIMIT_MS: '300' }, timeout: 20000, stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (e) { assert.equal(e.signal, null, 'ended by the limit, not by the test timeout'); status = e.status; }
+  assert.equal(status, 1);
+  assert.ok(Date.now() - began < 10000);
+  const started = path.join(state, date + '.started');
+  // Claimed, both day files written, the pull still hanging: not finished.
+  assert.deepEqual(fs.readdirSync(state).filter(n => /\.started$|\.done$/.test(n)), ['2024-02-01.started']);
+  assert.deepEqual(fs.readdirSync(path.dirname(f.file)).sort(), ['.sync-' + host, `${host}-2024-01-31.json`, `${host}-${date}.json`]);
+  assert.equal(due(host, now), false);
+  fs.utimesSync(started, 1, 1);
+  assert.equal(due(host, now), true);
+  fs.rmSync(runLock(f));   // a killed job leaves it; like the claim it goes stale after an hour
+  await f.run();
+  assert.equal(fs.existsSync(path.join(state, date + '.done')), true);
+  assert.equal(due(host, now), false);
+});
+test('a held run lock leaves the day unclaimed, so it stays due', async t => {
+  const f = fixture(t), state = claims(f);
+  fs.mkdirSync(path.dirname(f.file), { recursive: true });
+  fs.writeFileSync(runLock(f), String(Date.now()));
+  assert.equal(await f.run(), undefined);
+  assert.equal(fs.existsSync(state), false);
+  assert.equal(due(host, Date.now()), true);
+  assert.equal(f.calls.length, 0);
+});
+test('two processes claiming the same stale day: exactly one runs it', async t => {
+  const f = fixture(t), state = claims(f), started = path.join(state, date + '.started'), done = path.join(state, date + '.done');
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(started, '');
+  const script = `require(${JSON.stringify(require.resolve('../balance-sync'))}).runDaily({ host: ${JSON.stringify(host)}, now: ${now},
+    exec(c, a, o, cb) { setTimeout(cb, 400); } }).then(r => console.log(r ? 'ran' : 'skipped'));`;
+  const child = () => new Promise((ok, fail) => cp.execFile(process.execPath, ['-e', script], { env: process.env, timeout: 20000 },
+    (err, stdout) => (err ? fail(err) : ok(stdout.trim()))));
+  for (let round = 0; round < 3; round++) {
+    fs.rmSync(done, { force: true });
+    fs.utimesSync(started, 1, 1);
+    assert.deepEqual((await Promise.all([child(), child()])).sort(), ['ran', 'skipped']);
+    assert.equal(fs.existsSync(runLock(f)), false);
+    assert.equal(due(host, now), false);
+  }
+});
+test('takeLock: a fresh claim is left alone, a stale one is taken over, a released one is free', t => {
+  const lock = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lock-')), 'claim');
+  t.after(() => fs.rmSync(path.dirname(lock), { recursive: true, force: true }));
+  assert.equal(takeLock(lock), true);
+  assert.equal(takeLock(lock), false);
+  fs.utimesSync(lock, 1, 1);
+  assert.equal(takeLock(lock), true);
+  fs.unlinkSync(lock);
+  assert.equal(takeLock(lock), true);
+  assert.deepEqual(fs.readdirSync(path.dirname(lock)), ['claim']);
 });
 const hook = require.resolve('../../hooks/node/session-start-balance');
 test('unset primary_host prints a refusal and does no work', t => {

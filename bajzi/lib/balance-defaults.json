@@ -8,6 +8,7 @@
   "measure_start": "2026-12-14T21:43Z",
   "start_readings": { "claude": 11, "glm": 1, "gpt": 0 },
   "warn_at": 90,
+  "card_language": "en",
   "primary_host": "",
   "pull_hosts": [],
   "extra_roots": [],
