@@ -627,6 +627,10 @@ acceptance: ${s.acceptance}`);
     toOwner(res.owner.map((f) => ownerLine(`${slice}/${f.id}`, f,
       f.severity === f.original_severity ? f.severity : `${f.severity} (was ${f.original_severity})`, f.reason)));
     console.log(`closed ${res.resolved.length} · owner ${res.owner.length} · debt ${res.debt.length}`);
+    const open = new Set(F.parse(r2).findings.filter((f) => f.status === 'open').map((f) => f.id));
+    if (res.owner.some((f) => open.has(f.id) && (f.severity === 'blocker' || f.severity === 'major')) && !fs.existsSync(at(`${slice}-r3.md`))) {
+      console.log(`owner card option (do not recommend it): One more repair round for this slice (bajzi-authorize round3 ${slice})`);
+    }
     let debtText = read(at('debt.md'));
     if (res.debt.length) {
       try { debtText = F.mergeToDebt(debtText, res.debt, { origin: slice, parked: today() }); } catch (e) {

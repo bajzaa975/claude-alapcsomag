@@ -1106,20 +1106,44 @@ test('legacy bullet in debt.md: mergeToDebt throws, debtCapHit fails closed', ()
   assert.match(cap.reasons[0], /outside a debt block/);
 });
 
+const ownerOption = 'owner card option (do not recommend it): One more repair round for this slice (bajzi-authorize round3 s42)\n';
+for (const [name, severity, mark, option, { missing, r3 } = {}] of [
+  ['open major', 'major', 'OUT_OF_SLICE', ownerOption],
+  ['escalated minor', 'minor', 'ATTEMPTED: still fails', ownerOption],
+  ['escalated nit', 'nit', 'ATTEMPTED: still fails', ''],
+  ['missing from r2', 'blocker', 'OUT_OF_SLICE', '', { missing: true }],
+  ['r3 exists', 'major', 'OUT_OF_SLICE', '', { r3: true }],
+]) {
+  test(`FC close owner option: ${name}`, (t) => {
+    const repo = cliRepo('close-');
+    t.after(repo.rm);
+    const rows = [['F1', severity, 'open']];
+    // A round-1 finding can itself say open; only round-2 membership counts.
+    repo.w('runtime/findings/s42-r1.md', missing ? r1(rows) + 'status: open\n' : r1(rows));
+    repo.w('runtime/findings/s42-r2.md', r2(missing ? [] : rows));
+    repo.w('runtime/findings/s42-r1.report.md', `FIX s42 DONE 0/1\nF1 ${mark}`);
+    if (r3) repo.w('runtime/findings/s42-r3.md', '');
+    const res = repo.run('close', 's42');
+    assert.strictEqual(res.status, 0, res.stderr);
+    assert.strictEqual(res.stdout, `closed 0 · owner 1 · debt 0\n${option}`);
+  });
+}
+
 test('findings-cli close: debt.md with a legacy bullet -> exit 4, debt.md untouched', () => {
   const fs = require('fs'); const os = require('os'); const path = require('path');
   const { spawnSync } = require('child_process');
   const cli = path.join(__dirname, '..', 'findings-cli.js');
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'legacydebt-'));
-  const rows = [['F1', 'minor', 'open']];
+  const rows = [['F1', 'minor', 'open'], ['F2', 'major', 'open']];
   fs.mkdirSync(path.join(d, 'runtime/findings'), { recursive: true });
   const w = (n, t) => fs.writeFileSync(path.join(d, 'runtime/findings', n), t);
   w('s42-r1.md', r1(rows)); w('s42-r2.md', r2(rows));
-  w('s42-r1.report.md', 'FIX s42 DONE 0/1\nF1 OUT_OF_SLICE');
+  w('s42-r1.report.md', 'FIX s42 DONE 0/2\nF1 OUT_OF_SLICE\nF2 OUT_OF_SLICE');
   w('debt.md', LEGACY_DEBT);
   const run = (...a) => spawnSync('node', [cli, ...a], { cwd: d, encoding: 'utf8' });
   const res = run('close', 's42');
   assert.strictEqual(res.status, 4, res.stderr);
+  assert.strictEqual(res.stdout, `closed 0 · owner 1 · debt 1\n${ownerOption}`);
   assert.strictEqual(fs.readFileSync(path.join(d, 'runtime/findings/debt.md'), 'utf8'), LEGACY_DEBT);
   assert.strictEqual(run('check').status, 4);
   fs.rmSync(d, { recursive: true, force: true });

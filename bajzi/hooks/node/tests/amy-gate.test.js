@@ -450,6 +450,23 @@ test('owner: drawer and telegram allow the exact marked answer, including owner-
   }
 });
 
+test('owner: the FC close option works only when not recommended', async () => {
+  const cwd = repo();
+  const base = path.join(cwd, 'runtime/findings/s1-r');
+  fs.writeFileSync(`${base}1.md`, fs.readFileSync(`${base}2.md`, 'utf8').replace('round 2', 'round 1').replace('status: open\n', ''));
+  fs.writeFileSync(`${base}1.report.md`, 'FIX s1 DONE 0/1\nF1 OUT_OF_SLICE');
+  const r = spawnSync(process.execPath, [path.join(NODE_DIR, '../../lib/findings-cli.js'), 'close', 's1'], { cwd, encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const option = r.stdout.match(/^owner card option \(do not recommend it\): (.+)$/m);
+  assert.ok(option, r.stdout);
+  const c = optionCard(option[1]);
+  const allowed = await gate(ownerCmd(), HOME_RUN(cwd));
+  assert.ifError(allowed.err);
+  assert.strictEqual(allowed.res, null);
+  c.recommended = 'B';
+  denied(await gate(ownerCmd(), HOME_RUN(cwd)), /must not be recommended/);
+});
+
 for (const skill of ['review', 'fix']) {
   test(`owner: ${skill} ready option requires a direct, non-defaulted, non-recommended choice`, async () => {
     const md = fs.readFileSync(path.join(NODE_DIR, '../../skills', skill, 'SKILL.md'), 'utf8');
