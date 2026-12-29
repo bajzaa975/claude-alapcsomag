@@ -43,7 +43,8 @@ function headers(cmd, bodies) {
     if (/['"]$/.test(before) || (end === lines.length && !/(?:^|[;&|])\s*(?:cat|python3?|py|node|ruby|perl|ssh)\s+[^#'";]*$/.test(before))) {
       out.push(line); continue;
     }
-    const id = bodies.push(lines.slice(i + 1, end).join('\n'));
+    const body = lines.slice(i + 1, end).join('\n');
+    const id = bodies.push({ body, quoted: !!m[1], expands: !m[1] && /\$\(|`/.test(body) });
     out.push(`${before} \0${id} ${line.slice(m.index + m[0].length)}`);
     i = end;
   }
@@ -65,15 +66,23 @@ const absolute = p => /^(?:\/|[a-z]:[\\/])/i.test(p);
 // Count calls, not programs: one allowed note must not hide a second, missed write.
 function calls(text) {
   const writes = /\b(?:write_text|write_bytes|(?:writeFile|appendFile|copyFile)(?:Sync)?|createWriteStream|File\.write|file_put_contents|shutil\.(?:copy\w*|move)|os\.(?:rename|replace))\s*\(/g;
-  const opens = /(?:(?<!\b(?:io|codecs|gzip|Image|File|builtins))\.open\s*\(\s*|\bopen\s*\((?:(?!\bopen\b)[^;])*?[,=]\s*)\\?['"][rbt]*[wax+][rwaxbt+]*\\?['"]/g;
-  return (text.match(writes)?.length || 0) + (text.match(opens)?.length || 0);
+  let count = text.match(writes)?.length || 0;
+  for (const m of text.matchAll(/((?<!\b(?:io|codecs|gzip|Image|File|builtins))\.)?\bopen\s*\(/g)) {
+    // Undo shell quote layers for the net only. Stop at this call's closing parenthesis.
+    const start = m.index + m[0].length - 1;
+    const args = argsOf(text.slice(start, start + 4096).replace(/'\\''/g, "'").replace(/\\+/g, '').match(new RegExp(SCRIPT)), 0);
+    const mode = args.find(a => a[0] === 'mode' && a[1] === '=')?.[2] || args[m[1] ? 0 : 1]?.[0];
+    if (/^['"][rbt]*[wax+][rwaxbt+]*['"]$/.test(mode)) count++;
+  }
+  return count;
 }
 function inspect(cmd, cwd, accept, depth = 0) {
   const bodies = [], seen = { calls: 0 };
   const text = headers(cmd, bodies);
-  let words = [], dir = cwd, piped = false, warn = false, examples, substitution = false, pending = false;
+  let words = [], dir = cwd, piped = false, warn = false, substitution = false, pending = false;
+  let compound = 0, linked, pipeData = '', gap = true, comment = false;
+  let examples = !bodies.some(b => b.expands) && !/^[ \t]*(?:claude|python3?|py|node|perl|ruby|php)\b|\\'/im.test(text);
   const tokens = /[ \t\r]+|\d*>&\d+|&&|\|\||[;\n|&()]|"(?:[^"\\]|\\[\s\S])*"|'[^']*'|`[^`]*`|[^ \t\r\n;|&()"'`]+|["'`]/g;
-  let gap = true, comment = false;
   for (const [part] of (text + '\n').matchAll(tokens)) {
     if (part === '\n') comment = false;
     if (comment || (gap && part.startsWith('#'))) { comment = true; continue; }
@@ -92,38 +101,43 @@ function inspect(cmd, cwd, accept, depth = 0) {
     }
     const marker = words.find(a => a.startsWith('\0'));
     const [exe, ...args] = executable(words.filter(a => !a.startsWith('\0')));
-    const op = base(exe), stdin = marker && bodies[Number(marker.slice(1)) - 1];
+    const op = base(exe), doc = marker && bodies[Number(marker.slice(1)) - 1], stdin = doc?.body;
     if (/^(?:[&()]|\|\|)$/.test(part) || words.includes('{') || /^(pushd|popd)$/.test(op)) dir = null;
     if (op === 'cd') {
       const p = args[0];
+      seen.uncertainCd = compound > 0 || !!linked || (!absolute(p) && seen.uncertainCd);
       dir = dir && words.length === 2 && /^[\w./-]+$/.test(p) && p !== '-' && part !== '|' && !piped
         ? absolute(p) ? p : `${dir}/${p}` : null;
       if (dir?.length > 4096) dir = null;
     } else if (op === 'claude' && !/^(?:plugin|mcp)$/.test(args[0]) && args.some(a => /^(?:-p|--print)(?:=|$)/.test(a))) {
       // The sole night-run recovery form (skills/night-run/render/allowlist.md).
-      if (!/^claude[ \t]+-p[ \t]+--resume[ \t]+[A-Za-z0-9_-]{1,128}$/.test(cmd.trim())) return 'r2-claude-p';
+      return /^claude[ \t]+-p[ \t]+--resume[ \t]+[A-Za-z0-9_-]{1,128}$/.test(cmd.trim()) ? null : 'r2-claude-p';
     } else if (depth < 4 && /^(?:ba|da|z|k)?sh$/.test(op)) {
       const i = args.findIndex(a => /^-[a-z]*c[a-z]*$/i.test(a));
       if (i >= 0 && args[i + 1] && inspect(args[i + 1], null, accept, depth + 1)) return 'r2-claude-p';
-    } else if (op === 'cat' && stdin && part !== '|') {
-      seen.calls += calls(stdin);
-    } else if (dir && !piped && !substitution && exe === words[0] && PROGRAM.test(op)) {
+    } else if (op === 'cat' && stdin && !doc.expands && part !== '|') seen.calls += calls(stdin);
+    else if (PROGRAM.test(op)) {
       const body = source(args, stdin);
-      if (body) {
+      if (!body && /\.(?:py|js|rb|pl)$/.test(args[0])) seen.calls += calls(stdin || pipeData);
+      if (body && dir && !piped && !substitution && exe === words[0]) {
         const result = writes(body, op, dir, accept, seen);
         pending ||= result === 'deny';
         warn ||= result === 'warn';
       }
     }
     if (pending && part !== '&&' && part !== '|') return part === '&' || part === '||' ? { warn: 'r2-inline' } : 'r2-inline';
-    if (words.length) examples = examples !== false && (/^(?:grep|rg|cat|gpt|glm|claude)$/.test(op) ||
-      (op === 'git' && /^(commit|log)$/.test(args[0])) || (op === 'echo' && !substitution) ||
-      (PROGRAM.test(op) && /\.(?:py|js|rb|pl)$/.test(args[0])));
-    piped = part === '|'; substitution = false;
-    words = []; gap = true;
+    if (/^(?:if|while|until|for|case)$/.test(words[0])) compound++;
+    if (/^(?:fi|done|esac)$/.test(words[0]) && compound) compound--;
+    if (linked === 'cd' && words.length && !PROGRAM.test(op)) seen.uncertainCd = true;
+    if (words.length) linked = part === '&&' && (op || true);
+    pipeData = part === '|' && !substitution && /^(?:echo|printf)$/.test(op) ? args.join(' ') : '';
+    if (words.length) examples &&= exe === words[0] && (/^(?:grep|rg|cat|head|tail|wc|sort|uniq|cut|cd|echo|printf|true|ls)$/.test(op) ||
+      (op === 'git' && /^(?:add|commit|log|status|diff|grep|show)$/.test(args[0])) || (/^(?:gpt|glm)$/.test(op) && args.includes('-p')));
+    piped = part === '|'; substitution = false; words = []; gap = true;
   }
-  if (depth || examples) return null;
-  if (warn) return { warn: 'r2-inline' };
+  const raw = examples && text.replace(/\$\(cat\s+\0(\d+)\s*\)/g, (s, id) => bodies[id - 1]?.quoted ? '' : s);
+  if (depth || (examples && !/\$\(|`/.test(raw.replace(tokens, s => s[0] === "'" ? '' : s)))) return null;
+  if (warn || seen.unverified) return { warn: 'r2-inline' };
   if (/\bclaude\b(?:(?!\bclaude\b)[^;|&\n])*?\s(?:-p|--print)\b/i.test(cmd)) return { warn: 'r2-claude-p' };
   if (/\b(?:python3?|py|node|perl|ruby|php)\b/i.test(cmd) && calls(cmd) > seen.calls) return { warn: 'r2-inline' };
   return null;
@@ -151,11 +165,11 @@ function argsOf(t, start) {
 function writes(body, op, dir, accept, seen) {
   const t = [], breaks = new Set(), lexer = op === 'node' ? JS : SCRIPT;
   lexer.lastIndex = 0;
-  let m, end = 0;
+  let m, end = 0, stringCalls = 0;
   while ((m = lexer.exec(body))) {
     const s = m[0];
-    if (/^(?:#|\/\/|\/\*|['"`])/.test(s) && s.lastIndexOf(')') > s.lastIndexOf('(')) seen.calls += calls(s);
-    if (op === 'node' ? /^(?:\/\/|\/\*)/.test(s) : s.startsWith('#')) continue;
+    if (/^['"`]/.test(s) && s.lastIndexOf(')') > s.lastIndexOf('(')) stringCalls += calls(s);
+    if (op === 'node' ? /^(?:\/\/|\/\*)/.test(s) : s.startsWith('#')) { seen.calls += calls(s); continue; }
     if (body.slice(end, m.index).includes('\n')) breaks.add(t.length);
     if (s === '/' && op === 'node' && (!t.length || /^(?:[=(,:;!\[{]|return)$/.test(t.at(-1)))) {
       REGEX.lastIndex = m.index;
@@ -167,6 +181,7 @@ function writes(body, op, dir, accept, seen) {
     end = lexer.lastIndex;
     t.push(s);
   }
+  if (op !== 'node' || !t.includes('/')) seen.calls += stringCalls;
   const vars = new Map(), paths = new Set(), allowed = new Set();
   function resolve(a) {
     if (!a?.length) return null;
@@ -244,6 +259,7 @@ function writes(body, op, dir, accept, seen) {
       if (++checks > 128 || p.length > 4096) return 'warn';
       if (!p || (!absolute(p) && !dir)) warn = true;
       else if (!accept(absolute(p) ? p : `${dir}/${p}`)) return 'deny';
+      else if (seen.uncertainCd && !absolute(p)) seen.unverified = true;
     }
     if (!warn) allowed.add(resolved);
   }

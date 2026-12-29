@@ -233,6 +233,66 @@ test('quoted examples and fully checked notes stay quiet', t => {
   run(`python3 -c "p='src/a';open(p,'r');Image.open('assets/a.png');gzip.open('data.gz')"`);
 });
 
+test('commit and brief substitutions are not quoted examples', t => {
+  const run = commands(t);
+  run('git commit -m "$(claude -p "write a commit message")"', 'warn-claude');
+  run('gpt -p "$(claude -p "summarise this")"', 'warn-claude');
+  run(`git commit -m "$(python3 - <<'PY'\nopen('src/a.js','w')\nPY\n)"`, 'warn');
+  run(`git commit -m "$(cat <<'E'\nclaude -p x\npython3 -c "open('src/a.js','w')"\nE\n)"`);
+  run(`git commit -m "$(cat <<E\n$(claude -p x)\nE\n)"`, 'warn-claude');
+  run(`glm -p <<E\n$(claude -p x)\nE`, 'warn-claude');
+  run(`git commit -m "claude -p" $(date)`, 'warn-claude');
+});
+
+test('apostrophes cannot hide commands between harmless companions', t => {
+  const run = commands(t);
+  run(`# don't wait\nclaude -p 'x'\necho done`, 'warn-claude');
+  run(`# don't wait\npython3 -c "open('src/a.js','w')"\ncat out.txt`, 'warn');
+  run(String.raw`echo it\'s done; claude -p 'x'`, 'warn-claude');
+});
+
+test('nested shell quoting preserves write modes', t => {
+  const run = commands(t);
+  run(String.raw`python3 -c 'open('\''src/a.js'\'','\''w'\'').write("x")'`, 'warn');
+  run(String.raw`bash -c "python3 -c \"open(\\\"src/a.js\\\",\\\"w\\\")\""`, 'warn');
+});
+
+test('a JS regex quote can frame a real write as a string', t => {
+  const run = commands(t);
+  run(`node - <<'JS'\nconsole.log("fs.writeFileSync('src/a.js', data)")\nJS`);
+  for (const end of [String.raw`r.join("\n"), 'utf8');`, `r.join()); const s = 'ok'`]) {
+    run(`node - <<'JS'\nconst r = a.filter(l => /'/.test(l));\nfs.writeFileSync("src/a.js", ${end}\nJS`, 'warn');
+  }
+});
+
+test('conditional cd cannot verify an allowed destination', t => {
+  const run = commands(t);
+  for (const prefix of ['if [ -d /tmp/work ]; then\ncd /tmp/work\nfi', '[ -d /tmp/work ] && cd /tmp/work',
+    'while check; do\ncd /tmp/work\ndone', 'for x in a; do\ncd /tmp/work\ndone', 'case x in x) cd /tmp/work;; esac']) {
+    run(`${prefix}\npython3 -c "open('src/a.js','w')"`, 'warn');
+  }
+  run(`[ -d /tmp/work ] && cd /tmp/work; python3 -c "open('src/a.js','w')"`, 'warn');
+  run(`cd /tmp && echo ok; python3 -c "open('a.txt','w')"`, 'warn');
+  run(`cd /tmp && python3 -c "open('a.txt','w')"`);
+  run(`true && echo ok; cd /tmp; python3 -c "open('a.txt','w')"`);
+  run(`X=y; echo ok; cd /tmp; python3 -c "open('a.txt','w')"`);
+});
+
+test('open modes end at the matching parenthesis', t => {
+  const run = commands(t);
+  run(`python3 -c "print(open('notes.txt').read().replace('b','a'))"`);
+  run(`python3 - <<'PY'\nd = open('a.json').read()\nkey = 'x'\nPY`);
+  run(`bash -c "python3 -c \\"open(path('src/a.js'),'w')\\""`, 'warn');
+});
+
+test('search and commit companions keep examples inert unless piped to a shell', t => {
+  const run = commands(t);
+  run('grep -rn "claude -p" docs | head -20');
+  run('git add -A && git commit -m "docs: explain claude -p"');
+  run('cd sub && git log --grep "claude -p"');
+  run('echo "claude -p x" | sh', 'warn-claude');
+});
+
 test('megabyte inline input is bounded', { timeout: 3000 }, t => {
   const { bash } = fixture(t);
   assert.equal(bash(`python <<PY\n#${'x'.repeat(1024 * 1024)}\nopen('src/a','w')\nPY`)?.kind, 'deny');
