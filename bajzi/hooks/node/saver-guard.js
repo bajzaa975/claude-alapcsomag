@@ -38,15 +38,42 @@ const WS = /[ \t\n\v\f\r]/g;
 const WORKER_LEVEL = /(?:^|[\s;&|(`'"/\\])(?:worker(?:\.cmd)?|cc-router(?:\.js)?)(?=[\s;&|)`'"]|$)[^;&|\n]*?(?<![\w-])(?:--?)?(?:level|set)(?![-\w])/i;
 // workerAdmin reads only argv[0]. A dashed option identifies it behind arbitrary wrappers.
 const WORKER_OWNER = /(?:^|[\s/\\])(?:worker(?:\.cmd)?|cc-router(?:\.js)?)[ \t]+--(?:use|top)(?=[\s)<>]|$)/i;
-// Skip quotes and escapes before recognizing a word-initial #. A comment ends at the
-// physical newline, even after a backslash; its quotes must never reach OWNER_WRAP.
-function ownerCommand(cmd) {
-  const code = cmd.replace(/'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]|(^|[ \t\n;&|()<>])#[^\n]*/g,
-    (match, sep) => sep ?? (/^\\['"]/.test(match) ? '_' : match));
-  const text = stripHeredoc(code).replace(/\\\r?\n/g, '');
-  if (inert(text).split(/[;&|(`\n]/).some(part => !/^\s*echo\s/i.test(part) && WORKER_OWNER.test(part))) return true;
-  for (const [, double, single] of text.matchAll(OWNER_WRAP)) {
-    if ((double || single) && ownerCommand(single ?? double.replace(/\\(["\\$`])/g, '$1'))) return true;
+// Consume quotes, escapes, comments and heredocs together: quotes in one must not
+// affect the next. A shell reading stdin runs the body; ordinary notes are data.
+const OWNER_TEXT = /'[^']*'|"(?:[^"\\$]|\\[\s\S]|\$(?!\()|\$\([^)]*\))*"|\\[\s\S]|(^|[ \t\n;&|()<>])(?:\\\r?\n)*#[^\n]*|(?<!<)<<-?(?!<)[ \t]*(['"]?)([A-Za-z_]\w*)\2[^\n]*\n([\s\S]*?)(?<=\n)\t*\3\r?(?=\n|$)/g;
+const SHELL_INPUT = /(?:^|[\s/\\|;&(])(?:ba|z|da|k)?sh(?:\.exe)?(?=\s|[<;|&]|$)/i;
+const OUTPUT = /^\s*(?:(?:command|env|builtin)\s+)?(?:echo|printf)\s/i;
+function ownerCommand(cmd, shell = 'bash') {
+  const ps = /^(?:pwsh|powershell)$/i.test(shell);
+  // Double quotes and expanding heredocs still run command substitutions.
+  const expands = s => {
+    for (const [, sub, tick] of s.matchAll(/\\[\s\S]|\$\(([^)]*)\)|`([^`]*)`/g)) {
+      if ((sub || (tick && !ps)) && ownerCommand(sub ?? tick, shell)) return true;
+    }
+    return false;
+  };
+  let hit = false;
+  const code = cmd.replace(OWNER_TEXT, (match, sep, quote, tag, body, offset) => {
+    if (sep !== undefined) return /^cmd$/i.test(shell) ? match : sep;
+    if (tag) {
+      const header = match.split('\n', 1)[0].replace(OWNER_TEXT, (m, space) => space ?? m);
+      const line = cmd.slice(cmd.lastIndexOf('\n', offset - 1) + 1, offset) + header;
+      if (SHELL_INPUT.test(inert(line)) ? ownerCommand(body) : !quote && expands(body)) hit = true;
+      return header;
+    }
+    if (match.startsWith('"') && expands(match)) hit = true;
+    return /^\\['"]/.test(match) ? '_' : match;
+  });
+  if (hit) return true;
+  const text = code.replace(ps ? /`\r?\n/g : /\\\r?\n/g, '');
+  const split = ps ? /[;&|({\n]/ : /[;&|(`\n]/;
+  const output = part => OUTPUT.test(part) || (ps && /^\s*Write-(?:Host|Output)\s/i.test(part));
+  if (inert(text).split(split).some(part => !output(part) && WORKER_OWNER.test(part))) return true;
+  for (const m of text.matchAll(OWNER_WRAP)) {
+    const [, , wrapper, double, single] = m;
+    if (!(double || single) || !ownerCommand(single ?? double.replace(/\\(["\\$`])/g, '$1'), wrapper)) continue;
+    // A printed example is data, but a substitution inside the print starts a new command.
+    if (!output(inert(text.slice(0, m.index + 1)).split(split).pop())) return true;
   }
   return false;
 }
@@ -55,7 +82,9 @@ const SEP = String.raw`(?:^|[\s;&|(])`;   // a command word starts the text or f
 const WRAPPER = String.raw`(?:eval|(?:ba|z|da|k)?sh|pwsh|powershell|cmd)(?:\.exe)?(?:\s+[-/]\w+)*\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')`;
 const WRAP_ARG = new RegExp(SEP + WRAPPER, 'gi');
 // Consume other quoted arguments whole, so a shell example in a commit message stays data.
-const OWNER_WRAP = new RegExp(String.raw`(?:${SEP}|[/\\])${WRAPPER}|'[^']*'|"(?:[^"\\]|\\.)*"`, 'gi');
+const OWNER_PROGRAM = String.raw`(?:${SEP}|[/\\])(?:(["'])(?:[^"'\n]*[/\\])?)?(eval|(?:ba|z|da|k)?sh|pwsh|powershell|cmd)(?:\.exe)?\1`;
+const OWNER_FLAGS = String.raw`(?:[ \t]+(?:-o[ \t]+[\w-]+|[-/]\w+))*(?:[ \t]*<<<[ \t]*|[ \t]+)`;
+const OWNER_WRAP = new RegExp(String.raw`${OWNER_PROGRAM}${OWNER_FLAGS}(?:"((?:[^"\\]|\\.)*)"|'([^']*)')|'[^']*'|"(?:[^"\\]|\\.)*"`, 'gi');
 const INPLACE = new RegExp(String.raw`${SEP}(sed|perl)(?=\s)([^;&|\n]*)`, 'g');
 const SED_I = /^(?:-[a-zA-Z]*i|--in-place)/;
 const PERL_I = /^-[0-9lanpsStTuUwWXcCfF]*i/;   // flags without an argument, then i: -Mstrict is not -i
@@ -598,7 +627,7 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
       const cmd = ti.command.replace(/\\\r?\n/g, ' ');   // bash joins a backslash-newline
       // Quoted and heredoc text is data, unless a shell/eval wrapper may run it.
       // Second argument `destruct`: true only for an rm/mv/cp/ln/... argument, which removes or replaces a link instead of writing through it, so an unresolvable (dangling) path is no hit there.
-      if (ownerCommand(ti.command))
+      if (ownerCommand(ti.command, tool))
         return blocked('Only the owner may run worker --use or --top.', 'level', 'blocked', agentKv());
       if (env.BAJZI_SANDBOX === '1' && shellWrites(cmd, () => true, p => protectedPath(p, 'providers')) === 2)
         return blocked(PROTECTED_REASON, 'protected', 'blocked', agentKv());

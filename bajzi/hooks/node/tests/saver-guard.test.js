@@ -1969,6 +1969,33 @@ test('owner calls survive comments and literal hashes, idle or at L2', () => {
   }
 });
 
+test('owner check distinguishes executable input from examples, idle or at L2', () => {
+  for (const env of [{}, { CC_WORKER_MODE: 'glm' }]) {
+    const c = ctx(env);
+    for (const cmd of [
+      'printf "%s" "$(worker --top on)"', 'echo "`worker --top on`"', `echo "$(bash -c 'worker --use gpt')"`,
+      '"/bin/bash" -c "worker --use glm"', `timeout 5 bash -o pipefail -c 'worker --use gpt'`,
+      `sh <<'EOF'\nworker --use both\nEOF`, `env bash -s <<-RUN\n\t# don't\n\tworker --top on\n\tRUN`,
+      'cat <<END | bash\nworker --use gpt\nEND', 'bash <<< "worker --use glm"', 'cat <<EOF\n$(worker --top on)\nEOF',
+      'cmd /c "echo # ok & worker.cmd --use gpt"', 'echo a\\\n#b; worker --use glm',
+      `true \\\n# don't\nsh -c 'worker --top on'`, 'echo "$(worker --use "$provider")"',
+      `cat <<'EOF' # don't run\nworker --top on\nEOF\nsh -c 'worker --use gpt'`, `echo $(sh -c "worker --use glm")`,
+    ]) isDeny(bash(c, cmd), cmd);
+    for (const cmd of ['worker `\n --top on', '& {worker --top on}', 'Write-Host "$(worker --use glm)"'])
+      isDeny(bash(c, cmd, 'PowerShell'), cmd);
+    for (const cmd of [
+      `printf '%s\\n' worker --use gpt`, 'command echo worker --top on', 'env echo worker --use glm',
+      `grep -F -- "sh -c 'worker --top on'" file`, `echo 'sh -c "worker --top on"'`,
+      `echo bash -c 'worker --use gpt'`, `printf '%s' sh -c 'worker --top on'`,
+      'true \\\n# example worker --top off', `cat <<'EOF' # sh examples\nworker --top on\nEOF`,
+      `echo '$(worker --use both)'`, 'echo "\\$(worker --top on)"', 'echo "$(echo worker --use glm)"',
+      `cat <<'EOF'\n$(worker --use both)\nEOF`, 'cat <<EOF\nworker --top on\nEOF',
+      `cat <<'EOF'\ndon't\nEOF\n# worker --use glm`, 'cat <<< "worker --use both"',
+    ]) assert.strictEqual(bash(c, cmd), null, cmd);
+    assert.strictEqual(bash(c, 'Write-Host worker --use glm', 'PowerShell'), null);
+  }
+});
+
 test('owner commands require a command position and an actual option, even while idle', () => {
   for (const env of [{CC_WORKER_MODE:'claude'}, {}, {ANTHROPIC_BASE_URL:GLM_URL}, {CC_WORKER_MODE:'glm'}]) {
     const c = ctx(env);
