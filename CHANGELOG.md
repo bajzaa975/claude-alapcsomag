@@ -2,6 +2,14 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.78.0
+- New: `/bajzi:use glm|gpt|both` chooses which provider takes new work on this machine; without an argument it shows the switch and any outage. Running tasks finish. Only the owner can use it.
+- New: When GLM or GPT reports that its quota is used up, new work goes to the other one until the reset and then switches back by itself. The GLM weekday peak hours are handled the same way.
+- New: `/bajzi:top on|off` marks a repo as a top project. While a provider is off, L2 reviews run on the Claude reviewer without a card: Opus in top projects, Sonnet elsewhere.
+- New: The status line shows whether GPT (L1) or GPT and GLM (L2, L3) are on, and if not, why and until when.
+- Changed: The GLM peak window now applies Monday to Friday only.
+- Changed: A Claude writer can no longer be approved at L2. If both providers are off, writing waits until one is back.
+
 ## 1.77.0
 - The usage balance jobs now read each transcript once per run instead of once per hour and provider, so they finish much faster with the same numbers.
 - A balance job stops by itself after 20 minutes, only one runs at a time on a machine, and a daily run that was cut short is repeated, so no day's summary is lost.
