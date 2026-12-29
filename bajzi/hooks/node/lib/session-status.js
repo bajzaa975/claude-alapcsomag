@@ -11,7 +11,7 @@ const crypto = require('node:crypto');
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;                       // the same rule as lib/bridge.js
 const NAME = /^[A-Za-z0-9_-]{1,128}(?:\.[a-z]+)+$/;
-// What prune may delete: the three record files, the `.tired` and `.hb` (saver-guard heartbeat) markers and a tmp file a killed writeJson left behind.
+// What prune may delete: the three record files, `.tired`, `.hb` (saver-guard heartbeat) and review markers, and their leftover tmp files.
 const PRUNABLE = /^[A-Za-z0-9_-]{1,128}\.(?:tired|hb|event\.json|line\.json|artifacts\.jsonl)(?:\.\d+\.[0-9a-f]+\.tmp)?$/;
 // provider-use.reviewExemption writes a SHA-256 marker via a randomUUID temp file.
 const REVIEW_MARKER = /^review-[0-9a-f]{64}(?:\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp)?$/;
@@ -55,7 +55,7 @@ function appendLine(dir, name, obj) {
   }
 }
 
-// Deletes the record files (PRUNABLE, regular files only, symlinks never followed) whose mtime is
+// Deletes records and markers (PRUNABLE or REVIEW_MARKER, regular files only, symlinks never followed) whose mtime is
 // more than maxAgeMs before nowMs. Returns how many were deleted.
 function prune(dir, maxAgeMs, nowMs) {
   let n = 0;

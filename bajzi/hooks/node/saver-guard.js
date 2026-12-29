@@ -36,24 +36,26 @@ const HAIKU_MODEL = family('haiku');   // Explore/Plan and web-fetch: read-only,
 const FABLE_MODEL = family('fable');   // the plan critic at L1 and at L3 on a Claude main
 const WS = /[ \t\n\v\f\r]/g;
 const WORKER_LEVEL = /(?:^|[\s;&|(`'"/\\])(?:worker(?:\.cmd)?|cc-router(?:\.js)?)(?=[\s;&|)`'"]|$)[^;&|\n]*?(?<![\w-])(?:--?)?(?:level|set)(?![-\w])/i;
-// workerAdmin reads only argv[0]. A dashed option identifies it behind arbitrary wrappers;
-// bare use/top need a command position (not e.g. docker exec worker top).
+// workerAdmin reads only argv[0]. A dashed option identifies it behind arbitrary wrappers.
 const WORKER_OWNER = /(?:^|[\s/\\])(?:worker(?:\.cmd)?|cc-router(?:\.js)?)[ \t]+--(?:use|top)(?=[\s)<>]|$)/i;
-const BARE_OWNER = /^\s*(?:(?:env|command|exec|sudo|call|then|do|if|!|\w+=[^\s;&|]+)[ \t]+)*(?:(?:[^\s;&|]*[/\\])?worker(?:\.cmd)?|(?:(?:[^\s;&|]*[/\\])?node(?:\.exe)?[ \t]+(?:--?[\w=-]+[ \t]+)*)?(?:[^\s;&|]*[/\\])?cc-router(?:\.js)?)[ \t]+(?:use|top)(?=[\s)<>]|$)/i;
+// Skip quotes and escapes before recognizing a word-initial #. A comment ends at the
+// physical newline, even after a backslash; its quotes must never reach OWNER_WRAP.
 function ownerCommand(cmd) {
-  const matches = text => inert(text).split(/[;&|(`\n]/).some(part =>
-    BARE_OWNER.test(part) || (!/^\s*echo\s/i.test(part) && WORKER_OWNER.test(part)));
-  if (matches(cmd)) return true;
-  for (const [, double, single] of cmd.matchAll(OWNER_WRAP)) {
-    if ((double || single) && matches(double ?? single)) return true;
+  const code = cmd.replace(/'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]|(^|[ \t\n;&|()<>])#[^\n]*/g,
+    (match, sep) => sep ?? (/^\\['"]/.test(match) ? '_' : match));
+  const text = stripHeredoc(code).replace(/\\\r?\n/g, '');
+  if (inert(text).split(/[;&|(`\n]/).some(part => !/^\s*echo\s/i.test(part) && WORKER_OWNER.test(part))) return true;
+  for (const [, double, single] of text.matchAll(OWNER_WRAP)) {
+    if ((double || single) && ownerCommand(single ?? double.replace(/\\(["\\$`])/g, '$1'))) return true;
   }
   return false;
 }
 const SEP = String.raw`(?:^|[\s;&|(])`;   // a command word starts the text or follows a space/separator
 // a shell/eval wrapper whose quoted argument is then run as a command
-const WRAP_ARG = new RegExp(String.raw`${SEP}(?:eval|(?:ba|z|da|k)?sh|pwsh|powershell|cmd)(?:\.exe)?(?:\s+[-/]\w+)*\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')`, 'gi');
+const WRAPPER = String.raw`(?:eval|(?:ba|z|da|k)?sh|pwsh|powershell|cmd)(?:\.exe)?(?:\s+[-/]\w+)*\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')`;
+const WRAP_ARG = new RegExp(SEP + WRAPPER, 'gi');
 // Consume other quoted arguments whole, so a shell example in a commit message stays data.
-const OWNER_WRAP = new RegExp(String.raw`${WRAP_ARG.source}|'[^']*'|"(?:[^"\\]|\\.)*"`, 'gi');
+const OWNER_WRAP = new RegExp(String.raw`(?:${SEP}|[/\\])${WRAPPER}|'[^']*'|"(?:[^"\\]|\\.)*"`, 'gi');
 const INPLACE = new RegExp(String.raw`${SEP}(sed|perl)(?=\s)([^;&|\n]*)`, 'g');
 const SED_I = /^(?:-[a-zA-Z]*i|--in-place)/;
 const PERL_I = /^-[0-9lanpsStTuUwWXcCfF]*i/;   // flags without an argument, then i: -Mstrict is not -i
@@ -596,12 +598,12 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
       const cmd = ti.command.replace(/\\\r?\n/g, ' ');   // bash joins a backslash-newline
       // Quoted and heredoc text is data, unless a shell/eval wrapper may run it.
       // Second argument `destruct`: true only for an rm/mv/cp/ln/... argument, which removes or replaces a link instead of writing through it, so an unresolvable (dangling) path is no hit there.
-      const bare = stripHeredoc(cmd);
-      if (ownerCommand(bare))
+      if (ownerCommand(ti.command))
         return blocked('Only the owner may run worker --use or --top.', 'level', 'blocked', agentKv());
       if (env.BAJZI_SANDBOX === '1' && shellWrites(cmd, () => true, p => protectedPath(p, 'providers')) === 2)
         return blocked(PROTECTED_REASON, 'protected', 'blocked', agentKv());
       if (idle) return env.BAJZI_SANDBOX !== '1' && shellWrites(cmd, () => true, (p, destruct) => protectedPath(p, true) || rawDevice(p) || (!destruct && unresolved(p))) === 2 ? blocked(PROTECTED_REASON, 'protected', 'blocked', agentKv()) : null;
+      const bare = stripHeredoc(cmd);
       if (WORKER_LEVEL.test(inert(bare)) || [...bare.matchAll(WRAP_ARG)].some(m => WORKER_LEVEL.test(m[1] ?? m[2]))) return blocked(LEVEL_REASON, 'level', 'blocked', agentKv());   // never relaxes, not even in peak
       if (env.BAJZI_SANDBOX === '1') return null;   // Linux `split` session: the OS sandbox judges shell writes, no heuristic false denies
       // A shell write target that does not resolve is denied like an Edit target (fail closed); two spellings of one target compare equal

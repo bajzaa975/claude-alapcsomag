@@ -443,6 +443,7 @@ function workerAdmin() {
   if (a0 === 'mode') { console.log(readMode()); return true; }
   const val = args.slice(1).filter(x => x !== '--global')[0];   // --global may sit before or after the value
   if (a0 === 'use' || a0 === 'top') {
+    if (args[0] === a0) die('usage: worker --' + a0, 64);
     let reply;
     try { reply = loadUse().command(a0, args.slice(1), os.homedir(), process.cwd(), routerNow().getTime()); }
     catch (e) { die(e.message, 73); }

@@ -1956,12 +1956,25 @@ test('wrappers cannot hide an owner option in the first argument, idle or at L2'
   }
 });
 
+test('owner calls survive comments and literal hashes, idle or at L2', () => {
+  for (const env of [{}, { CC_WORKER_MODE: 'glm' }]) {
+    const c = ctx(env);
+    for (const cmd of ["# don't wait\nbash -c 'worker --use glm'", '# note\nworker --use glm',
+      'timeout 5 worker --use glm # note', 'echo "a # b" && worker --top on', 'echo a#b; worker --top on',
+      `# "note\ntimeout 5 ./bin/sh -c 'node bin/cc-router.js --top on'`, `echo \\'; bash -c 'worker --use glm'`,
+      `bash -c "eval 'worker --top on'"`, '# <<END\nworker --top on\nEND',
+      'echo \\#; worker --top on', '# note \\\nworker --use glm', `eval '# note\nworker --top on'`]) isDeny(bash(c, cmd), cmd);
+    for (const cmd of ['# the owner runs worker --use glm himself\ngit status', 'npm test # then worker --top on',
+      'docker exec worker top', `bash -c 'git status # worker --top on'`]) assert.strictEqual(bash(c, cmd), null, cmd);
+  }
+});
+
 test('owner commands require a command position and an actual option, even while idle', () => {
   for (const env of [{CC_WORKER_MODE:'claude'}, {}, {ANTHROPIC_BASE_URL:GLM_URL}, {CC_WORKER_MODE:'glm'}]) {
     const c = ctx(env);
     for (const cmd of ['git add bajzi/bin/cc-router.js bajzi/skills/use/SKILL.md', 'docker exec worker top',
-      'echo worker --use glm', 'worker -p top', 'git add bin/cc-router.js use']) assert.strictEqual(bash(c, cmd), null, cmd);
-    for (const cmd of ['worker --use glm', 'worker use glm', 'node bin/cc-router.js --top on',
-      'cd repo && ./worker.cmd top off', 'env X=y worker --top on', 'bash -c "worker use glm"']) isDeny(bash(c, cmd), cmd);
+      'echo worker --use glm', 'worker -p top', 'git add bin/cc-router.js use', 'worker use glm',
+      'cd repo && ./worker.cmd top off', 'bash -c "worker use glm"']) assert.strictEqual(bash(c, cmd), null, cmd);
+    for (const cmd of ['worker --use glm', 'node bin/cc-router.js --top on', 'env X=y worker --top on']) isDeny(bash(c, cmd), cmd);
   }
 });

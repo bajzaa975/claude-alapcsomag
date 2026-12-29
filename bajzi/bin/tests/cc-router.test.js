@@ -1471,6 +1471,21 @@ test('worker -p at L2/L3 keeps the GLM print launch exactly (provider, args, no 
   assert.strictEqual(at(l1.dir, ['-p', 'x']).childEnv.CC_WORKER_MODE, undefined);
   assert.strictEqual(at(l0.dir, ['x']).childEnv.CC_WORKER_MODE, undefined);   // L0: the machine file alone pins nothing
 });
+for (const [action, value, file] of [['use', 'glm', 'use'], ['top', 'on', 'top-projects']]) {
+  test(`worker requires --${action} for the owner action`, () => {
+    const cwd = zrepo('project');
+    const bare = run('worker', [action, value], {}, { cwd });
+    assert.strictEqual(bare.code, 64);
+    assert.match(bare.stderr, new RegExp(`^.*--${action}.*\\n$`));
+    assert.strictEqual(bare.stdout, '');
+    assert.strictEqual(bare.childArgv, null);
+    assert.strictEqual(fs.existsSync(stateFile(bare, file)), false);
+    const ok = run('worker', ['--' + action, value], {}, { cwd });
+    assert.strictEqual(ok.code, 0, ok.stderr);
+    assert.strictEqual(fs.readFileSync(stateFile(ok, file), 'utf8').trim(), action === 'use' ? value : fs.realpathSync.native(cwd));
+  });
+}
+
 test('--status names what worker starts at this level; --router-help lists --claude, --reviewer gpt and --use/--top', () => {
   const st = env => run('worker', ['--status'], env).stdout;
   assert.match(st({ CC_WORKER_MODE: 'tight' }), /^worker launch\s+gpt session \(GPT astra, medium; GPT_MODEL \/ GPT_EFFORT win; worker --claude = claude --model sonnet --effort high\)\s+\(interactive; worker -p runs on GLM\)$/m);

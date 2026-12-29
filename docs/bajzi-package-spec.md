@@ -850,7 +850,7 @@ set their own level keep it; both messages end with ` The level does not switch 
 file in the same dir, then rename),
 `--set-orchestrator-model`/`--set-model`/`--set-fast-model`, `--log [n]`, `--usage [since] [--until <t>] [--window A..B] [--by-project] [--json]`,
 `--meter-reading <provider> <pct> [--at <ISO>] [--asked <ISO>]`,
-`--step0 [since] [--json]` (per session: tokens before the first Edit/Write/MultiEdit/NotebookEdit tool call vs total, and a median before-edit share; same `since` forms and `CC_PROJECTS_DIR` override as `--usage`), `--routing-report [--since 24h|7d|<ISO>] [--all-projects] [--out <file>]` and `--routing-selftest` (each runs `bajzi/bin/routing-report.js` as a child, stdio inherited, its exit code passed through; §6.3 "Routing health line"), `--use`, `--top`, `--router-help`. Anything not recognised falls through unchanged to `claude`.
+`--step0 [since] [--json]` (per session: tokens before the first Edit/Write/MultiEdit/NotebookEdit tool call vs total, and a median before-edit share; same `since` forms and `CC_PROJECTS_DIR` override as `--usage`), `--routing-report [--since 24h|7d|<ISO>] [--all-projects] [--out <file>]` and `--routing-selftest` (each runs `bajzi/bin/routing-report.js` as a child, stdio inherited, its exit code passed through; §6.3 "Routing health line"), `--use`, `--top`, `--router-help`. The two owner actions require both dashes: a bare first argument naming either exits 64 with the dashed spelling, without reading or writing owner state or starting a provider. Anything not recognised falls through unchanged to `claude`.
 
 **Provider checks**: `install.sh` and launcher refresh install `bajzi-provider-use.js` beside `cc-router.js` from the same hook module that status-line refresh copies. Owner commands use §6.1. Before credentials or spawn the router checks the owner switch, then the later of weekday peak and quota reset. Interactive launches warn but proceed. Refusal names the level, replacement and `skills/mode/SAVER-USE.md`; do not retry. The retired approval command exits 64.
 
@@ -2880,7 +2880,7 @@ on a sub-agent's call). `check(input, {env, home, now, tmpdir})` defaults to `pr
    value, else the first argument; no clear target = deny). A heredoc body is skipped (only its
    header line is scanned, so `cat <<EOF > src/x.js` is still a write) and quoted text is made
    inert, so a `glm -p <<'EOF'` brief or `git commit -m "a -> b"` holds no redirect. Reads, `git commit`, `glm` and
-   `worker --status`/`--usage` pass. `worker --use` and `--top` are owner-only even at L0. Match `--use`/`--top` immediately after the worker or router word even behind wrappers. Bare `use`/`top` require a command position. Quoted prose, echo output, path components and later arguments are not owner options.
+   `worker --status`/`--usage` pass. `worker --use` and `--top` are owner-only even while idle or at L0. Match the option immediately after the worker or router word on any line, even behind wrappers or inside a shell/eval command string. For this check an unquoted word-initial `#` starts a comment through the physical end of the line; quotes in it have no effect. Quoted prose, echo output, path components and later arguments are not owner options.
    A target under `<project>/runtime/` passes, so a Claude session at L1-L3 writes
    briefs and test output there (GPT example outside L1): `cat > runtime/briefs/x.gpt.txt <<EOF`, `>>`, `tee`, a `2>&1`
    redirect, a `cp`/`mv` into it. The destination of a `cp`/`mv` that is the command word of its
