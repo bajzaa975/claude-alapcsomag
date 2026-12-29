@@ -181,7 +181,7 @@ test('status and check agree on L0, closed gate, active and foreign host', t => 
   delete env.CC_WORKER_MODE;
   const line = () => render({ cwd }, { env, home, color: true });
   assert.match(line(), /\x1b\[33mL0 \(NO GUARD\)\x1b\[0m/);
-  assert.match(report(), /OFF.*level 0.*\/bajzi:level 1[\s\S]*NOT ENFORCED$/);
+  assert.match(report(), /OFF.*level 0.*\/bajzi:level 1[\s\S]*NOT ENFORCED: level 0$/);
   put(path.join(cwd, 'runtime/worker-mode'), 'quality');
   assert.match(line(), /L1 \(GUARD OFF\)/);
   assert.match(report(), /L1.*repo.*OFF.*gate closed/);
@@ -200,6 +200,30 @@ const records = (...uses) => uses.flatMap(([id, name, input, refused]) => [
   { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: !!refused, content: 'SECRET' }] } },
 ]).map(x => JSON.stringify(x)).join('\n') + '\n';
 
+test('only assistant calls and user results count, once per id even after refusal', t => {
+  const { put, log, router, tx, report } = fixture(t);
+  put(log, ''); put(router, '');
+  const pair = records(['e', 'Edit', { file_path: 'x.js' }]);
+  const [call, result] = pair.split('\n');
+  const repeat = JSON.stringify({ type: 'data-flow-records', message: JSON.parse(call).message });
+  put(tx, pair + repeat + '\n' + call);
+  assert.match(report(), /edits: 1[\s\S]*\nLOOK: 1 direct code edit$/);
+  put(tx, pair.replace('false', 'true') + repeat + '\n' + pair);
+  assert.match(report(), /edits: 0[\s\S]*\nOK$/);
+  put(tx, repeat + '\n' + result);
+  assert.match(report(), /edits: 0[\s\S]*\nOK$/);
+  put(tx, call + '\n' + result.replace('user', 'data-flow-records'));
+  assert.match(report(), /edits: unknown[\s\S]*\nLOOK: some evidence is missing \(.*\)$/);
+});
+
+test('LOOK lists all applicable reasons', t => {
+  const { put, log, router, tx, cwd, report } = fixture(t);
+  put(tx, records(['1', 'Edit', { file_path: 'x.js' }], ['2', 'Write', { file_path: 'y.js' }]));
+  put(log, 'sid=s1 cause=error');
+  put(router, `${stamp} provider=claude headless parent=s1 cwd=${cwd}\n${stamp} provider=gpt headless cwd=${cwd}`);
+  assert.match(report(), /\nLOOK: 2 direct code edits; headless Claude used; 1 guard error; some evidence is missing \(GPT launches\)$/);
+});
+
 test('session evidence: count launches not exits, only successful work, including helper edits', t => {
   const { put, log, router, tx, cwd, report, home } = fixture(t);
   const row = `${stamp} entry=gpt provider=gpt asked=- model=m headless parent=s1 cwd=${cwd}`;
@@ -213,10 +237,10 @@ test('session evidence: count launches not exits, only successful work, includin
   for (const re of [/\/clear/, /GPT: 1.*1 non-zero/, /GLM: 1.*0 non-zero/, /Explore.*haiku/, /edits: 0/, /r2-edit: 1/, /r2-inline: 1/, /OK$/]) assert.match(text, re);
   assert.doesNotMatch(text, /SECRET|general-purpose/);
   put(sub, records(['6', 'NotebookEdit', { notebook_path: 'a.ipynb' }]));
-  assert.match(report(), /edits: 1[\s\S]*LOOK$/);
+  assert.match(report(), /edits: 1[\s\S]*LOOK: .+$/);
   put(sub, records(['7', 'Edit', { file_path: 'notes.md' }]));
   put(tx, records(['8', 'Task', { subagent_type: 'bajzi:implementer', model: 'sonnet' }]));
-  assert.match(report(), /implementer.*sonnet[\s\S]*LOOK$/);
+  assert.match(report(), /implementer.*sonnet[\s\S]*LOOK: Claude helpers wrote code \(bajzi:implementer\)$/);
 });
 
 test('check uses served model when known and never echoes arbitrary log fields', t => {
@@ -226,7 +250,7 @@ test('check uses served model when known and never echoes arbitrary log fields',
   put(tx, rows.map(r => JSON.stringify(r)).join('\n'));
   put(router, '');
   put(log, `${stamp} cause=warn rule=PRIVATE sid=s1`);
-  assert.match(report(), /edits: unknown[\s\S]*LOOK$/);
+  assert.match(report(), /edits: unknown[\s\S]*LOOK: .+$/);
   put(path.join(home, 's1/subagents/agent-aa.jsonl'), JSON.stringify({ type: 'assistant', message: { model: 'claude-haiku-5' } }));
   assert.match(report(), /Plan.*haiku/);
   assert.doesNotMatch(report(), /PRIVATE/);
@@ -235,26 +259,26 @@ test('check uses served model when known and never echoes arbitrary log fields',
 test('missing, partial and legacy evidence cannot pass as complete', t => {
   const { put, log, router, tx, cwd, report } = fixture(t);
   fs.unlinkSync(log);
-  assert.match(report(), /GPT: unknown[\s\S]*GLM: unknown[\s\S]*edits: unknown[\s\S]*unknown[\s\S]*LOOK$/);
+  assert.match(report(), /GPT: unknown[\s\S]*GLM: unknown[\s\S]*edits: unknown[\s\S]*unknown[\s\S]*LOOK: .+$/);
   assert.equal(fs.existsSync(log), false);
   put(log, ''); put(tx, records(['1', 'Edit', { file_path: 'a.md' }]));
   const row = `${stamp} entry=glm provider=glm headless cwd=${cwd}`;
   put(router, [row.replace('2025', '2020'), row + '-other'].join('\n'));
   assert.match(report(), /OK$/);
   put(router, row);
-  assert.match(report(), /GLM: unknown .*without a session id[\s\S]*LOOK$/);
-  assert.match(report({ budgetMs: 0 }), /partial[\s\S]*LOOK$/);
+  assert.match(report(), /GLM: unknown .*without a session id[\s\S]*LOOK: .+$/);
+  assert.match(report({ budgetMs: 0 }), /partial[\s\S]*LOOK: .+$/);
 });
 
 
 test('workflow helpers count once per transcript and contribute edits', t => {
   const { put, router, tx, home, report } = fixture(t);
   put(router, ''); put(tx, records(['1', 'Workflow', {}]));
-  assert.match(report(), /helpers: unknown; direct code edits: unknown[\s\S]*LOOK$/);
+  assert.match(report(), /helpers: unknown; direct code edits: unknown[\s\S]*LOOK: .+$/);
   const dir = path.join(home, 's1/subagents/workflows/wf_x');
   put(path.join(dir, 'agent-one.jsonl'), records(['2', 'Edit', { file_path: 'a.js' }]));
   put(path.join(dir, 'agent-two.jsonl'), records(['3', 'Write', { file_path: 'b.js' }, true]));
-  assert.match(report(), /helpers: Workflow \(unknown\): 2; direct code edits: 1[\s\S]*LOOK$/);
+  assert.match(report(), /helpers: Workflow \(unknown\): 2; direct code edits: 1[\s\S]*LOOK: .+$/);
 });
 
 test('provider-specific unknown counts use only unattributed starts', t => {
@@ -262,7 +286,7 @@ test('provider-specific unknown counts use only unattributed starts', t => {
   put(tx, records(['1', 'Edit', { file_path: 'a.md' }]));
   const row = `${stamp} entry=gpt provider=gpt headless cwd=${cwd}`;
   put(router, [row, row, row + ' exit=1 dur_ms=2'].join('\n'));
-  assert.match(report(), /GPT: unknown \(2 launches in this project and time window without a session id\)\nGLM: 0 started[\s\S]*LOOK$/);
+  assert.match(report(), /GPT: unknown \(2 launches in this project and time window without a session id\)\nGLM: 0 started[\s\S]*LOOK: .+$/);
 });
 
 test('headless Claude router work gives LOOK', t => {
@@ -272,5 +296,5 @@ test('headless Claude router work gives LOOK', t => {
   put(router, row.replace('headless', 'interactive'));
   assert.match(report(), /OK$/);
   put(router, row);
-  assert.match(report(), /headless Claude: 1 started[\s\S]*LOOK$/i);
+  assert.match(report(), /headless Claude: 1 started[\s\S]*LOOK: .+$/i);
 });

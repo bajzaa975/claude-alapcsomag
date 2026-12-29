@@ -52,11 +52,11 @@ function report(input, env, home, { budgetMs = 1800 } = {}) {
   const source = state.anthropic ? (state.src === 'none' ? 'default' : state.src) : 'provider';
   const out = [`L${state.level} from ${source}. Enforcement ${state.active ? 'ACTIVE' : 'OFF: ' + state.reason}.${state.level ? '' : ' Use /bajzi:level 1.'}`,
     `Session ${safe ? sid : 'unknown'}; /clear starts a new count.`];
-  let start = Infinity, edits = 0, workflows = 0, writer = false, damaged = false;
+  let start = Infinity, edits = 0, workflows = 0, damaged = false;
   const agents = [], served = new Map();
-  const helpers = new Map(), policies = new Map(), done = new Set();
+  const helpers = new Map(), policies = new Map(), writers = new Set();
   function transcript(file, main, agentId) {
-    const pending = new Map();
+    const pending = new Map(), done = new Set();
     const ok = lines(file, expired, line => {
       let r;
       try { r = JSON.parse(line); } catch { damaged = true; return; }
@@ -66,21 +66,21 @@ function report(input, env, home, { budgetMs = 1800 } = {}) {
       if (agentId && r.type === 'assistant' && modelName(r.message?.model) !== 'unknown') served.set(agentId, r.message.model);
       if (!Array.isArray(r.message?.content)) return;
       for (const b of r.message.content) {
-        if (b.type === 'tool_use' && /^(Agent|Task|Workflow|Edit|MultiEdit|Write|NotebookEdit)$/.test(b.name)) {
+        if (r.type === 'assistant' && b.type === 'tool_use' && !done.has(b.id) && /^(Agent|Task|Workflow|Edit|MultiEdit|Write|NotebookEdit)$/.test(b.name)) {
           pending.set(b.id, { name: b.name, args: b.input || {}, dir: r.cwd || cwd || proj });
         }
-        if (b.type !== 'tool_result' || !pending.has(b.tool_use_id)) continue;
+        if (r.type !== 'user' || b.type !== 'tool_result') continue;
+        done.add(b.tool_use_id);
+        if (!pending.has(b.tool_use_id)) continue;
         const { name, args, dir } = pending.get(b.tool_use_id);
         pending.delete(b.tool_use_id);
-        const key = `${file}:${b.tool_use_id}`;
-        if (b.is_error || done.has(key)) continue;
-        done.add(key);
+        if (b.is_error) continue;
         if (name === 'Workflow') {
           workflows++;
         } else if (name === 'Agent' || name === 'Task') {
           const type = agentName(args.subagent_type || 'general-purpose');
           agents.push({ type, id: r.toolUseResult?.agentId, model: args.model || r.toolUseResult?.model });
-          writer ||= !readers.test(type);
+          if (!readers.test(type)) writers.add(type);
         } else {
           const p = name === 'NotebookEdit' ? args.notebook_path : args.file_path;
           if (!dir || typeof p !== 'string' || !p) { damaged = true; continue; }
@@ -149,10 +149,12 @@ function report(input, env, home, { budgetMs = 1800 } = {}) {
   }
   let routerOK = safe && lines(router, expired, launch);
   if (routerOK && fs.existsSync(router + '.1')) routerOK = lines(router + '.1', expired, launch);
+  const missingEvidence = [];
   for (const [provider, [n, failures]] of Object.entries(workers)) {
     const label = provider === 'claude' ? 'Headless Claude' : provider.toUpperCase();
     const missing = legacy.get(provider);
     const known = `${n || (routerOK ? 0 : 'unknown')} started, ${failures || (routerOK ? 0 : 'unknown')} non-zero`;
+    if (missing || !routerOK) missingEvidence.push(`${label} launches`);
     if (missing) {
       out.push(`${label}: unknown (${missing} launches in this project and time window without a session id)` +
         (n || failures ? `; confirmed: ${known}` : ''));
@@ -172,9 +174,18 @@ function report(input, env, home, { budgetMs = 1800 } = {}) {
   });
   out.push(`Guard refused: ${groups(refused, guardOK)}; warnings: ${groups(warnings, guardOK)}`);
   if (errors) out.push(`Guard errors: ${errors}`);
-  const partial = !subsOK || !routerOK || !guardOK || expired();
-  if (partial) out.push('Counts partial: missing, unfinished or unreadable evidence, or time limit.');
-  out.push(!state.active ? 'NOT ENFORCED' : partial || legacy.size || workers.claude.some(Boolean) || writer || edits || errors ? 'LOOK' : 'OK');
+  const timedOut = expired();
+  if (!subsOK || !routerOK || !guardOK || timedOut) out.push('Counts partial: missing, unfinished or unreadable evidence, or time limit.');
+  if (!subsOK) missingEvidence.push('Claude helpers and edits');
+  if (!guardOK) missingEvidence.push('guard log');
+  if (timedOut) missingEvidence.push('time limit reached');
+  const reasons = [];
+  if (writers.size) reasons.push(`Claude helpers wrote code (${[...writers].join(', ')})`);
+  if (edits) reasons.push(`${edits} direct code edit${edits === 1 ? '' : 's'}`);
+  if (workers.claude.some(Boolean)) reasons.push('headless Claude used');
+  if (errors) reasons.push(`${errors} guard error${errors === 1 ? '' : 's'}`);
+  if (missingEvidence.length) reasons.push(`some evidence is missing (${missingEvidence.join(', ')})`);
+  out.push(!state.active ? `NOT ENFORCED: ${state.reason}` : reasons.length ? `LOOK: ${reasons.join('; ')}` : 'OK');
   return out.join('\n');
 }
 module.exports = { report };
