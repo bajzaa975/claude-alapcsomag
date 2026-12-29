@@ -95,8 +95,15 @@ test('runs_out_at is the moment the line reaches 100%, on the clock-change week 
   const out = Date.parse(pace.runs_out_at);
   assert.deepEqual([pace.day, out > friday + 6 * 24 * hour, out < end, pace.projected > 100, pace.ran_out], [7, true, true, true, false]);
   assert.ok(Math.abs(pace.projected - (75.78 + 0.16 * (end - friday - 4 * hour) / hour)) < 0.01);
-  // A slower line never reaches 100 before the reset; a closed period has no run-out ahead either.  f.usage(start + hour);   // no reference yet: no line, so nothing to run out
-  assert.equal((await f.report(start + 4 * hour)).providers.glm.pace.runs_out_at, null);
+  // No GLM reference yet: no line, so nothing to run out.
+  f.usage(start + hour);
+  // Claude's slower line reaches 100 only after the reset.
+  f.sample(start, 11); f.sample(start + 8 * hour, 12);
+  const { claude, glm } = (await f.report(start + 9 * hour)).providers;
+  assert.equal(glm.msgs, 1);
+  assert.equal(glm.pace.runs_out_at, null);
+  assert.ok(claude.pace.projected > 12 && claude.pace.projected < 100);
+  assert.equal(claude.pace.runs_out_at, null);
 });
 test('a report given a ready scan of its window equals one that scans the window itself', async t => {
   const f = fixture(t), cfg = B.config(), scan = (w) => require('../balance-scan').scan({ roots: B.roots(cfg), ...w, measure_start: cfg.measure_start });

@@ -3353,10 +3353,10 @@ Weekly also atomically trims meter history to 60 days.
 
 **Owner cards** are written for a person; the technical report stays in `routing-status.md` and no card
 repeats it. `card_language` in `balance.json` is `en` (the default) or `hu`; anything else is English.
-Every fixed card text lives in one table of `balance-status.js` with both languages. The providers are
-named Claude, GPT and GLM, in that order. The weekly card has the title "Weekly usage summary" / "Heti
-használati összesítő" and the options "Yes, I agree (only noted)" / "Igen, egyetértek (csak feljegyzem)"
-and "No (only noted)" / "Nem (csak feljegyzem)". It says, in this order: one sentence that this is the
+The `TEXT` language table in `balance-status.js` supplies all fixed wording, including the Hungarian
+versions of the examples below. The providers are named Claude, GPT and GLM, in that order. The weekly
+card has the title "Weekly usage summary" and the options "Yes, I agree (only noted)" and "No (only noted)"
+in the selected language. It says, in this order: one sentence that this is the
 weekly usage summary, that it only reports and changed nothing; one short paragraph per provider with
 the percent of the weekly allowance used or that how much is left is not known, then, only while the
 period is still running and nothing ran out, the expected percent at the reset and whether it lasts until
@@ -3366,8 +3366,8 @@ date and HH:MM in the zone, in the past tense over a period that is over; and up
 that used the most (names only, summed over kinds). When the numbers put the run-out in the past, the card
 says that at the measured rate it would have run out by now, and predicts nothing. Over a period that is
 over nothing is predicted either. Next come which computers' data is missing, each named once in words (the
-VM with the earliest day its data is missing since, an absent extra store as "extra store N" / "N. további
-tároló", never a configuration name) and that the real use may therefore be higher; the assessment, or a
+VM with the earliest day its data is missing since, an absent extra store as the localized "extra store N",
+never a configuration name) and that the real use may therefore be higher; the assessment, or a
 plain sentence from the table when the assessment failed (the technical reason stays in the report); that
 Yes or No is only written down, nothing switches by itself and answering is optional; and, when a
 percentage would help for a provider, where to look it up and how to write it, with the example
@@ -3375,15 +3375,15 @@ percentage would help for a provider, where to look it up and how to write it, w
 time and none of the technical terms of the report. A value that is unknown is not said: nothing prints as
 null, NaN or undefined, and no sentence is left empty.
 Checks issue separate info cards once per provider/reset, titled "<Provider>: the weekly allowance may
-run out" / "<Provider>: elfogyhat a heti keret", with the provider's paragraph as the body and a `why`
+run out" in the selected language, with the provider's paragraph as the body and a `why`
 saying that this is information and no answer is needed. Both card kinds use stable period and kind
 IDs, `source.label` = `routing-balance`, and same-directory temp + rename into `card_spool_dir/<id>.json`.
 Failed deliveries retain local status, retry on later jobs and print a primary SessionStart notice.
 Jobs read `owner_items_path` by ID only when answered (`answer_option` and/or `answer`); parsed readings
-use the answer time and original `asked` for reset checks. Yes/no is read from the letter the panel
-records, from Yes/No or from the start of the option text in either language (Igen/Nem); on a Hungarian
-card a bare A/B is the option, but a leading "a" is the article and no answer ("A glm 40, a gpt 90" stores
-two readings and no decision). It is recorded only in the status, never
+use the answer time and original `asked` for reset checks. The panel letter takes precedence. Otherwise,
+a typed answer starting with Yes, No, Igen or Nem counts regardless of `card_language`. A bare A/B counts
+in both languages; A/B followed by more text counts only in English. In Hungarian the initial article in
+`A glm 40, a gpt 90` leaves two readings and no decision. The decision is recorded only in the status, never
 applied to routing, mode or config. Weekly and check rewrites preserve decisions, including ones appended after
 the check marker.
 

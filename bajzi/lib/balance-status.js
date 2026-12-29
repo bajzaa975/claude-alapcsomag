@@ -60,29 +60,29 @@ const TEXT = {
     percentages: names => `To add exact percentages, look up on the provider's own page how much of the weekly allowance is already used (${names}), and write it in the answer like this: glm 40 gpt 90. The number is the percent of the weekly allowance already used.`,
   },
   hu: {
-    lang: 'hu', weekly: 'Heti használati összesítő', yes: 'Igen, egyetértek (csak feljegyzem)', no: 'Nem (csak feljegyzem)',
-    intro: 'Ez a heti használati összesítő. Csak beszámol, semmit nem változtat.',
-    why: 'A választ csak feljegyezzük; magától semmi nem változik.',
-    info: 'Ez csak tájékoztatás, válasz nem kell.',
-    note: 'A választ csak feljegyezzük: az Igen vagy Nem válaszra magától semmi nem változik, válaszolni nem kötelező.',
-    ask: 'Írj magyarul.',
+    lang: 'hu', weekly: 'Heti haszn\u00e1lati \u00f6sszes\u00edt\u0151', yes: 'Igen, egyet\u00e9rtek (csak feljegyzem)', no: 'Nem (csak feljegyzem)',
+    intro: 'Ez a heti haszn\u00e1lati \u00f6sszes\u00edt\u0151. Csak besz\u00e1mol, semmit nem v\u00e1ltoztat.',
+    why: 'A v\u00e1laszt csak feljegyezz\u00fck; mag\u00e1t\u00f3l semmi nem v\u00e1ltozik.',
+    info: 'Ez csak t\u00e1j\u00e9koztat\u00e1s, v\u00e1lasz nem kell.',
+    note: 'A v\u00e1laszt csak feljegyezz\u00fck: az Igen vagy Nem v\u00e1laszra mag\u00e1t\u00f3l semmi nem v\u00e1ltozik, v\u00e1laszolni nem k\u00f6telez\u0151.',
+    ask: '\u00cdrj magyarul.',
     warn: n => `${n}: elfogyhat a heti keret`,
     used: (n, pct) => `${n}: a heti keret ${pct}-a fogyott el.`,
     unknown: n => `${n}: nem ismert, mennyi keret maradt.`,
-    expected: pct => `Visszaálláskor várhatóan ${pct} lesz felhasználva.`,
-    lasts: 'Ezzel a tempóval kitart a visszaállásig.',
-    // Before a number the article is "az" when the number word starts with a vowel: egy, öt.
-    runsOut: (day, date) => `Ezzel a tempóval ${day === 1 || day === 5 ? 'az' : 'a'} ${day}. napon (${date}) elfogy, a visszaállás előtt.`,
-    wouldRunOut: 'A mért tempó alapján a keretnek már el kellett volna fogynia.',
-    hits: n => `${n} alkalommal érte el az 5 órás limitet.`,
-    ranOut: 'A heti keret már elfogyott.',
-    resets: when => `A keret újra teljes lesz ${when}.`,
-    reset: when => `A keret ${when} lett újra teljes.`,
-    top: names => `Legtöbbet használó projektek: ${names}.`,
-    missing: (names, since) => `${[names && `Hiányoznak az adatok ezekről a gépekről: ${names}.`, since && `A VM-ről ${since} óta hiányoznak az adatok.`].filter(Boolean).join(' ')} A valós használat ezért magasabb lehet.`,
-    extra: n => `${n}. további tároló`,
-    noAssessment: 'Ez héten nincs rövid értékelés a számokról.',
-    percentages: names => `Ha pontos százalékokat is megadna, a szolgáltató saját oldalán nézze meg, a heti keretből mennyi fogyott el (${names}), és írja a válaszba így: glm 40 gpt 90. A szám a már felhasznált heti keret százaléka.`,
+    expected: pct => `Vissza\u00e1ll\u00e1skor v\u00e1rhat\u00f3an ${pct} lesz felhaszn\u00e1lva.`,
+    lasts: 'Ezzel a temp\u00f3val kitart a vissza\u00e1ll\u00e1sig.',
+    // Before a number the article is "az" when the number word starts with a vowel (one or five).
+    runsOut: (day, date) => `Ezzel a temp\u00f3val ${day === 1 || day === 5 ? 'az' : 'a'} ${day}. napon (${date}) elfogy, a vissza\u00e1ll\u00e1s el\u0151tt.`,
+    wouldRunOut: 'A m\u00e9rt temp\u00f3 alapj\u00e1n a keretnek m\u00e1r el kellett volna fogynia.',
+    hits: n => `${n} alkalommal \u00e9rte el az 5 \u00f3r\u00e1s limitet.`,
+    ranOut: 'A heti keret m\u00e1r elfogyott.',
+    resets: when => `A keret \u00fajra teljes lesz ${when}.`,
+    reset: when => `A keret ${when} lett \u00fajra teljes.`,
+    top: names => `Legt\u00f6bbet haszn\u00e1l\u00f3 projektek: ${names}.`,
+    missing: (names, since) => `${[names && `Hi\u00e1nyoznak az adatok ezekr\u0151l a g\u00e9pekr\u0151l: ${names}.`, since && `A VM-r\u0151l ${since} \u00f3ta hi\u00e1nyoznak az adatok.`].filter(Boolean).join(' ')} A val\u00f3s haszn\u00e1lat ez\u00e9rt magasabb lehet.`,
+    extra: n => `${n}. tov\u00e1bbi t\u00e1rol\u00f3`,
+    noAssessment: 'Ezen a h\u00e9ten nincs r\u00f6vid \u00e9rt\u00e9kel\u00e9s a sz\u00e1mokr\u00f3l.',
+    percentages: names => `Ha pontos sz\u00e1zal\u00e9kokat is megadna, a szolg\u00e1ltat\u00f3 saj\u00e1t oldal\u00e1n n\u00e9zze meg, a heti keretb\u0151l mennyi fogyott el (${names}), \u00e9s \u00edrja a v\u00e1laszba \u00edgy: glm 40 gpt 90. A sz\u00e1m a m\u00e1r felhaszn\u00e1lt heti keret sz\u00e1zal\u00e9ka.`,
   },
 };
 const language = cfg => TEXT[cfg.card_language === 'hu' ? 'hu' : 'en'];
@@ -243,12 +243,11 @@ async function answers(cfg, s, now, merged) {
       try { console.log(await balance.recordReading(p, +value, Number.isFinite(at) ? at : now, q.asked, merged)); }
       catch (e) { console.log(e.message); }
     }
-    // A letter, Yes/No, or the beginning of the option text in either card language.
-    // The letter the panel recorded, else the start of the answer: Yes/No, or in a Hungarian card Igen/Nem or a bare
-    // A/B. There a leading "a" alone is no answer: it is also the Hungarian article ("A glm 40, a gpt 90").
+    // Prefer the panel letter, then accept Yes/No or Igen/Nem on either card.
+    // Typed A/B must stand alone in Hungarian: a leading "a" can be the article.
     const hungarian = language(cfg) === TEXT.hu;
     const choice = /^[ab]$/i.test(item.answer_option || '') ? item.answer_option
-      : answer.match(hungarian ? /^(igen|nem)\b/i : /^(yes|no|a|b)\b/i)?.[1] ?? (/^[ab]$/i.test(answer) ? answer : null);
+      : answer.match(/^(yes|no|igen|nem)\b/i)?.[1] ?? answer.match(hungarian ? /^[ab]$/i : /^[ab]\b/i)?.[0];
     if (choice) atomic(status(), read(status()) + `\n${id}: ${/^(yes|a|igen)$/i.test(choice) ? 'Yes' : 'No'}\n`);
     delete s.questions[id];
     delete s.pending[id];
