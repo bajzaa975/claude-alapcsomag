@@ -1,0 +1,159 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { StringDecoder } = require('node:string_decoder');
+const { performance } = require('node:perf_hooks');
+const { enforcement } = require('./lib/saver-level');
+const { SAFE_ID } = require('./lib/session-status');
+const { pathPolicy } = require('./saver-guard');
+
+// Sync, like the other owner commands. Bound both a single JSON record and total scan time.
+function lines(file, expired, each) {
+  let fd;
+  try {
+    if (!file || expired() || !fs.statSync(file).isFile()) return false;
+    fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(65536), decoder = new StringDecoder();
+    let pending = '';
+    while (!expired()) {
+      const n = fs.readSync(fd, buf);
+      if (!n) {
+        if (pending) each(pending + decoder.end());
+        return true;
+      }
+      const rows = decoder.write(buf.subarray(0, n)).split('\n');
+      rows[0] = pending + rows[0];
+      pending = rows.pop();
+      if (pending.length > 4 * 1024 * 1024) return false;
+      for (const row of rows) {
+        if (expired()) return false;
+        if (row) each(row);
+      }
+    }
+  } catch { /* unreadable or damaged source */ }
+  finally { if (fd !== undefined) fs.closeSync(fd); }
+  return false;
+}
+
+const readers = /^(Explore|Plan|web-fetch|bajzi:reviewer|bajzi:plan-critic)$/i;
+const ruleNames = new Set(['r1-agent', 'r2-edit', 'r2-shell', 'r2-claude-p', 'r2-inline', 'r3-bulk', 'protected', 'level', 'split', 'unresolved', 'gpt-builder']);
+const modelName = s => typeof s === 'string' && /^(?:claude-)?(?:haiku|opus|sonnet|fable)(?:-[0-9.-]+)?(?:\[1m\])?$/i.test(s) ? s : 'unknown';
+const agentName = s => readers.test(s) || /^(?:general-purpose|claude-code-guide|(?:bajzi:)?(?:implementer|implementer-risk|fixer))$/i.test(s) ? s : 'other';
+const add = (m, k) => m.set(k, (m.get(k) || 0) + 1);
+const groups = (m, ok) => [...m].map(([k, n]) => `${k}: ${n}`).join(', ') || (ok ? '0' : 'unknown');
+
+function report(input, env, home, { budgetMs = 1800 } = {}) {
+  const deadline = performance.now() + budgetMs;
+  const expired = () => performance.now() >= deadline;
+  const { session_id: sid, transcript_path: tx, cwd } = input;
+  const proj = env.CLAUDE_PROJECT_DIR || cwd;
+  const safe = typeof sid === 'string' && SAFE_ID.test(sid);
+  const state = enforcement({ env, home, sessionId: sid, cwd });
+  const source = state.anthropic ? (state.src === 'none' ? 'default' : state.src) : 'provider';
+  const out = [`L${state.level} from ${source}. Enforcement ${state.active ? 'ACTIVE' : 'OFF: ' + state.reason}.${state.level ? '' : ' Use /bajzi:level 1.'}`,
+    `Session ${safe ? sid : 'unknown'}; /clear starts a new count.`];
+  let start = Infinity, edits = 0, writer = false, damaged = false;
+  const agents = [], served = new Map();
+  const helpers = new Map(), policies = new Map(), done = new Set();
+  function transcript(file, main, agentId) {
+    const pending = new Map();
+    const ok = lines(file, expired, line => {
+      let r;
+      try { r = JSON.parse(line); } catch { damaged = true; return; }
+      if (r.sessionId && r.sessionId !== sid && main) return;
+      const when = Date.parse(r.timestamp);
+      if (main && Number.isFinite(when)) start = Math.min(start, when);
+      if (agentId && r.type === 'assistant' && modelName(r.message?.model) !== 'unknown') served.set(agentId, r.message.model);
+      if (!Array.isArray(r.message?.content)) return;
+      for (const b of r.message.content) {
+        if (b.type === 'tool_use' && /^(Agent|Task|Edit|MultiEdit|Write|NotebookEdit)$/.test(b.name)) {
+          pending.set(b.id, { name: b.name, args: b.input || {}, dir: r.cwd || cwd || proj });
+        }
+        if (b.type !== 'tool_result' || !pending.has(b.tool_use_id)) continue;
+        const { name, args, dir } = pending.get(b.tool_use_id);
+        pending.delete(b.tool_use_id);
+        const key = `${file}:${b.tool_use_id}`;
+        if (b.is_error || done.has(key)) continue;
+        done.add(key);
+        if (name === 'Agent' || name === 'Task') {
+          const type = agentName(args.subagent_type || 'general-purpose');
+          agents.push({ type, id: r.toolUseResult?.agentId, model: args.model || r.toolUseResult?.model });
+          writer ||= !readers.test(type);
+        } else {
+          const p = name === 'NotebookEdit' ? args.notebook_path : args.file_path;
+          if (!dir || typeof p !== 'string' || !p) { damaged = true; continue; }
+          if (!policies.has(dir)) policies.set(dir, pathPolicy({ env, home, proj, cwd: dir }));
+          if (policies.get(dir).outside(p)) edits++;
+        }
+      }
+    });
+    return ok && !pending.size;
+  }
+  const mainOK = safe && typeof tx === 'string' && transcript(tx, true);
+  let subsOK = mainOK;
+  const found = new Set();
+  if (safe && typeof tx === 'string' && tx.endsWith('.jsonl') && !expired()) {
+    const dir = path.join(tx.slice(0, -6), 'subagents');
+    try {
+      for (const name of fs.readdirSync(dir)) {
+        if (expired()) { subsOK = false; break; }
+        if (!name.endsWith('.jsonl')) continue;
+        const id = name.slice(0, -6).replace(/^agent-/, '');
+        found.add(id);
+        if (!transcript(path.join(dir, name), false, id)) subsOK = false;
+      }
+    } catch (e) { if (e.code !== 'ENOENT') subsOK = false; }
+  }
+  for (const { type, id, model } of agents) {
+    if (id && !found.has(id)) subsOK = false;
+    add(helpers, `${type} (${served.get(id) || modelName(model)})`);
+  }
+  subsOK = subsOK && !damaged && found.size >= agents.length;
+
+  const workers = { gpt: [0, 0], glm: [0, 0] };
+  let legacy = 0, routerRows = 0;
+  const router = env.CC_ROUTER_LOG || path.join(home, '.claude', 'cc-router.log');
+  function launch(line) {
+    const split = line.indexOf(' cwd=');
+    const fields = line.slice(0, split < 0 ? line.length : split).split(/\s+/);
+    const provider = fields.find(x => x === 'provider=gpt' || x === 'provider=glm');
+    if (!provider || fields.includes('refused')) return;
+    const parent = fields.find(x => x.startsWith('parent='));
+    const exit = / exit=(-?\d+)(?: dur_ms=\d+)?\s*$/.exec(line);
+    if (parent === 'parent=' + sid) {
+      routerRows++;
+      const counts = workers[provider.slice(9)];
+      if (!exit) counts[0]++;
+      else if (Number(exit[1])) counts[1]++;
+    } else if (!parent && proj && split >= 0) {
+      const time = Date.parse(fields[0]);
+      const rel = path.relative(proj, line.slice(split + 5, exit?.index).trimEnd());
+      if ((start === Infinity || time >= start) && time <= Date.now() && !/^\.\.(?:[\\/]|$)/.test(rel) && !path.isAbsolute(rel)) legacy++;
+    }
+  }
+  let routerOK = safe && lines(router, expired, launch);
+  if (routerOK && fs.existsSync(router + '.1')) routerOK = lines(router + '.1', expired, launch);
+  for (const [provider, [n, failures]] of Object.entries(workers)) {
+    out.push(`${provider.toUpperCase()}: ${routerOK || routerRows ? `${n} started, ${failures} non-zero` : 'unknown'}`);
+  }
+  if (legacy) out.push(`${legacy} project log lines missing parent in this session's time window; not attributed.`);
+  out.push(`Claude helpers: ${groups(helpers, mainOK && !damaged)}; direct code edits: ${subsOK || edits ? edits : 'unknown'}`);
+  const refused = new Map(), warnings = new Map();
+  let errors = 0;
+  const guardOK = safe && !!proj && lines(path.join(proj, 'runtime/routing-violations.log'), expired, line => {
+    const fields = line.split(/\s+/);
+    if (!fields.includes('sid=' + sid)) return;
+    const name = fields.find(x => x.startsWith('rule='))?.slice(5);
+    const rule = ruleNames.has(name) ? name : 'other';
+    if (fields.includes('cause=warn')) add(warnings, rule);
+    if (fields.some(x => /^cause=(blocked|peak|scratch)$/.test(x))) add(refused, rule);
+    if (fields.includes('cause=error')) errors++;
+  });
+  out.push(`Guard refused: ${groups(refused, guardOK)}; warnings: ${groups(warnings, guardOK)}`);
+  if (errors) out.push(`Guard errors: ${errors}`);
+  const partial = !subsOK || !routerOK || !guardOK || expired();
+  if (partial) out.push('Counts partial: missing, unfinished or unreadable evidence, or time limit.');
+  out.push(!state.active ? 'NOT ENFORCED' : partial || legacy || writer || edits || errors ? 'LOOK' : 'OK');
+  return out.join('\n');
+}
+module.exports = { report };

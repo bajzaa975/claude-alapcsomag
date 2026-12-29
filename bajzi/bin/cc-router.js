@@ -200,7 +200,7 @@ function effective(provider, req) {
 function launchFields(provider, req, extra) {
   const headless = args.includes('-p') || args.includes('--print');
   return ['entry=' + entry, 'provider=' + provider, 'asked=' + (req || '-'), 'model=' + effective(provider, req),
-    headless ? 'headless' : 'interactive'].concat(extra || [], 'cwd=' + process.cwd());
+    headless ? 'headless' : 'interactive'].concat(extra || [], SID ? ['parent=' + SID] : [], 'cwd=' + process.cwd());
 }
 function appendLog(fields) {
   try {

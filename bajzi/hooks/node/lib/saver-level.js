@@ -73,4 +73,31 @@ function resolveLevel({ env = process.env, home = os.homedir(), sessionId, cwd }
   return { level, word, src };
 }
 
-module.exports = { resolveLevel, hostOf, readModeFile, LEVELS };
+// The day-run mode file read of lib-saver-level.sh: the first existing of <project>/runtime/bajzi-mode,
+// <home>/.claude/bajzi-mode alone decides; head -1, every whitespace removed, ASCII lower-case.
+function dayRunOn(proj, home) {
+  for (const f of [proj && path.join(proj, 'runtime', 'bajzi-mode'), path.join(home, '.claude', 'bajzi-mode')].filter(Boolean)) {
+    let st;
+    try { st = fs.statSync(f); } catch { continue; }
+    if (!st.isFile()) continue;
+    try {
+      const line = fs.readFileSync(f, 'latin1').split('\n')[0];
+      return line.replace(WS, '').replace(/[A-Z]/g, c => c.toLowerCase()) === 'day-run';
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+// A level file sets the level, not the gate. Keep the heartbeat facts even when idle.
+function enforcement({ env = process.env, home = os.homedir(), sessionId, cwd } = {}) {
+  const r = resolveLevel({ env, home, sessionId, cwd });
+  const host = hostOf(env.ANTHROPIC_BASE_URL);
+  const anthropic = host === null || host === 'anthropic.com' || host.endsWith('.anthropic.com');
+  const gate = String(env.CC_WORKER_MODE || '').replace(WS, '') !== '' || dayRunOn(env.CLAUDE_PROJECT_DIR || cwd, home);
+  const reason = !anthropic ? 'non-Anthropic host' : !r.level ? 'level 0' : !gate ? 'gate closed' : '';
+  return { ...r, anthropic, gate, active: !reason, reason };
+}
+
+module.exports = { enforcement, resolveLevel, hostOf, readModeFile, LEVELS };

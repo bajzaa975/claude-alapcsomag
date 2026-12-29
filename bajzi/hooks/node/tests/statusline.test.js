@@ -45,7 +45,7 @@ const input = (cwd, extra = {}) => Object.assign({
 test('exact line for a full fixture (ANSI off)', () => {
   const cwd = fixtureRepo();
   const line = render(input(cwd), { env: {}, home: tmpDir('bajzi-h-'), nowMs: NIGHT, color: false });
-  assert.strictEqual(line, 'Opus 5.5 \u00b7 L0 \u00b7 feat/x* \u00b7 status line port \u00b7 128k / 400k \u00b7 Q1');
+  assert.strictEqual(line, 'Opus 5.5 \u00b7 L0 (NO GUARD) \u00b7 feat/x* \u00b7 status line port \u00b7 128k / 400k \u00b7 Q1');
 });
 
 test('effort level follows the model name; absent/blank/non-string/non-object or blank model -> no suffix', () => {
@@ -75,7 +75,7 @@ test('GLM share is shown only at L2-L3, from a fresh cache', () => {
   const l2 = strip(render({ workspace: { current_dir: cwd } }, { env: { CC_WORKER_MODE: 'glm' }, home, nowMs: NIGHT }));
   assert.strictEqual(l2, 'L2 (Opt.) · GPT on · GLM on \u00b7 GLM 64%');
   const l0 = strip(render({ workspace: { current_dir: cwd } }, { env: {}, home, nowMs: NIGHT }));
-  assert.strictEqual(l0, 'L0');
+  assert.strictEqual(l0, 'L0 (NO GUARD)');
 });
 
 test('GLM share: a cache refreshed from a zero-total worker run shows GLM 0% with no ! marker; the cache holds ts and pct only', t => {
@@ -97,9 +97,9 @@ test('peak part: 2 h before and inside the window only', () => {
   const home = tmpDir('bajzi-h-');
   const cwd = tmpDir('bajzi-nr-');
   const r = now => strip(render({ workspace: { current_dir: cwd } }, { env: {}, home, nowMs: now }));
-  assert.strictEqual(r(Date.UTC(2026, 8, 23, 3, 59)), 'L0');
-  assert.strictEqual(r(Date.UTC(2026, 8, 23, 4, 55)), 'L0 \u00b7 peak in 1h 5m');
-  assert.strictEqual(r(Date.UTC(2026, 8, 23, 7, 30)), 'L0 \u00b7 peak now, 2h 30m left');
+  assert.strictEqual(r(Date.UTC(2026, 8, 23, 3, 59)), 'L0 (NO GUARD)');
+  assert.strictEqual(r(Date.UTC(2026, 8, 23, 4, 55)), 'L0 (NO GUARD) \u00b7 peak in 1h 5m');
+  assert.strictEqual(r(Date.UTC(2026, 8, 23, 7, 30)), 'L0 (NO GUARD) \u00b7 peak now, 2h 30m left');
 });
 
 test('handoffTask: newest file wins, truncated to 20 chars', () => {
@@ -233,7 +233,7 @@ test('RF5: status line degrades to a clean single line', () => {
   assert.match(strip(r.stdout), /^L2 \(Opt\.\) · GPT on · GLM (?:on|off peak -> \d\d:\d\d)( \u00b7 peak [^\u00b7\n]+)?\n$/);
   const empty = runScript(SCRIPT, '', {}, { cwd });
   assert.strictEqual(empty.code, 0);
-  assert.match(strip(empty.stdout), /^L0( \u00b7 peak [^\u00b7\n]+)?\n$/);
+  assert.match(strip(empty.stdout), /^L0 \(NO GUARD\)( \u00b7 peak [^\u00b7\n]+)?\n$/);
   const garbage = runScript(SCRIPT, 'not json', {}, { cwd });
   assert.strictEqual(garbage.code, 0);
   assert.strictEqual(garbage.stderr, '');
@@ -280,7 +280,7 @@ fs.readFileSync = function (fd, ...a) {
 
 // --- the line file <status dir>/<session_id>.line.json (the status record contract, spec §6.5) ---
 const noCtxLimits = { ORCH_CTX_LIMIT_TOKENS: '', ORCH_CTX_LIMITS_FILE: '', ORCH_CTX_HARD_TOKENS: '' };
-const LINE = 'Opus 5.5 \u00b7 L0 \u00b7 feat/x* \u00b7 status line port \u00b7 128k / 300k \u00b7 5h 42% \u00b7 7d 34% \u00b7 Q1';
+const LINE = 'Opus 5.5 \u00b7 L0 (NO GUARD) \u00b7 feat/x* \u00b7 status line port \u00b7 128k / 300k \u00b7 5h 42% \u00b7 7d 34% \u00b7 Q1';
 const lineRe = line => new RegExp('^' + line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '( \u00b7 peak [^\u00b7\n]+)?\n$');
 const fullInput = cwd => ({
   session_id: 's1', session_name: 'night', cwd, model: { display_name: 'Opus 5.5' },
@@ -457,7 +457,7 @@ test('goal field sits after the task, before the bar; absent when inactive or no
   const o = { env: {}, home: tmpDir('bajzi-h-'), nowMs: NIGHT, color: false };
   const sid = `gl-${process.pid}-${Date.now()}`;
   const line = strip(render(input(cwd, { session_id: sid, transcript_path: f }), o));
-  assert.strictEqual(line, 'Opus 5.5 \u00b7 L0 \u00b7 feat/x* \u00b7 status line port \u00b7 \u25ce goal 1 eval 2h 5m \u00b7 128k / 400k \u00b7 Q1');
+  assert.strictEqual(line, 'Opus 5.5 \u00b7 L0 (NO GUARD) \u00b7 feat/x* \u00b7 status line port \u00b7 \u25ce goal 1 eval 2h 5m \u00b7 128k / 400k \u00b7 Q1');
   assert.ok(!render(input(cwd, { session_id: sid }), o).includes('goal'));
   assert.ok(!render(input(cwd, { session_id: sid, transcript_path: '' }), o).includes('goal'));
   fs.appendFileSync(f, rec({ met: true }));

@@ -9,9 +9,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { readInput, runHook, writeAll, ctxLimits } = require('./lib/hook-io');
 // Libs other than hook-io load inside runHook (F4): a partial install still fails open.
-let resolveLevel, writeBridge, peakStatus, parts;
+let enforcement, writeBridge, peakStatus, parts;
 function loadLibs() {
-  ({ resolveLevel } = require('./lib/saver-level'));
+  ({ enforcement } = require('./lib/saver-level'));
   ({ writeBridge } = require('./lib/bridge'));
   ({ peakStatus } = require('./lib/peak'));
   parts = require('./lib/status-parts');
@@ -104,8 +104,11 @@ function render(input, opts = {}) {
   const model = inp.model && typeof inp.model.display_name === 'string' ? inp.model.display_name.trim() : '';
   const effort = (strOr(obj(inp.effort).level) || '').trim();
   if (model) out.push(effort ? `${model} (${effort})` : model);
-  const { level } = resolveLevel({ env, home, sessionId: inp.session_id, cwd: strOr(obj(inp.workspace).project_dir) || cwd });   // the repo default sits at the project root; this session's level, spec §6.1
-  out.push(level === 1 ? 'L1 (Qual.)' : level === 2 ? 'L2 (Opt.)' : 'L' + level);
+  const { level, active, anthropic } = enforcement({ env, home, sessionId: inp.session_id, cwd: strOr(obj(inp.workspace).project_dir) || cwd });   // the repo default sits at the project root; this session's level, spec §6.1
+  if (anthropic && !active) {
+    const warning = level ? `L${level} (GUARD OFF)` : 'L0 (NO GUARD)';
+    out.push(color ? C.yellow + warning + C.reset : warning);
+  } else out.push(level === 1 ? 'L1 (Qual.)' : level === 2 ? 'L2 (Opt.)' : 'L' + level);
   if (level) {
     const use = require('./lib/provider-use');
     const state = use.effective(home, nowMs);

@@ -220,7 +220,7 @@ Check the install with `claude plugin list`.
 | `grilling` | (model-invocable) | Numbered interview rounds that record each settled decision with a Proof line and mark the spec `Grilled:`. Adapted from mattpocock/skills (MIT). |
 | `handoff` | `/bajzi:handoff` | Saves session state into `runtime/handoff/<slug>.md` plus a suggested opening prompt for after `/clear`. |
 | `implement` | `/bajzi:implement <id>` | Implements one slice from `runtime/slices/<id>.md` through the implementer agents and commits it for review. |
-| `level` | `/bajzi:level [<n> [session\|repo\|global]]` | Owner-only saver level command, handled by a hook (no model turn): shows, sets or unsets the level for this session, the repo or the machine; refused in an unattended session. |
+| `level` | `/bajzi:level [<n> [session\|repo\|global]]`, `/bajzi:level check` | Owner-only saver level command, handled by a hook (no model turn): shows, sets or unsets the level for this session, the repo or the machine; refused in an unattended session. `check` reports enforcement, GPT/GLM launches, Claude helpers and edits, guard refusals and warnings for this session. `/clear` starts a new count. |
 | `use` | `/bajzi:use [glm\|gpt\|both]` | Owner-only machine switch for new work; status includes quota outages. |
 | `top` | `/bajzi:top [on\|off]` | List or set top projects (L2 Opus reviewer instead of Sonnet when a provider is off). |
 | `mode` | `/bajzi:mode` | Switches between day-run (autonomous, model-routed) and normal mode, or reports which is active. |

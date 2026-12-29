@@ -1570,6 +1570,15 @@ test('--status names what worker starts at this level; --router-help lists --cla
   const help = run('worker', ['--router-help']).stdout;
   assert.match(help, /--use .*--top/); assert.match(help, /--reviewer \[opus\|glm\|gpt\]/); assert.match(help, /--claude/);
 });
+test('router tags both launch and exit with a safe parent only', () => {
+  for (const id of ['s-1', 'unsafe/id']) {
+    const r = run('glm', ['-p', 'x'], { CLAUDE_CODE_SESSION_ID: id });
+    const lines = logOf(r).trim().split('\n');
+    assert.strictEqual(lines.length, 2);
+    for (const l of lines) assert.strictEqual(l.includes(' parent=' + id + ' '), id === 's-1');
+  }
+});
+
 test('cc-router.log: a child exit appends the launch\'s fields plus exit=<code> dur_ms=<n>; a log failure never changes the exit code', () => {
   const lines = r => fs.readFileSync(path.join(r.dir, 'cc-router.log'), 'utf8').trimEnd().split('\n');
   const body = l => l.replace(/^\S+ /, '');   // the line without its timestamp

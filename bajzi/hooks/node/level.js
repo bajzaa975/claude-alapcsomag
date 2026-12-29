@@ -14,7 +14,7 @@ const { readInput, runHook, writeAll } = require('./lib/hook-io');
 const MATCH = /^\s*\/bajzi:(level|use|top)(\s|$)/;
 const WORDS = ['claude', 'quality', 'glm', 'tight'];
 const SCOPES = ['session', 'repo', 'global'];
-const USAGE = 'usage: /bajzi:level [<0-3|L0-L3|claude|quality|light|glm|tight> [session|repo|global]] | /bajzi:level unset [session|repo|global]';
+const USAGE = 'usage: /bajzi:level [<0-3|L0-L3|claude|quality|light|glm|tight> [session|repo|global]] | /bajzi:level check | /bajzi:level unset [session|repo|global]';
 const NOSWITCH = ' The level does not switch the provider of a session that is already running: a GLM session starts with glm.';
 
 function atomicWrite(target, text) {
@@ -44,7 +44,7 @@ function show(file, LEVELS, readModeFile) {
   return w ? `L${Object.prototype.hasOwnProperty.call(LEVELS, w) ? LEVELS[w] : 0}` : '-';
 }
 
-function handle(input, env, home) {
+function handle(input, env, home, options) {
   const { resolveLevel, hostOf, readModeFile, LEVELS } = require('./lib/saver-level');
   const ss = require('./lib/session-status');
   const [cmd, ...params] = input.prompt.trim().split(/\s+/);
@@ -52,6 +52,10 @@ function handle(input, env, home) {
     return cmd + ' works only in an interactive session (the owner types it).';
   }
   if (cmd !== '/bajzi:level') return require('./lib/provider-use').command(cmd.slice(7), params, home, input.cwd || env.CLAUDE_PROJECT_DIR, Date.now());
+  if (params.length === 1 && params[0].toLowerCase() === 'check') {
+    try { return require('./level-check').report(input, env, home, options); }
+    catch { return 'Session evidence unknown (partial).\nLOOK'; }
+  }
   const sid = input.session_id;
   const cwd = typeof input.cwd === 'string' ? input.cwd : '';
   const proj = String(env.CLAUDE_PROJECT_DIR || '') || cwd;   // the repo default sits at the project root, as in resolveLevel

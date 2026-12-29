@@ -69,7 +69,7 @@ test('the installed copy runs from ~/.claude/bajzi (relative requires resolve)',
   const r = spawnSync(process.execPath, [path.join(home, '.claude', 'bajzi', 'statusline.js')],
     { input: JSON.stringify({ workspace: { current_dir: cwd } }), env, encoding: 'utf8', cwd });
   assert.strictEqual(r.status, 0);
-  assert.match(r.stdout, /^L0/);
+  assert.match(r.stdout, /^(?:\x1b\[33m)?L0 \(NO GUARD\)/);
 });
 
 test('M6: an existing backup with the same stamp is never overwritten', () => {

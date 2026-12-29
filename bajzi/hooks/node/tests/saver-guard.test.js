@@ -747,7 +747,7 @@ function bulkProject(c) {
       ['Grep', { pattern: 'x', path: 'sub' }], ['Grep', { pattern: 'x', path: './sub/' }], ['Glob', { pattern: '*.js', path: 'sub' }],
       ['Bash', { command: 'git commit -m x && bash tests/x.sh' }], ['Bash', { command: 'git log | cat big.js' }],
       ['Bash', { command: 'glm -p "summarise $(cat big.js)"' }], ['Bash', { command: 'gpt -p "run the tests"' }], ['Bash', { command: 'CC_REVIEWER=1 gpt -p "review"' }],
-      ['Bash', { command: 'worker -p "fix it" < runtime/briefs/b.md' }], ['Bash', { command: 'claude -p "x"' }],
+      ['Bash', { command: 'worker -p "fix it" < runtime/briefs/b.md' }],
       ['Bash', { command: 'echo npm test' }], ['Bash', { command: 'npm install' }], ['Bash', { command: 'node x.js' }], ['Bash', { command: 'claude x' }],
       ['Bash', { command: 'head big.js' }], ['Bash', { command: 'tail big.js' }], ['Bash', { command: 'head -n 300 big.js' }], ['Bash', { command: 'head -n 40 big.js' }],
       ['Bash', { command: 'head -n 400 thin.js' }], ['Bash', { command: 'sed -n 1,300p big.js' }], ['Bash', { command: 'sed -n 10,290p big.js' }], ['Bash', { command: 'sed 1,400d big.js' }],
@@ -771,7 +771,7 @@ test('routing full R3 (Q4): a Read over 300 lines, a Grep/Glob over the whole pr
   }
 });
 
-test('routing full R3: what never warns: Read with limit 200, a search in one folder, glm -p / gpt -p / worker / claude -p / git lines, head/tail without -n', () => {
+test('routing full R3: what never warns: Read with limit 200, a search in one folder, glm -p / gpt -p / worker / git lines, head/tail without -n', () => {
   for (const [lvl] of SAVER_LEVELS) {
     const c = ctx({ CC_WORKER_MODE: lvl });
     const p = bulkProject(c);
