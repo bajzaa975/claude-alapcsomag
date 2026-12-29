@@ -2,6 +2,12 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.77.0
+- The usage balance jobs now read each transcript once per run instead of once per hour and provider, so they finish much faster with the same numbers.
+- A balance job stops by itself after 20 minutes, only one runs at a time on a machine, and a daily run that was cut short is repeated, so no day's summary is lost.
+- The weekly usage card and the warning card are written in plain sentences. Set `card_language` to `hu` in `balance.json` for Hungarian cards; the default is English. The technical report in `routing-status.md` is unchanged.
+- When a review closes with a serious finding still open, it prints a ready-to-paste owner option for one more repair round.
+
 ## 1.76.0
 - SessionStart now prefers your pane's recent handoff even when the branch file is missing or its owner is unknown. The note tells you where to save the next handoff.
 
