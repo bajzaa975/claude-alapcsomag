@@ -59,6 +59,7 @@ const REDIRECT = /(?<![-=])>>?\|?[ \t]*(&[\d-]|[^\s;&|<>()]+)?/g;
 const TEE = /(?:^|[;&|(])\s*tee((?:[ \t]+[^\s;&|<>()]+)*)/g;
 const PS_WRITE = new RegExp(String.raw`${SEP}(Set-Content|Add-Content|Out-File|New-Item)(?=\s|$)([^;|\n]*)`, 'gi');
 const PS_PATH_OPT = /^-(?:Path|LiteralPath|FilePath)$/i;
+const HEREDOC = /(?<!<)<<-?(?!<)[ \t]*(['"]?)([A-Za-z_]\w*)\1[^\n]*[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g;   // terminated only: an unterminated <<WORD strips nothing
 const CODE_DIRS = new Set(['skills', 'agents', 'commands', 'hooks']);   // a .md here is plugin code (prompts, hooks), never a note
 const SINKS =/^(?:\/dev\/null|&[\d-]|\$null)$/i;
 // Refusal 3: a test/lint/build runner as the command word (after leading env assignments and `cd <dir> &&`), and the command words never flagged.
@@ -175,7 +176,7 @@ const names = d => [lex(d), key(d)];
 
 // A heredoc body is data (a glm brief, a commit message), not shell: keep only its header line,
 // which still carries the command's own redirect (`cat <<EOF > src/x.js`).
-const stripHeredoc = cmd => require('./inline').headers(cmd, null, true);
+const stripHeredoc = cmd => cmd.replace(HEREDOC, m => m.split('\n')[0]);
 // Quoted text goes inert: its metacharacters go, its whitespace becomes `_` (so `-m "a -> b"`
 // holds no redirect, while a quoted redirect target still resolves to a path).
 const inert = cmd => cmd.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, q => q.slice(1, -1).replace(/[<>|;&]/g, '').replace(/\s/g, '_'));
@@ -294,25 +295,8 @@ function copyDest(text) {
 // `copy` (the saver guard): the destination of a cp/mv that is the command word of its segment is judged like a
 // redirect target, by the allowed dirs and the unresolved-path rule only (so a copy or move into <project>/runtime/
 // passes and one that leaves it with `..` or a link does not). Control files keep their rule as copy/move arguments.
-function shellWrites(cmd, allowed, protectedPath, unresolved = () => false, same = (a, b) => a === b, copy = false, cwd) {
-  const inline = require('./inline');
-  const s = inert(cwd ? inline.headers(cmd) : stripHeredoc(cmd));
-  // Each matcher visits its targets in order, but the matchers run separately.
-  let loc, segments, next, last = Infinity;
-  const dest = (p, index) => {
-    if (!cwd || SINKS.test(p)) return p;
-    if (index < last) {
-      loc = inline.location(cwd);
-      segments = s.matchAll(/[^;&\n]*[;&\n]/gy);
-      next = segments.next();
-    }
-    last = index;
-    while (!next.done && next.value.index + next.value[0].length <= index) {
-      loc.update(next.value[0].slice(0, -1));
-      next = segments.next();
-    }
-    return loc.resolve(p);
-  };
+function shellWrites(cmd, allowed, protectedPath, unresolved = () => false, same = (a, b) => a === b, copy = false) {
+  const s = inert(stripHeredoc(cmd));
   let hit = 0;
   const links = [];   // the name each ln in this command creates its link at
   const target = t => {
@@ -325,8 +309,7 @@ function shellWrites(cmd, allowed, protectedPath, unresolved = () => false, same
     if (args.some(a => protectedPath(a, true) || protectedPath(a, 'list'))) hit = 2;   // a worker-mode file or the data-file list as ANY argument (not bajzi-mode: /bajzi:mode mv -f writes it)
     if (/^[^A-Za-z]*ln(?=\s)/i.test(m[0])) links.push(...lnNames(m[1]));
     if (copy && /^[^A-Za-z]*[cm][pv](?=\s)/i.test(m[0]) && !/[^\s;&|(`]$/.test(s.slice(0, m.index).trimEnd())) {   // not `git mv`, `docker cp`: the first word of the segment
-      const raw = copyDest(m[1]);
-      const d = raw && dest(raw, m.index);
+      const d = copyDest(m[1]);
       if (hit < 1 && d && (!allowed(d) || unresolved(d))) hit = 1;
     }
   }
@@ -342,16 +325,10 @@ function shellWrites(cmd, allowed, protectedPath, unresolved = () => false, same
     }
     if (!script) files.shift();
     if (!files.length) hit = Math.max(hit, 1);   // stdin or unclear: deny
-    files.forEach(t => target(dest(t, m.index)));
+    files.forEach(target);
   }
-  for (const m of s.matchAll(REDIRECT)) if (m[1]) {
-    // A literal loop over notes has one redirect destination per iteration.
-    const loop = cwd && /^\$\w+$/.test(m[1]) && /(?:^|[;\n])\s*for (\w+) in ([\w./ -]+);\s*do (?:printf|echo) [^;&\n]*$/.exec(s.slice(Math.max(0, m.index - 2048), m.index));
-    if (loop && m[1] === '$' + loop[1]) {
-      for (const p of loop[2].trim().split(/\s+/)) target(dest(p, m.index));
-    } else target(dest(m[1], m.index));
-  }
-  for (const m of s.matchAll(TEE)) m[1].trim().split(/\s+/).forEach(t => { if (t && !t.startsWith('-')) target(dest(t, m.index)); });
+  for (const m of s.matchAll(REDIRECT)) if (m[1]) target(m[1]);
+  for (const m of s.matchAll(TEE)) m[1].trim().split(/\s+/).forEach(t => { if (t && !t.startsWith('-')) target(t); });
   for (const m of s.matchAll(PS_WRITE)) {
     const args = m[2].trim().split(/\s+/).filter(Boolean);
     if (/^New-Item$/i.test(m[1]) && /(?:^|\s)-(?:ItemType|Type)\s+Directory(?:\s|$)/i.test(m[2])) continue;
@@ -609,19 +586,21 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
         return blocked(PROTECTED_REASON, 'protected', 'blocked', agentKv());
       if (idle) return env.BAJZI_SANDBOX !== '1' && shellWrites(cmd, () => true, (p, destruct) => protectedPath(p, true) || rawDevice(p) || (!destruct && unresolved(p))) === 2 ? blocked(PROTECTED_REASON, 'protected', 'blocked', agentKv()) : null;
       if (WORKER_LEVEL.test(inert(bare)) || [...bare.matchAll(WRAP_ARG)].some(m => WORKER_LEVEL.test(m[1] ?? m[2]))) return blocked(LEVEL_REASON, 'level', 'blocked', agentKv());   // never relaxes, not even in peak
-      const inline = require('./inline').inspect(cmd, cwd, p => !rawDevice(p) && !protectedPath(p) && !unresolved(p) && allowed(p));
-      if (inline === 'warn') logLine(proj, now, word, 'warn', { tool, rule: 'r2-inline', sid });
-      else if (inline) {
-        const route = level === 2 ? blockedReason(level, env) : tableReason(level, word, env);
-        return blocked(inline === 'r2-claude-p' ? `Headless Claude is not allowed. ${route}` : route,
-          inline, peakStatus(now.getTime()).inPeak ? 'peak' : 'blocked', agentKv());
-      }
-      if (env.BAJZI_SANDBOX === '1') return null;   // Linux `split` session: the OS sandbox judges shell writes, no heuristic false denies
-      // A shell write target that does not resolve is denied like an Edit target (fail closed); two spellings of one target compare equal
-      // (fully normalised: ./x, x, a/../x and the absolute form are one target).
-      const w = shellWrites(cmd, allowed, protectedPath, unresolved, (a, b) => lex(abs(a)) === lex(abs(b)), true, cwd);
+      // Preserve the original shell decision, even if the separate inline scan fails open.
+      const w = sandbox ? 0 : shellWrites(cmd, allowed, protectedPath, unresolved, (a, b) => lex(abs(a)) === lex(abs(b)), true);
       if (w === 2) return blocked(PROTECTED_REASON, 'protected', 'blocked', agentKv());
       write = w === 1;
+      if (!write) {
+        const inline = require('./inline').inspect(cmd, cwd, p => SINKS.test(p) ||
+            (!rawDevice(p) && !protectedPath(p) && !unresolved(p) &&
+              (allowed(p) || (sandbox && forms(abs(p)).every(k => shellWritable(k) && !inProj(k))))));
+        if (inline === 'warn') logLine(proj, now, word, 'warn', { tool, rule: 'r2-inline', sid });
+        else if (inline) {
+          const route = level === 2 ? blockedReason(level, env) : tableReason(level, word, env);
+          return blocked(inline === 'r2-claude-p' ? `Headless Claude is not allowed. ${route}` : route,
+            inline, peakStatus(now.getTime()).inPeak ? 'peak' : 'blocked', agentKv());
+        }
+      }
     }
     if (!write) return null;
     // Inside the Z.ai peak window the block stays a block; only the log word tells the peak-time denies apart.

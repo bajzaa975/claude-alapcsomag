@@ -65,12 +65,110 @@ test('inline write destinations reuse the guard policy; unresolved writes alone 
   assert.equal(bash('claude -p'), null);
 });
 
-test('simple shell directories and scratch variables do not turn notes into code', t => {
-  const { bash } = fixture(t);
-  for (const command of ["cd runtime; python -c \"open('a','w')\"", "cd runtime; cat > pending/a <<'E'\n<h1>Brief</h1>",
-    "for f in runtime/a runtime/b; do printf x >> $f; done", "D=runtime; cat > $D/a <<'E'\nx\nE", "python - <<'PY'\np='notes.md'\nopen(p,'w').write('a > b')"]) assert.equal(bash(command), null, command);
-  for (const command of ["cd runtime; python -c \"open('../src/a','w')\"", "cd runtime; cat > worker-mode <<'E'\nx\nE",
-    "for f in runtime/a src/b; do printf x >> $f; done", "D=runtime; echo x > $D/worker-mode", "cd runtime && echo x > ../src/a"]) assert.equal(bash(command)?.kind, 'deny', command);
+// Ignore the per-session heartbeat; check the rule on each individual call.
+function commands(t) {
+  const { bash, log, put, env } = fixture(t);
+  return (command, rule, mode) => {
+    if (mode === 'split') Object.assign(env, { BAJZI_SANDBOX: '1', CC_WORKER_MODE: 'glm' });
+    put(log, '');
+    const result = bash(command);
+    const rows = fs.readFileSync(log, 'utf8').split('\n').filter(l => l.includes('rule='));
+    assert.equal(result?.kind, rule && rule !== 'warn' ? 'deny' : undefined, command);
+    assert.equal(rows.length, rule ? 1 : 0, command);
+    if (rule === 'warn') assert.match(rows[0], /cause=warn.*rule=r2-inline/);
+    else if (rule) assert.ok(rows[0].includes('rule=' + rule), rows[0]);
+  };
+}
+
+test('heredoc belongs to the interpreter before redirects, pipes and conditionals', t => {
+  const run = commands(t);
+  for (const suffix of ['2>&1', '| tail', '&& npm test']) run(`python3 - <<'PY' ${suffix}\nopen('src/a.js','w')\nPY`, 'r2-inline');
+});
+
+test('shell targets retain literal resolution after cd and variable assignments', t => {
+  const run = commands(t);
+  run('cd /tmp & echo claude > runtime/worker-mode', 'protected');
+  for (const cmd of ['cd /tmp; cd "$(git rev-parse --show-toplevel)"; echo x > src/a.js',
+    'D=/tmp; D=$(pwd)/src; echo x > $D/a.js', 'cd runtime; cat > pending/a', 'D=runtime; echo x > $D/a',
+    'cd runtime && cp a b', 'cd runtime && sed -i s/a/b/ a', 'cd runtime && tee a']) run(cmd, 'r2-shell');
+});
+
+test('same-command links and writes compare the same literal names', t => {
+  const run = commands(t);
+  run('cd sub && ln -s ../src/a.js n.md && echo x > n.md', 'r2-shell');
+  run('D=sub; ln -s ../src/a.js $D/n.md; echo x > $D/n.md', 'r2-shell');
+});
+
+test('open modes respect keywords, receivers and Ruby writes', t => {
+  const run = commands(t);
+  for (const call of ["open('src/a.py', errors='replace')", "open('a', encoding='ascii')", "gzip.open('data.gz')",
+    "Image.open('assets/a.png')", "Path('src/a').open(encoding='latin-1')", "io.open('a',mode='r')"]) run(`python3 -c "print(${call}.read())"`);
+  for (const call of ["open('src/a.py', encoding='utf8', mode='w')", "codecs.open('src/foo.py','w')", "io.open('a','x')",
+    "p='a';s=open(p,encoding='utf8').read();open(p,'w')",
+    "open(mode='w',file='a')", "p=Path('a');p.open(mode='w')", "(Path('src') / 'a').open('w')"]) run(`python3 -c "${call}"`, 'r2-inline');
+  for (const mode of ['w', 'a']) run(`ruby -e "File.open('lib/foo.rb','${mode}'){|f| f.puts 'x'}"`, 'r2-inline');
+});
+
+test('split inline shell scratch is writable at L2', t => {
+  const run = commands(t);
+  run(`python3 -c "open('${os.tmpdir()}/x','w')"`, undefined, 'split');
+  run(`python3 -c "open('src/a','w')"`, 'r2-inline');
+});
+
+test('unknown inline directories and reassigned targets warn once', t => {
+  const run = commands(t);
+  for (const prefix of ['cd "$(mktemp -d)" &&', 'T=$(mktemp -d); cd $T;', 'cd /tmp &', 'cd runtime; cd $D;', 'D=runtime; D=src; cd $D;', 'cd runtime ||']) {
+    run(`${prefix} python3 -c "open('a.txt','w');open('b','a')"`, 'warn');
+    run(`${prefix} python3 -c "open('a.txt').read()"`);
+  }
+  run(`cd runtime && bash -c "python3 -c \\"open('a','w')\\""`);
+  run(`cd runtime; python -c "open('a','w')"`);
+  run(`cd runtime; python -c "open('../src/a','w')"`, 'r2-inline');
+  for (const code of ["p='src/a';p='b';open(p,'w')", "open(make_path(),'w')", "p='a';p+=suffix;open(p,'w')",
+    "p='a';p, q = vals;open(p,'w')", "Path(make()).open('w')", "open('a',mode=m)", "os.chdir(d);open('a','w')", "open('$(pwd)/x','w')"]) run(`python3 -c "${code}"`, 'warn');
+  run(`python - <<'PY'\np=Path('src') / 'main.py'\np.write_text('x')\nPY`, 'r2-inline');
+  run(`python -c "(Path('runtime') / 'a').write_text('x')"`);
+});
+
+test('a shift or quoted marker cannot hide a later heredoc', t => {
+  const run = commands(t);
+  for (const prefix of ['echo $((1<<N))', 'grep -rn "<<PY" docs']) {
+    run(`${prefix}\ncat > notes.md <<'E'\na > b\nE`);
+    run(`${prefix}\npython - <<'PY'\nopen('src/a.js','w')\nPY`, 'r2-inline');
+  }
+});
+
+test('headless positions distinguish substitutions and wrappers from quoted data', t => {
+  const run = commands(t);
+  for (const cmd of ['x="$(claude -p hi)"', 'echo "$(claude -p x)"', 'x=`claude -p x`', '{ claude -p x; }',
+    'if true; then :; else claude -p x; fi', 'xargs claude -p', 'xargs -n1 claude -p < prompts.txt',
+    'xargs -0 -P 2 -I {} claude -p {}', 'xargs --max-args 2 claude -p', 'nice claude -p x', 'sudo -u u claude -p x']) run(cmd, 'r2-claude-p');
+  for (const cmd of ["echo '$(claude -p x)'", "echo '`claude -p x`'", 'grep "claude -p" docs',
+    'git commit -m "fix: claude -p"', "glm -p <<'END'\n$(claude -p x)\nEND"]) run(cmd);
+});
+
+test('inline null sinks are not code writes', t => {
+  const run = commands(t);
+  run(`python3 -c "import sys; sys.stdout=open('/dev/null','w')"`);
+  run(`node -e "fs.writeFileSync('/dev/null', x)"`);
+});
+
+test('stdin is data for named scripts, source for a bare interpreter', t => {
+  const run = commands(t);
+  for (const exe of ['python3 tool.py', 'node tool.js']) {
+    run(`${exe} <<'E'\nopen('src/a.js','w')\nE`);
+    run(`echo "fs.writeFileSync('a',x)" | ${exe}`);
+  }
+  run(`python3 - <<'E'\nopen('src/a.js','w')\nE`, 'r2-inline');
+});
+
+test('language-specific comments, floor division and JS regex literals', t => {
+  const run = commands(t);
+  run(`python3 -c "n=5//2; open('src/a.js','w')"`, 'r2-inline');
+  run(`node -e "s=s.replace(/'/g,'x'); fs.writeFileSync('src/a.js',s)"`, 'r2-inline');
+  run(`node -e "/* fs.writeFile('x') */ // fs.writeFile('y')"`);
+  run(`node -e "let r=/fs.writeFile('a')/g"`);
+  run(`ruby -e "# File.open('x','w')"`);
 });
 
 test('megabyte inline input is bounded', { timeout: 3000 }, t => {
@@ -144,6 +242,35 @@ test('missing, partial and legacy evidence cannot pass as complete', t => {
   put(router, [row.replace('2025', '2020'), row + '-other'].join('\n'));
   assert.match(report(), /OK$/);
   put(router, row);
-  assert.match(report(), /missing parent[\s\S]*LOOK$/);
+  assert.match(report(), /GLM: unknown .*without a session id[\s\S]*LOOK$/);
   assert.match(report({ budgetMs: 0 }), /partial[\s\S]*LOOK$/);
+});
+
+
+test('workflow helpers count once per transcript and contribute edits', t => {
+  const { put, router, tx, home, report } = fixture(t);
+  put(router, ''); put(tx, records(['1', 'Workflow', {}]));
+  assert.match(report(), /helpers: unknown; direct code edits: unknown[\s\S]*LOOK$/);
+  const dir = path.join(home, 's1/subagents/workflows/wf_x');
+  put(path.join(dir, 'agent-one.jsonl'), records(['2', 'Edit', { file_path: 'a.js' }]));
+  put(path.join(dir, 'agent-two.jsonl'), records(['3', 'Write', { file_path: 'b.js' }, true]));
+  assert.match(report(), /helpers: Workflow \(unknown\): 2; direct code edits: 1[\s\S]*LOOK$/);
+});
+
+test('provider-specific unknown counts use only unattributed starts', t => {
+  const { put, router, tx, cwd, report } = fixture(t);
+  put(tx, records(['1', 'Edit', { file_path: 'a.md' }]));
+  const row = `${stamp} entry=gpt provider=gpt headless cwd=${cwd}`;
+  put(router, [row, row, row + ' exit=1 dur_ms=2'].join('\n'));
+  assert.match(report(), /GPT: unknown \(2 launches in this project and time window without a session id\)\nGLM: 0 started[\s\S]*LOOK$/);
+});
+
+test('headless Claude router work gives LOOK', t => {
+  const { put, router, tx, cwd, report } = fixture(t);
+  put(tx, records(['1', 'Edit', { file_path: 'a.md' }]));
+  const row = `${stamp} entry=worker provider=claude headless parent=s1 cwd=${cwd}`;
+  put(router, row.replace('headless', 'interactive'));
+  assert.match(report(), /OK$/);
+  put(router, row);
+  assert.match(report(), /headless Claude: 1 started[\s\S]*LOOK$/i);
 });
