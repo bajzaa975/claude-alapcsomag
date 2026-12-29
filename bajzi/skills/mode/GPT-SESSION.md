@@ -18,7 +18,7 @@ ROUTED PROVIDERS: GPT and GLM, used as this text routes them, are part of the to
 NIGHT RUN: when $SAVER_QUEUE_FILE is set, a night runner owns the review: keep queueing. Append the evidence to that file (tier, the slice, changed files, the cited lines/functions, your own findings for Tier 2, gate result); the runner owns the status: write BUILT, never DONE, for work whose review is queued.
 The repo gate must still exit 0 before a slice is marked BUILT.
 WRITES ONLY — ESCALATION LADDER: gpt r1 -> gpt r2 (Astra for a critical fix) -> the table's GLM rung -> park. There is no Claude rung here.
-GLM PEAK (Mon-Fri 07-11) or GLM limit hits the GLM rungs only: queue the task until 11:00 or park it; the GPT rungs are unaffected.
-WRITE FALLBACK CONDITIONS: `gpt` is unreachable or at its limit -> the table's GLM rung (FLASH for a simple slice, G54 for a risky one); GPT and GLM both down -> park the task and report it (a night run lists it in the morning report); go on when the episode ends. No Claude fallback from a GPT session: there is no Claude to fall back to.
+GLM PEAK (Mon-Fri 06:00-10:00 UTC) or GLM limit hits the GLM rungs only: queue the task until 10:00 UTC or park it; the GPT rungs are unaffected.
+WRITE FALLBACK CONDITIONS: `gpt` is unreachable or off (76/77: do not retry) -> the table's GLM rung (FLASH for a simple slice, G54 for a risky one); GPT and GLM both down -> park the task and report it (a night run lists it in the morning report); go on when the episode ends. No Claude fallback from a GPT session: there is no Claude to fall back to.
 Dispatch first line: model: gpt -- saver L3.   DAY-RUN.log: model=gpt.
 After superpowers:writing-plans never ask the execution method; use superpowers:subagent-driven-development + the bajzi review loop (one review per sprint).

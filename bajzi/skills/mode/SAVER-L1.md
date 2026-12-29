@@ -1,4 +1,4 @@
-SAVER LEVEL L1 (quality, alias light). Quality overrides the day-run table. No Claude writer, no GLM or peak rule.
+SAVER LEVEL L1 (quality, alias light). Quality overrides the day-run table. No Claude writer. GPT is the default writer.
 COMMANDS: GPT <m> <e> = GPT_MODEL=<m> GPT_EFFORT=<e> gpt -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" "<task>", m = sol|astra. Workers cannot see this session: give the repo path, file paths, acceptance criteria and the <=40-line report contract; a GPT brief says "do the work yourself, never start helper agents".
 MAIN (you, Claude Fable, effort medium): orchestrates, reads worker reports and files <= 300 lines, writes .md; never writes code, never runs checks.
 Fable limit -> follow FABLE DEPLETION: handoff, restart on Opus; routing stays L1.
@@ -14,7 +14,7 @@ L1 TABLE, task -> first rung, effort -> fallbacks in order:
   review -> bajzi:reviewer Agent with model opus, effort medium for an all-Tier-2/3 slice, high for Tier 1 or unknown, both rounds; no fallback reviewer.
   plan critic -> bajzi:plan-critic on Fable, effort: medium.
 CHECKER != WRITER: GPT writes, Claude checks. Never use the external reviewer at L1.
-GPT down or at limit -> PARK the task. ONE info card per episode: "GPT unavailable; tasks parked. /bajzi:level 0 switches to all Claude." No Claude writer fallback.
+On 75/76/77, no retry. GPT off -> SAVER-USE.md L1, only GLM. Both off -> park with ONE info card per episode naming /bajzi:level 0. Before takeover wait for the worker to stop and check git status; continue or reset only its files. No Claude writer fallback.
 Any other `gpt -p` failure (non-zero exit, empty output) -> one fresh retry on the same rung, then park.
 ROUTED PROVIDERS: GPT is part of the toolchain, not an outside party; routed builds need no owner card.
   (run_in_background for anything over ~1 minute -- EXCEPT in a headless `claude -p` session, or when the result decides your last action: there wait in the foreground, or the turn ends and the task is killed before you act on it).

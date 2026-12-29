@@ -43,15 +43,9 @@
 # invalid list has no members. Judged by node/lib/reviewer-models.js (the one
 # validator); without node nothing is counted.
 #
-# CARD-GATED FALLBACK: the three writer agents on haiku or sonnet are a violation like
-# any other, UNLESS the owner's marker ~/.claude/bajzi/fallback-ok.json has `until`
-# in the future (worker --fallback-ok writes it during a GLM peak or limit
-# episode) and the model fits L2 (haiku or sonnet at L2 only; no writer fallback at L1/L3).
-# Then the line is the same with fallback=<model>: a fallback the owner approved.
-#
+# A legacy fallback marker no longer authorizes any writer.
 # Writes one line per violation to <cwd>/runtime/routing-violations.log:
 #   <ISO-UTC> level=<level> model=<model>
-#   <ISO-UTC> level=<level> fallback=<model>   (an approved Claude fallback)
 #   <ISO-UTC> level=<level> reviewer-model=<served id> cause=<off-list|no-allowlist>
 #   (one per off-list id; no-allowlist = the list is missing or invalid, a config
 #   error rather than a routing one)
@@ -157,19 +151,10 @@ esac
 # The log-safe pass drops the comma in a codex,<model> router id.
 case "$model" in codex* | *gpt*) v="no" ;; esac
 
-# CARD-GATED FALLBACK: while the owner's approval ~/.claude/bajzi/fallback-ok.json has `until` in the
-# future (worker --fallback-ok writes it during a GLM peak or limit episode; the saver guard reads the
-# same marker), a writer agent dispatch that fits L2 (haiku or sonnet at L2 only; no writer fallback at L1/L3) is a
-# fallback the owner approved: it is logged as fallback=<model>, not as a violation.
 tag="model"
-case "$agent" in
-    implementer | *:implementer | implementer-risk | *:implementer-risk | fixer | *:fixer)
-        until=$(sed -n 's/.*"until"[ \t]*:[ \t]*"\([^"]*\)".*/\1/p' "${HOME:-}/.claude/bajzi/fallback-ok.json" 2>/dev/null | head -n 1)
-        until_s=$(date -u -d "$until" +%s 2>/dev/null || echo 0)
-        case "$until_s" in '' | *[!0-9]*) until_s=0 ;; esac
-        case "$level:$model" in glm:*haiku* | glm:*sonnet*) fits=1 ;; *) fits=0 ;; esac
-        if [ "$v" = "yes" ] && [ "$fits" = 1 ] && [ "$until_s" -gt "$(date -u +%s 2>/dev/null || echo 0)" ]; then tag="fallback"; fi ;;
-esac
+if [ "$level:$agent:$model" = glm:bajzi:reviewer:opus ]; then
+    if node -e 'const u=require(process.argv[1]), h=require("os").homedir(); process.exit(u.effective(h).only !== "both" && u.isTop(h,process.argv[2]) ? 0 : 1)' "$(dirname "$lib")/node/lib/provider-use.js" "$cwd" 2>/dev/null; then v="no"; fi
+fi
 
 if [ "$v" = "yes" ] && [[ "$level" = glm || "$level" = tight ]]; then
     peak="${CC_PEAK_LOG:-${HOME:-}/.claude/glm-peak-refusals.log}"

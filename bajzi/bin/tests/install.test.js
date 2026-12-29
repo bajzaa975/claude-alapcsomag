@@ -9,6 +9,7 @@ const BIN = path.join(__dirname, '..');
 const INSTALL = path.join(BIN, 'install.sh');
 const LAUNCHERS = ['worker', 'worker.cmd', 'glm', 'glm.cmd', 'gpt', 'gpt.cmd', 'ccr', 'ccr.cmd', 'split', 'split.cmd'];
 const SRC = Object.fromEntries([
+  ['bajzi-provider-use.js', path.join(BIN, '../hooks/node/lib/provider-use.js')],
   ['cc-router.js', path.join(BIN, 'cc-router.js')],
   ...LAUNCHERS.map((f) => [f, path.join(BIN, 'launchers', f)]),
 ]);
@@ -32,7 +33,7 @@ function install(home) {
 const bytes = (p) => fs.readFileSync(p);
 const baks = (dst) => fs.readdirSync(dst).filter((f) => f.endsWith('.bak')).sort();
 
-test('fresh install: all eleven files byte-identical to the repo copies, no backups', () => {
+test('fresh install: all twelve files byte-identical to the repo copies, no backups', () => {
   const { home, dst } = decoy();
   try {
     fs.mkdirSync(dst, { recursive: true });
@@ -59,7 +60,7 @@ test('second run changes nothing: same mtimes, no backup file', () => {
     fs.writeFileSync(path.join(dst, 'kimi'), 'other cc-router');
     const before = Object.keys(SRC).map((f) => fs.statSync(path.join(dst, f)).mtimeMs);
     const r = install(home);
-    assert.strictEqual((r.stdout.match(/^unchanged: /gm) || []).length, 11, r.stdout);
+    assert.strictEqual((r.stdout.match(/^unchanged: /gm) || []).length, 12, r.stdout);
     assert.ok(!fs.existsSync(path.join(dst, 'kimi.cmd')));
     assert.strictEqual(bytes(path.join(dst, 'kimi')).toString(), 'other cc-router');
     const after = Object.keys(SRC).map((f) => fs.statSync(path.join(dst, f)).mtimeMs);

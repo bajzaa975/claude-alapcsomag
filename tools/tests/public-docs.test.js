@@ -131,14 +131,15 @@ test('spec /bajzi:debt row names the listed nothing-written exit-2 paths of cali
 
 test('the Z.ai peak window is the same in peak.js, cc-router.js and night-run SKILL.md PHASE D', () => {
   const { peakStatus } = require(path.join(ROOT, 'bajzi/hooks/node/lib/peak.js'));
-  const m = read('bajzi/bin/cc-router.js').match(/function peakOpen\(now\) \{[^\n]*\}/);
-  const peakOpen = new Function('return ' + m[0].replace('function peakOpen', 'function'))();
-  const win = read('bajzi/skills/night-run/SKILL.md').match(/overlaps any (\d\d):00-(\d\d):00 UTC window/);
+  const use = require(path.join(ROOT, 'bajzi/hooks/node/lib/provider-use.js'));
+  assert.match(read('bajzi/bin/cc-router.js'), /use.effective\(os.homedir\(\), now/);
+  const peakOpen = date => !!use.effective(path.join(ROOT,'tools/tests/absent'),date.getTime()).peak;
+  const win = read('bajzi/skills/night-run/SKILL.md').match(/overlaps a weekday (\d\d):00-(\d\d):00 UTC window/);
   assert.ok(win, 'SKILL.md PHASE D window');
   const [s, e] = [Number(win[1]), Number(win[2])];
-  for (let h = 0; h < 24; h++) for (const mi of [0, 59]) {
-    const t = Date.UTC(2026, 0, 1, h, mi);
-    const want = h >= s && h < e;
+  for (let day = 1; day <= 7; day++) for (let h = 0; h < 24; h++) for (const mi of [0, 59]) {
+    const t = Date.UTC(2026, 0, day, h, mi);
+    const want = ![3,4].includes(day) && h >= s && h < e;
     assert.strictEqual(peakStatus(t).inPeak, want, 'peak.js ' + h + ':' + mi);
     assert.strictEqual(peakOpen(new Date(t)), want, 'cc-router ' + h + ':' + mi);
   }

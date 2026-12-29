@@ -126,8 +126,8 @@ Merging: nothing is merged unattended (the permission layer denies
 is queued, the last line of your output is
 `RESULT <id> parked PR#<n or -> review=parked rounds=0 reason=review`, and your
 AUTOPILOT-REPORT section says "review queued: GLM night". A red gate ends it
-`parked` or `blocked` with the usual reason. If `glm` exits 75 (Z.ai peak
-window), finish the current step, write the handoff, park the story and stop;
+`parked` or `blocked` with the usual reason. If either provider exits 75, 76 or 77
+(peak, quota or owner switch), do not retry: finish the current step, write the handoff, park the story and stop;
 there is no Claude fallback.
   ```
 
@@ -159,7 +159,7 @@ Include the worktree and file paths, acceptance criteria, return budget and
 - Simplest Tier 2/3 (rename, config, small wiring, test-only): sol low, then astra low after a failed attempt.
 - Real programming Tier 2/3: astra low, then astra medium after a failed attempt. Repo build gate: astra low.
 - Tier 1 or critical build/fix: astra high. Debugging with a repro: astra medium then high; without one: astra high.
-- GPT unreachable or at its limit: do not escalate or merge. Finalize and end
+- GPT unreachable or at its limit: do not escalate or merge. Treat exit 76 or 77 the same; never retry. Finalize and end
   `RESULT <id> parked PR#<n or -> review=parked rounds=<n> reason=gpt` for the morning report.
   ```
 

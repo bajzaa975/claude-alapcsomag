@@ -166,7 +166,7 @@ block=""
 # the external path and queues it only when $SAVER_QUEUE_FILE is set (GLM-SESSION.md).
 # No review is launched on entry [0]: it is the MAIN-SESSION launch default (night-run MODEL, the
 # supervisor tick, the day-run Fable-depletion restart); reviews go to the external reviewer
-# (dispatch.md "External reviewer"), the Claude fallback is Sonnet, card-gated. Per saver level: the REVIEWER line below.
+# (dispatch.md "External reviewer"), provider outages at L2 use the project reviewer. Per saver level: the REVIEWER line below.
 # DESIGN: ORCH_AMY_PROJECT (the orchestrator app sets it at pane launch) picks the DESIGN line under the table.
 # Invalid or unreadable list, or no node -> a stated warning plus a /bajzi:setup warning.
 if [ -n "$block" ] && [ "$nonanth" = "no" ]; then
@@ -180,11 +180,11 @@ REVIEWER MODELS: the reviewer allow-list is invalid (${rv:-node unavailable}); e
     fi
     # both states: the review itself is routed the same way, by saver level, so the line never contradicts the saver
     # L2/L3 first choices by writer family (not fallbacks): GPT -> G54 xhigh, GLM flash -> GPT sol medium,
-    # G54 or explicit GLM Tier 1 -> GPT astra high. L2 has a card-gated Sonnet fallback.
+    # G54 or explicit GLM Tier 1 -> GPT astra high. L2 can use the project reviewer.
     # L1 uses Opus; L0 uses the reviewer switch (no fallback card).
     case "$level" in
         quality | light) rline="bajzi:reviewer Agent with model opus, effort medium (Tier 2/3) or high (Tier 1/unknown); no fallback" ;;
-        glm) rline="by writer family: GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high; dispatch.md External reviewer; fallback bajzi:reviewer sonnet high by owner card (autopilot needs no card); worker --fallback-ok only during a GLM peak or 5-hour limit" ;;
+        glm) rline="by writer family: GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high; dispatch.md External reviewer; provider off: project Claude reviewer per SAVER-USE.md without a card" ;;
         tight) rline="by writer family: GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high; dispatch.md External reviewer; no Claude reviewer at L3" ;;
         *) rline="per the reviewer switch (dispatch.md External reviewer): GPT or GLM externally; never the provider that wrote the code. For a writer match, explicit Tier 1 under glm, any other switch or a failed launch, use the bajzi:reviewer Agent with model sonnet, effort high (no fallback card)" ;;
     esac
@@ -245,6 +245,17 @@ Split session: write scratch/temp files with the Bash tool; Write/Edit reach onl
     fi
 fi
 if [ -n "$saver_block" ]; then
+    override=$(node "$(dirname "$lib")/node/lib/provider-use.js" "$level" "${CLAUDE_PROJECT_DIR:-$cwd}" "$mdir" 2>/dev/null || true)
+    if [ -n "$override" ]; then
+        # Do not advertise a disabled GLM writer in the title or mismatch warning.
+        if [[ "$override" == *"GLM off"* ]]; then
+            warn="${warn//'GLM writes the code: glm -p.'/'Follow SAVER-USE.md.'}"
+            saver_block="${saver_block//'GLM writes the code: glm -p.'/'Follow SAVER-USE.md.'}"
+        fi
+        override="${override//'{{WORKER_SETTINGS}}'/$root/lib/worker-deny.settings.json}"
+        saver_block="$saver_block
+$override"
+    fi
     if [ -n "$block" ]; then
         block="$block
 

@@ -169,13 +169,13 @@ function report({ since, projects, home, now, r3Probe } = {}) {
   row('M7', m7.length ? 'FAIL' : 'OK', `days missing a launch (L1: gpt, L3: glm/gpt): n=${m7.length} of ${required.size}`,
     m7.map(([, e]) => e.raw));
 
-  // M7b: launch exit health from the router log's exit lines (75 peak window, 76 the 5-hour limit).
+  // M7b: launch exit health from the router log's exit lines (75 peak window, 76 quota, 77 owner switch).
   const exits = rlog.filter(e => e.kv.exit !== undefined).map(e => parseInt(e.kv.exit, 10) || 0);
   const badN = exits.filter(n => n !== 0).length;
-  const peakN = exits.filter(n => n === 75 || n === 76).length;
+  const peakN = exits.filter(n => n === 75 || n === 76 || n === 77).length;
   const share = exits.length ? Math.round((badN / exits.length) * 100) : 0;
   row('M7b', (exits.length && badN / exits.length > 0.3) || peakN >= 3 ? 'WARN' : 'OK',
-    `launch exits: n=${exits.length} non-zero=${badN} (${share}%) exits75/76=${peakN}`);
+    `launch exits: n=${exits.length} non-zero=${badN} (${share}%) exits75/76/77=${peakN}`);
 
   row('M8', 'INFO', 'Claude weighted share: run worker --usage --by-project (info only; no baseline until 7 days)');
 

@@ -983,6 +983,7 @@ test('perm: headless -p with auto from settings, the ccr deepseek entry and the 
 test('perm: deny file missing (copy of the router alone, no installed plugin) -> exit 78 naming the fix; non-bypass modes still start', () => {
   const c = permCtx(), lone = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-lone-')), 'bin'); fs.mkdirSync(lone);
   fs.copyFileSync(ROUTER, path.join(lone, 'cc-router.js'));
+  fs.copyFileSync(require.resolve('../../hooks/node/lib/provider-use'), path.join(lone, 'bajzi-provider-use.js'));
   const env = Object.assign({}, process.env, c.env, { CC_ROUTER_ENTRY: 'glm', ZAI_API_KEY: 'k', CC_GLM_PEAK_OK: '1', CC_CLAUDE_BIN: process.execPath,
     CC_CLAUDE_PREFIX_ARGS: JSON.stringify([FAKE]), CC_ROUTER_LOG: path.join(c.home, 'l.log') });
   const go = a => spawnSync(process.execPath, [path.join(lone, 'cc-router.js')].concat(a), { env, encoding: 'utf8', cwd: c.cwd });
@@ -1024,6 +1025,7 @@ test('stale reviewer values fall through quietly; unrelated legacy config surviv
 test('gpt perm: bypass without the deny file -> exit 78; auto and bare bypass are rewritten to the deny file', () => {
   const c = permCtx(), lone = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-lone-')), 'bin'); fs.mkdirSync(lone);
   fs.copyFileSync(ROUTER, path.join(lone, 'cc-router.js'));
+  fs.copyFileSync(require.resolve('../../hooks/node/lib/provider-use'), path.join(lone, 'bajzi-provider-use.js'));
   const env = Object.assign({}, process.env, c.env, { CC_ROUTER_ENTRY: 'gpt', GPT_ROUTER_KEY: 'k', CC_CLAUDE_BIN: process.execPath,
     CC_CLAUDE_PREFIX_ARGS: JSON.stringify([FAKE]), CC_ROUTER_LOG: path.join(c.home, 'l.log') });
   const r = spawnSync(process.execPath, [path.join(lone, 'cc-router.js'), '-p', 'x', '--permission-mode', 'bypassPermissions'], { env, encoding: 'utf8', cwd: c.cwd });
@@ -1185,6 +1187,7 @@ test('gpt: the key never reaches the router\'s own output or the launch log, fro
 test('gpt perm: bypass without the deny file -> exit 78; auto is rewritten to the deny file (the guard of every non-Anthropic provider)', () => {
   const c = permCtx(), lone = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-lone-')), 'bin'); fs.mkdirSync(lone);
   fs.copyFileSync(ROUTER, path.join(lone, 'cc-router.js'));
+  fs.copyFileSync(require.resolve('../../hooks/node/lib/provider-use'), path.join(lone, 'bajzi-provider-use.js'));
   const env = Object.assign({}, process.env, c.env, { CC_ROUTER_ENTRY: 'gpt', GPT_ROUTER_KEY: 'gkey', CC_CLAUDE_BIN: process.execPath,
     CC_CLAUDE_PREFIX_ARGS: JSON.stringify([FAKE]), CC_ROUTER_LOG: path.join(c.home, 'l.log') });
   const r = spawnSync(process.execPath, [path.join(lone, 'cc-router.js'), '-p', 'x', '--permission-mode', 'bypassPermissions'], { env, encoding: 'utf8', cwd: c.cwd });
@@ -1465,7 +1468,7 @@ test('worker -p at L2/L3 keeps the GLM print launch exactly (provider, args, no 
   assert.strictEqual(at(l1.dir, ['-p', 'x']).childEnv.CC_WORKER_MODE, undefined);
   assert.strictEqual(at(l0.dir, ['x']).childEnv.CC_WORKER_MODE, undefined);   // L0: the machine file alone pins nothing
 });
-test('--status names what worker starts at this level; --router-help lists --claude, --reviewer gpt and --fallback-ok', () => {
+test('--status names what worker starts at this level; --router-help lists --claude, --reviewer gpt and --use/--top', () => {
   const st = env => run('worker', ['--status'], env).stdout;
   assert.match(st({ CC_WORKER_MODE: 'tight' }), /^worker launch\s+gpt session \(GPT astra, medium; GPT_MODEL \/ GPT_EFFORT win; worker --claude = claude --model sonnet --effort high\)\s+\(interactive; worker -p runs on GLM\)$/m);
   assert.match(st({ CC_WORKER_MODE: 'glm' }), /^worker launch\s+claude --model opus --effort medium\s+\(interactive; worker -p runs on GLM\)$/m);
@@ -1475,7 +1478,7 @@ test('--status names what worker starts at this level; --router-help lists --cla
   assert.match(st({ ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: 'light' }), /^worker launch\s+claude --model sonnet --effort high\s+\(interactive; Amy project: L0-L2\)$/m);
   assert.match(st({ ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: 'tight' }), /^worker launch\s+gpt session/m);   // at L3 the gpt main wins
   const help = run('worker', ['--router-help']).stdout;
-  assert.match(help, /--fallback-ok/); assert.match(help, /--reviewer \[opus\|glm\|gpt\]/); assert.match(help, /--claude/);
+  assert.match(help, /--use .*--top/); assert.match(help, /--reviewer \[opus\|glm\|gpt\]/); assert.match(help, /--claude/);
 });
 test('cc-router.log: a child exit appends the launch\'s fields plus exit=<code> dur_ms=<n>; a log failure never changes the exit code', () => {
   const lines = r => fs.readFileSync(path.join(r.dir, 'cc-router.log'), 'utf8').trimEnd().split('\n');
@@ -1501,7 +1504,7 @@ test('cc-router.log: a child exit appends the launch\'s fields plus exit=<code> 
   assert.strictEqual(blocked.code, 3, blocked.stderr); assert.strictEqual(blocked.stdout, 'done\n');
   assert.deepStrictEqual(fs.readdirSync(blockDir), []);
 });
-test('the exit-75 message sends the task to gpt first, then the fallback card', () => {
+test('the exit-75 message sends the task to gpt first, without a fallback card', () => {
   const r = run('worker', ['-p', 'x'], Object.assign(peakEnv('2026-09-23T07:00:00Z'), { CC_WORKER_MODE: 'tight' }));
   assert.strictEqual(r.code, 75);
   assert.match(r.stderr, /Run the task on the gpt launcher instead/);
@@ -1511,48 +1514,41 @@ test('the exit-75 message sends the task to gpt first, then the fallback card', 
   assert.match(r.stderr, /GPT_MODEL=astra GPT_EFFORT=low for writing, fixing and debugging \(including work that would have run on glm_model, GLM-5\.4\)/);
   assert.match(r.stderr, /reading, search and test runs follow the GLM PEAK row of the level table \(L3 on a Claude main: GPT_MODEL=sol GPT_EFFORT=low; L2: Claude Haiku; L1 has no GLM\)/);
   assert.doesNotMatch(r.stderr, /GPT_EFFORT=high for critical work and work that would have run on glm_model|GPT_EFFORT=low for the rest/);
-  assert.match(r.stderr, /If gpt is unreachable or at its limit: at saver level L2/);
-  assert.match(r.stderr, /at saver level L2 stop here and post the fallback card, and after the owner approves run worker --fallback-ok/);
-  assert.match(r.stderr, /at L3 on a Claude main the task parks, with ONE info card per episode \(worker --fallback-ok opens nothing there\); at L0 wait for the window to end, or ask Amy/);
+  assert.match(r.stderr, /L3, only GPT .*SAVER-USE.md.*Do not retry; no approval card/);
+  assert.doesNotMatch(r.stderr, /--fallback-ok|post the fallback card/);
   assert.match(r.stderr, /Never retry on GLM inside the window/);
   assert.doesNotMatch(r.stderr, /task on Claude/);
   assert.doesNotMatch(r.stderr, /no Claude fallback|fallback column/);
-  // routing-full r1: the card-gated fallback exists at L2 only (the saver guard opens it there alone), so the same message
-  // never sends L1 or L3 to the fallback card
   assert.doesNotMatch(r.stderr, /L2\/L3/);
 });
 
-test('worker --fallback-ok: exit 64 outside any episode and no marker written; inside the peak window until = the window end; with a future glm-limit reset_at until = reset_at', () => {
+test('worker --fallback-ok: retired inside and outside peak and quota; no marker or Claude writer', () => {
   const none = run('worker', ['--fallback-ok'], { CC_ROUTER_NOW: NOON });
   assert.strictEqual(none.code, 64);
-  assert.match(none.stderr, /\[worker\] no GLM peak or limit episode now; nothing to approve/);
+  assert.match(none.stderr, /Claude writer fallback retired/);
   assert.strictEqual(none.childEnv, null);
   assert.strictEqual(jsonOf(stateFile(none, 'fallback-ok.json')), null);
   const withLimit = reset_at => {   // a fake HOME that already holds glm-limit.json
     const h = fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-lim-home-'));
     fs.mkdirSync(path.join(h, '.claude', 'bajzi'), { recursive: true });
-    fs.writeFileSync(path.join(h, '.claude', 'bajzi', 'glm-limit.json'), JSON.stringify({ reset_at, seen: '2026-12-07T20:00:00.000Z' }));
+    fs.writeFileSync(path.join(h, '.claude', 'bajzi', 'glm-limit.json'), JSON.stringify({ until:reset_at, reason:'5h' }));
     return { h, r: run('worker', ['--fallback-ok'], { HOME: h, USERPROFILE: h, CC_ROUTER_NOW: '2026-12-07T20:30:00Z' }) };
   };
   const past = withLimit('2026-12-07T20:00:00.000Z');   // the limit is over
   assert.strictEqual(past.r.code, 64, past.r.stderr);
   assert.strictEqual(jsonOf(path.join(past.h, '.claude', 'bajzi', 'fallback-ok.json')), null);
   const fut = withLimit('2026-12-07T22:27:05.000Z');
-  assert.strictEqual(fut.r.code, 0, fut.r.stderr);
-  assert.deepStrictEqual(jsonOf(path.join(fut.h, '.claude', 'bajzi', 'fallback-ok.json')), { until: '2026-12-07T22:27:05.000Z', reason: 'glm-limit', set: '2026-12-07T20:30:00.000Z' });
-  assert.match(fut.r.stdout, /until 2026-12-07T22:27:05\.000Z \(glm-limit\)/);
-  // routing-full r1: the approval opens the fallback writers at L2 only, and its line says so
-  assert.match(fut.r.stdout, /^fallback approved: the Claude fallback writers pass at L2 until 2026-12-07T22:27:05\.000Z \(glm-limit\)\.\n$/);
+  assert.strictEqual(fut.r.code, 64);
+  assert.strictEqual(jsonOf(path.join(fut.h, '.claude', 'bajzi', 'fallback-ok.json')), null);
+  assert.match(fut.r.stderr, /retired/);
   const peak = run('worker', ['--fallback-ok'], { CC_ROUTER_NOW: '2026-09-23T07:30:00Z' });   // a limit file would not outrank the open window
-  assert.strictEqual(peak.code, 0, peak.stderr);
-  assert.deepStrictEqual(jsonOf(stateFile(peak, 'fallback-ok.json')), { until: '2026-09-23T10:00:00.000Z', reason: 'peak', set: '2026-09-23T07:30:00.000Z' });
-  assert.match(peak.stdout, /until 2026-09-23T10:00:00\.000Z \(peak\)/);
-  // one format, one place: the marker the router wrote is the one the saver guard reads, until the window ends. The fallback writers pass at
-  // L2 alone: at L3 the Claude main runs the L1 table (no Claude writer), so the same dispatch is denied there inside the window too.
+  assert.strictEqual(peak.code, 64);
+  assert.strictEqual(jsonOf(stateFile(peak,'fallback-ok.json')), null);
+  assert.match(peak.stderr, /retired/);
   const { check } = require('../../hooks/node/saver-guard');
   const c = { cwd: fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-sg-')), opts: { env: { CC_WORKER_MODE: 'glm' }, home: path.join(peak.dir, 'home'), now: new Date('2026-09-23T09:59:59Z'), tmpdir: os.tmpdir(), posixTmp: '' } };
   const dispatch = { session_id: 's', hook_event_name: 'PreToolUse', cwd: c.cwd, tool_name: 'Agent', tool_input: { prompt: 'x', subagent_type: 'bajzi:implementer', model: 'sonnet' } };
-  assert.strictEqual(check(dispatch, c.opts), null, 'inside the approved window');
+  assert.strictEqual(check(dispatch, c.opts).kind, 'deny', 'inside the window');
   c.opts.env = { CC_WORKER_MODE: 'tight' };
   assert.match(String(check(dispatch, c.opts).reason), /^saver-guard: this session is at L3 \(tight\) but runs on Claude/, 'at L3 the same dispatch is denied inside the window');
   c.opts.env = { CC_WORKER_MODE: 'glm' }; c.opts.now = new Date('2026-09-23T10:00:00Z');
@@ -1560,8 +1556,7 @@ test('worker --fallback-ok: exit 64 outside any episode and no marker written; i
 });
 
 const LIMIT_LINE = 'API Error: Request rejected (429) · [1308][Usage limit reached for 5 hour. Your limit will reset at 2026-12-08 06:27:05][req-7f3a]\n';
-// routing-full r1: the line names the card at L2 only; at L3 on a Claude main the task parks behind ONE info card; L1 has no GLM
-const OUR_LINE = /\[glm\] GLM 5-hour limit until 2026-12-07T22:27:05\.000Z -- at saver level L2 post the fallback card for a Claude writer or reviewer step \(worker --fallback-ok after approval\); at L3 on a Claude main the task parks, with ONE info card per episode; L1 has no GLM\n/;
+const OUR_LINE = /\[glm\] GLM off: 5h quota until 2026-12-07T22:27:05\.000Z\. L[03], only GPT .*SAVER-USE.md.*Do not retry; no approval card\..*git status.*\n/;
 test('GLM 5-hour limit: a print launch whose output carries [1308] (stdout, stderr, after other output, glm or worker -p, split across chunks) passes its bytes through, writes glm-limit.json with the reset time in UTC and exits 76', () => {
   for (const [entry, mode] of [['glm', ''], ['worker', 'tight']]) {
     for (const [out, err] of [[LIMIT_LINE, ''], ['', LIMIT_LINE], ['partial answer\n', 'warn\n' + LIMIT_LINE + 'after\n']]) {
@@ -1570,15 +1565,15 @@ test('GLM 5-hour limit: a print launch whose output carries [1308] (stdout, stde
       assert.strictEqual(r.stdout, out, 'stdout byte-identical');
       assert.strictEqual(r.stderr.replace(OUR_LINE, ''), err, 'stderr byte-identical around our one line');
       assert.match(r.stderr, OUR_LINE);
-      assert.deepStrictEqual(jsonOf(stateFile(r, 'glm-limit.json')), { reset_at: '2026-12-07T22:27:05.000Z', seen: '2026-12-07T20:00:00.000Z' });   // 06:27:05 at UTC+8 = 22:27:05 UTC the day before
+      assert.deepStrictEqual(jsonOf(stateFile(r, 'glm-limit.json')), { until: '2026-12-07T22:27:05.000Z', reason:'5h', unknown:false });   // 06:27:05 at UTC+8 = 22:27:05 UTC the day before
     }
   }
   const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-fake-')), 'fake-split.js');   // the line arrives in two chunks
   fs.writeFileSync(f, 'process.stdout.write(' + JSON.stringify(LIMIT_LINE.slice(0, 70)) + '); setTimeout(() => { process.stdout.write(' + JSON.stringify(LIMIT_LINE.slice(70)) + '); process.exit(1); }, 60);\n');
-  const s = run('glm', ['-p', 'x'], { CC_CLAUDE_PREFIX_ARGS: JSON.stringify([f]) });
+  const s = run('glm', ['-p', 'x'], { CC_ROUTER_NOW:'2026-12-07T20:00:00Z', CC_CLAUDE_PREFIX_ARGS: JSON.stringify([f]) });
   assert.strictEqual(s.code, 76, s.stderr);
   assert.strictEqual(s.stdout, LIMIT_LINE);
-  assert.strictEqual(jsonOf(stateFile(s, 'glm-limit.json')).reset_at, '2026-12-07T22:27:05.000Z');
+  assert.strictEqual(jsonOf(stateFile(s, 'glm-limit.json')).until, '2026-12-07T22:27:05.000Z');
 });
 test('GLM launch without a readable [1308]: the child exit code passes and no glm-limit.json is written; an interactive launch is not read', () => {
   const ok = run('glm', ['-p', 'x'], noisyFake('done\n', '', 0));
@@ -1592,16 +1587,16 @@ test('GLM launch without a readable [1308]: the child exit code passes and no gl
   assert.strictEqual(jsonOf(stateFile(inter, 'glm-limit.json')), null);
   const bare = run('glm', ['-p', 'x'], noisyFake('[1308][Usage limit reached for 5 hour.]\n', '', 1));   // no reset time in the line
   assert.strictEqual(bare.code, 76, bare.stderr);
-  assert.match(bare.stderr, /\[glm\] GLM 5-hour limit -- at saver level L2 post the fallback card for a Claude writer or reviewer step \(worker --fallback-ok after approval\); at L3 on a Claude main the task parks, with ONE info card per episode; L1 has no GLM\n$/);
-  assert.strictEqual(jsonOf(stateFile(bare, 'glm-limit.json')), null);
+  assert.match(bare.stderr, /GLM off: 5h quota until \?.*only GPT.*Do not retry/);
+  assert.strictEqual(jsonOf(stateFile(bare, 'glm-limit.json')).unknown, true);
 });
-test('the limit a print launch reported opens the fallback: worker --fallback-ok then runs until that reset time', () => {
+test('quota blocks approval until reset and cannot open Claude writers', () => {
   const h = fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-lim-home-'));
   const hit = run('glm', ['-p', 'x'], Object.assign({ HOME: h, USERPROFILE: h, CC_ROUTER_NOW: '2026-12-07T20:00:00Z' }, noisyFake(LIMIT_LINE, '', 1)));
   assert.strictEqual(hit.code, 76, hit.stderr);
   const ok = run('worker', ['--fallback-ok'], { HOME: h, USERPROFILE: h, CC_ROUTER_NOW: '2026-12-07T20:05:00Z' });
-  assert.strictEqual(ok.code, 0, ok.stderr);
-  assert.deepStrictEqual(jsonOf(path.join(h, '.claude', 'bajzi', 'fallback-ok.json')), { until: '2026-12-07T22:27:05.000Z', reason: 'glm-limit', set: '2026-12-07T20:05:00.000Z' });
+  assert.strictEqual(ok.code, 64, ok.stderr);
+  assert.strictEqual(jsonOf(path.join(h,'.claude','bajzi','fallback-ok.json')),null);
 });
 
 function balanceSandbox(t) {

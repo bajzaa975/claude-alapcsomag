@@ -11,7 +11,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { readInput, runHook, writeAll } = require('./lib/hook-io');
 
-const MATCH = /^\s*\/bajzi:level(\s|$)/;
+const MATCH = /^\s*\/bajzi:(level|use|top)(\s|$)/;
 const WORDS = ['claude', 'quality', 'glm', 'tight'];
 const SCOPES = ['session', 'repo', 'global'];
 const USAGE = 'usage: /bajzi:level [<0-3|L0-L3|claude|quality|light|glm|tight> [session|repo|global]] | /bajzi:level unset [session|repo|global]';
@@ -47,9 +47,11 @@ function show(file, LEVELS, readModeFile) {
 function handle(input, env, home) {
   const { resolveLevel, hostOf, readModeFile, LEVELS } = require('./lib/saver-level');
   const ss = require('./lib/session-status');
+  const [cmd, ...params] = input.prompt.trim().split(/\s+/);
   if (env.CLAUDE_CODE_SESSION_ATTENDED === '0' || String(env.CLAUDE_CODE_ENTRYPOINT || '').startsWith('sdk')) {
-    return '/bajzi:level works only in an interactive session (the owner types it).';
+    return cmd + ' works only in an interactive session (the owner types it).';
   }
+  if (cmd !== '/bajzi:level') return require('./lib/provider-use').command(cmd.slice(7), params, home, input.cwd || env.CLAUDE_PROJECT_DIR, Date.now());
   const sid = input.session_id;
   const cwd = typeof input.cwd === 'string' ? input.cwd : '';
   const proj = String(env.CLAUDE_PROJECT_DIR || '') || cwd;   // the repo default sits at the project root, as in resolveLevel
@@ -114,7 +116,7 @@ if (require.main === module) runHook('level', () => {
   const input = readInput();
   if (!input || typeof input.prompt !== 'string' || !MATCH.test(input.prompt)) return;
   let reason;
-  try { reason = handle(input, process.env, os.homedir()); } catch (e) { reason = `/bajzi:level failed: ${String(e.message).slice(0, 200)}`; }
+  try { reason = handle(input, process.env, os.homedir()); } catch (e) { reason = `Owner command failed: ${String(e.message).slice(0, 200)}`; }
   writeAll(JSON.stringify({ decision: 'block', reason }));
 });
 

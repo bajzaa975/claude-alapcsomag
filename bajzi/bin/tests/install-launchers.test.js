@@ -27,6 +27,7 @@ function fixture(t) {
   fs.mkdirSync(home);
   const manifest = path.join(pluginRoot, '.claude-plugin', 'plugin.json');
   put(manifest, JSON.stringify({ version }));
+  put(path.join(pluginRoot, 'hooks/node/lib/provider-use.js'), 'provider module');
   for (const name of names) {
     put(path.join(pluginRoot, 'bin', name === 'cc-router.js' ? '' : 'launchers', name), content(name));
   }
@@ -131,7 +132,7 @@ for (const broken of ['statusline', 'launchers']) {
     if (broken === 'launchers') {
       fs.unlinkSync(path.join(f.pluginRoot, 'bin', 'launchers', 'split.cmd'));
       put(path.join(f.pluginRoot, 'hooks', 'node', 'statusline.js'), 'new status');
-      fs.mkdirSync(path.join(f.pluginRoot, 'hooks', 'node', 'lib'));
+      assert.equal(read(path.join(f.pluginRoot, 'hooks/node/lib/provider-use.js')), 'provider module');
     }
     const result = spawnSync(process.execPath, [cli, 'refresh'], {
       encoding: 'utf8', env: { ...process.env, BAJZI_HOME: f.home, HOME: f.home, USERPROFILE: f.home },

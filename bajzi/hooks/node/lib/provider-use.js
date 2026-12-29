@@ -1,0 +1,158 @@
+'use strict';
+// Also installed next to the standalone router. No plugin-relative dependencies.
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { randomUUID } = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+const DAY = 86400000;
+const file = (home, name) => path.join(home, '.claude', 'bajzi', name);
+const providers = ['gpt', 'glm'];
+const words = [...providers, 'both'];
+function read(target) {
+  try { return fs.statSync(target).isFile() ? fs.readFileSync(target, 'utf8') : ''; } catch { return ''; }
+}
+function atomic(target, text) {
+  const tmp = `${target}.${randomUUID()}.tmp`;
+  fs.mkdirSync(path.dirname(target), {recursive:true});
+  try {
+    fs.writeFileSync(tmp, text, {flag:'wx', mode:0o600});
+    fs.renameSync(tmp, target);
+  } finally { try { fs.unlinkSync(tmp); } catch { /* moved or not created */ } }
+}
+
+// Mon-Fri 14:00-18:00 Singapore time. The entire window falls on the same UTC day.
+function peakStatus(now = Date.now()) {
+  let start = Math.floor(now / DAY) * DAY + 6 * 3600000;
+  const end = start + 4 * 3600000;
+  if (now >= end) start += DAY;
+  while ([0, 6].includes(new Date(start).getUTCDay())) start += DAY;
+  return now >= start ? {inPeak:true, minsToStart:null, minsToEnd:Math.ceil((end-now)/60000)}
+    : {inPeak:false, minsToStart:Math.ceil((start-now)/60000), minsToEnd:null};
+}
+
+// Reject normalized dates (Feb 30, 24:00) rather than rolling them forward.
+function instant(raw) {
+  if (typeof raw !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(raw)) return NaN;
+  const wall = Date.parse(raw.slice(0,19)+'Z');
+  return Number.isFinite(wall) && new Date(wall).toISOString().startsWith(raw.slice(0,19)) ? Date.parse(raw) : NaN;
+}
+function parseReset(text, provider = 'glm') {
+  if (provider === 'gpt') {
+    const epoch = /\bresets?_at["']?\s*[:=]\s*["']?(\d{10}|\d{13})\b/i.exec(text);
+    if (epoch) return Number(epoch[1]) * (epoch[1].length === 10 ? 1000 : 1);
+  }
+  const m = /\bresets?[ _]at["']?[:=]?\s*["']?(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d(?::\d\d(?:\.\d+)?)?)(Z|[+-]\d\d:\d\d)?(?![\w:+-])/i.exec(text);
+  if (!m) return NaN;
+  return instant(`${m[1]}T${m[2]}${m[2].length === 5 ? ':00' : ''}${m[3] || (provider === 'glm' ? '+08:00' : '')}`);
+}
+const sane = (until, now) => until > now && until <= now + 8 * DAY;
+function quota(provider, line, now) {
+  const code = /\[(\d+)\]\[/.exec(line)?.[1];
+  if (code && !['1308','1310'].includes(code)) return null;
+  const error = /API Error:|\b429\b|"(?:type|code)"\s*:\s*"usage_limit_reached"/i.test(line);
+  const glmReport = provider === 'glm' && code && (/^\s*\[13(?:08|10)\]\[/.test(line) || error);
+  if (!glmReport && !(error && /usage[ _-]limit[ _-](?:was )?(?:reached|exceeded)|(?:hit|reached|exceeded) (?:your |the )?.{0,32}(?:usage |quota )limit|(?:weekly|monthly) (?:usage )?limit/i.test(line))) return null;
+  const reason = /monthly/i.test(line) ? 'monthly' : code === '1310' || /weekly|7[- ]day/i.test(line) ? '7d'
+    : code === '1308' || /5[- ]hour/i.test(line) ? '5h' : 'limit';
+  const reset = parseReset(line, provider);
+  const unknown = !sane(reset,now);
+  return {until:new Date(unknown ? now + 1800000 : reset).toISOString(), reason, unknown};
+}
+function record(home, provider, hit) {
+  atomic(file(home, provider+'-limit.json'), JSON.stringify(hit)+'\n');
+}
+function outage(home, provider, now) {
+  try {
+    const o = JSON.parse(read(file(home, provider+'-limit.json')));
+    if (sane(instant(o.until),now) && ['5h','7d','monthly','limit'].includes(o.reason) &&
+        (o.unknown === undefined || typeof o.unknown === 'boolean')) return o;
+  } catch { /* absent or invalid */ }
+  return null;
+}
+function effective(home, now = Date.now(), skipPeak = false, reported = {}) {
+  const word = read(file(home,'use')).split('\n',1)[0].replace(/^\uFEFF/,'').replace(/[ \t\v\f\r]/g,'').toLowerCase();
+  const choice = words.includes(word) ? word : 'both';
+  const outages = {glm:reported.glm || outage(home,'glm',now), gpt:reported.gpt || outage(home,'gpt',now)};
+  const peak = !skipPeak && peakStatus(now).inPeak ? {reason:'peak',until:new Date(Math.floor(now/DAY)*DAY+36000000).toISOString()} : null;
+  const off = {};
+  for (const p of providers) off[p] = choice !== 'both' && choice !== p ? {reason:'you'} : (p === 'glm' && peak) || outages[p];
+  const only = off.gpt ? (off.glm ? 'none' : 'glm') : off.glm ? 'gpt' : 'both';
+  return {choice,outages,off,peak,only,now};
+}
+function localTime(ms, now, timeZone) {
+  const fmt = options => new Intl.DateTimeFormat('en-GB',{timeZone,...options});
+  const day = fmt({dateStyle:'short'});
+  const prefix = day.format(ms) === day.format(now) ? '' : fmt({weekday:'short'}).format(ms)+' ';
+  return prefix+fmt({hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(ms);
+}
+function label(p, o, now) {
+  const name = p.toUpperCase();
+  if (!o) return name+' on';
+  if (o.reason === 'you') return name+' off (you)';
+  return `${name} off ${o.reason} -> ${o.unknown ? '?' : localTime(instant(o.until),now)}`;
+}
+function labels(state, level = 2) {
+  return providers.slice(0,level).map(p=>label(p,state.off[p],state.now));
+}
+
+// Resolve the common directory only if there are entries. No per-entry git processes.
+function repo(cwd) {
+  if (!cwd) return '';
+  try {
+    const common = execFileSync('git',['rev-parse','--path-format=absolute','--git-common-dir'],
+      {cwd,encoding:'utf8',timeout:500,stdio:['ignore','pipe','ignore']}).trimEnd();
+    return path.basename(common) === '.git' ? path.dirname(fs.realpathSync.native(common)) : '';
+  } catch { return ''; }
+}
+function projects(home) {
+  const entries = read(file(home,'top-projects')).split(/\r?\n/);
+  return new Set(entries.filter(s=>path.isAbsolute(s) && !/[\x00-\x1f]/.test(s) && path.normalize(s) === s));
+}
+function isTop(home,cwd) {
+  const list = projects(home);
+  return list.size > 0 && list.has(repo(cwd));
+}
+function reviewer(home,cwd) {
+  return 'bajzi:reviewer, model '+(isTop(home,cwd) ? 'opus, effort high' : 'sonnet, effort xhigh');
+}
+const park = 'Both unavailable: park writing; ONE info card per episode; never a Claude writer.';
+function command(name,args,home,cwd,now) {
+  const v = args[0];
+  if (name === 'top') {
+    if (args.length && (args.length !== 1 || !['on','off'].includes(v))) return 'usage: /bajzi:top [on|off]';
+    const set = projects(home);
+    if (v) {
+      const root = repo(cwd);
+      if (!root || /[\r\n]/.test(root)) return 'refused: run this in the project repository.';
+      if (v === 'on') set.add(root); else set.delete(root);
+      atomic(file(home,'top-projects'),Array.from(set,s=>s+'\n').join(''));
+    }
+    return 'Top projects on this machine (L2 Opus reviewer):\n'+([...set].join('\n') || '(none)');
+  }
+  if (args.length && (args.length !== 1 || !words.includes(v))) return 'usage: /bajzi:use [glm|gpt|both]. For both off use /bajzi:level 0.';
+  if (v) atomic(file(home,'use'),v+'\n');
+  const s = effective(home,now);
+  const route = {both:'L1: GPT writes. L2: both providers.',none:park,
+    glm:'L1 and L2: GLM writes; L1 Opus reviews.',gpt:'L1 unchanged. L2: GPT writes; Haiku reads.'}[s.only];
+  return `Machine switch: ${s.choice}. Quota outages: ${providers.map(p=>label(p,s.outages[p],s.now)).join(', ')}.\n`+
+    `Effective: ${labels(s).join(', ')}. ${route} ${s.only !== 'both' ? 'L2 review: '+reviewer(home,cwd)+'. ' : ''}`+
+    'Running tasks finish. Undo: /bajzi:use both (does not clear outages).';
+}
+function session(home,cwd,level,mdir,now) {
+  const s = effective(home,now);
+  if (s.only === 'both') return '';
+  const summary = `SAVER-USE override: ${labels(s).join('; ')}.`;
+  if (level === 'tight') return summary+' '+(s.only === 'none' ? park : '75/76/77: provider down; follow L3 fallback or park, no retry or Claude writer.');
+  const review = level === 'glm' ? ` Review: ${reviewer(home,cwd)}, no card.` : '';
+  if (s.only === 'none') return summary+' '+park+review;
+  const title = `L${level === 'glm' ? 2 : 1}, only ${s.only.toUpperCase()}`;
+  const section = read(path.join(mdir,'SAVER-USE.md')).split(/^## /m).find(x=>x.startsWith(title+'\n'));
+  return summary+review+'\n'+(section?.trim() || title+': park if routing instructions are missing.');
+}
+if (require.main === module) {
+  const [level,cwd,mdir] = process.argv.slice(2);
+  const clock = Date.parse(process.env.CC_ROUTER_NOW);
+  process.stdout.write(session(os.homedir(),cwd,level,mdir,Number.isFinite(clock) ? clock : Date.now()));
+}
+module.exports = {peakStatus, parseReset, quota, record, effective, labels, localTime, command, reviewer, isTop, park};

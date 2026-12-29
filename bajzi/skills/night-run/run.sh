@@ -734,7 +734,7 @@ QUOTA_RESET_EPOCH="" # set by classify_result when the token is a quota one
 classify_result(){ # id rc logfile
   local rc=$2 lf=$3 endlines msg low t zone epoch now d cand tzp
   CLASS_TOKEN=$rc; CLASS_REASON=""; QUOTA_RESET_EPOCH=""
-  case "$rc" in 0) return 0;; esac
+  case "$rc" in 0) return 0;; 75|76|77) CLASS_TOKEN=BLOCKED-provider; CLASS_REASON="exit=$rc"; return 0;; esac
   # The LAST 40 non-empty lines, not the last 8: the limit message is not
   # always the last thing a session prints — a wrapper, a stack trace or a
   # summary can follow it — and a limit burned as a plain failure throws the

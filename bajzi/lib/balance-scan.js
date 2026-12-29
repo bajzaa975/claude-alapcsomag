@@ -69,8 +69,7 @@ function classifyLimit(o) {
   const plan = /does not yet include access to/i.test(msg);
   if (plan || /rate limit reached for requests/i.test(msg)) return { ...base, window: 'rate-or-plan', reason: plan ? 'plan' : 'rate', warn: false };
   if (o.error !== 'rate_limit' && !/usage[ _-]?limit|quota/i.test(text)) return null;   // another API error: no usage-limit word anywhere
-  const r = z && /reset at (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}(?::\d{2})?)/i.exec(msg);
-  const reset = r ? Date.parse(`${r[1]}T${r[2]}${r[2].length === 5 ? ':00' : ''}+08:00`) : NaN;
+  const reset = z ? require('../hooks/node/lib/provider-use').parseReset(msg) : NaN;
   const hours = /\b(\d+(?:\.\d+)?)\s*-?\s*hours?\b/i.exec(msg);
   let window = 'unknown';
   if ((z && z[1] === '1310') || /weekly|monthly/i.test(msg)) window = 'period';

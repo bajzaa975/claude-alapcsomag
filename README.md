@@ -93,9 +93,9 @@ Check the install with `claude plugin list`.
   work and checks. GPT writes: Sol low for the simplest changes, Astra low for regular work
   (medium after a failed attempt), and Astra high for Tier 1 or critical work. `bajzi:reviewer`
   runs on Opus at medium for Tier 2/3 or high for Tier 1 or unknown tier, without fallback. L1
-  uses no GLM and night runs use the same Quality routing. L2 `glm` uses an Opus main, GLM and GPT
-  writers, Haiku readers and cross-family GLM/GPT reviews. Only L2 opens Claude writer fallbacks after an approved
-  fallback card (`worker --fallback-ok`). L3 `tight` defaults to a GPT main; `worker --claude`
+  uses GLM when GPT is off. L2 `glm` uses an Opus main, GLM and GPT
+  writers, Haiku readers and cross-family GLM/GPT reviews. With one provider off, L2 uses the project Claude reviewer without a card.
+  L3 `tight` defaults to a GPT main; `worker --claude`
   selects a Sonnet main with the L3 Claude-main table (`SAVER-L3-CLAUDE.md`, formerly the L1 table).
   A session started with `glm` runs wholly on GLM and never falls back to Claude.
 - **`glm` / `worker` / `ccr` shims** — launchers around `cc-router.js`, no daemon. `glm` always
@@ -104,8 +104,8 @@ Check the install with `claude plugin list`.
   `glm_fast_model`) with `worker --set-orchestrator-model|--set-model|--set-fast-model <id>`, or
   per shell with `GLM_ORCHESTRATOR_MODEL`, `GLM_MODEL`, `GLM_FAST_MODEL`. A top-level GLM session
   runs on the orchestrator model and its sub-agents on `glm_model`. `worker --status` shows the
-  level; `worker --usage` reports the Anthropic/GLM weighted-token split. A GLM launch is refused
-  during the Z.ai peak window (14:00-18:00 UTC+8); override one call with `CC_GLM_PEAK_OK=1`.
+  level; `worker --usage` reports the Anthropic/GLM weighted-token split. A headless GLM launch is refused
+  during the Z.ai peak window (Mon-Fri 14:00-18:00 UTC+8); override one call with `CC_GLM_PEAK_OK=1`.
 - **Saver guard** — at L2/L3 on a Claude session, edits outside `runtime/` and obvious shell
   writes are denied, so code is written by the GLM worker. On Linux the `split` launcher adds an
   OS sandbox on top.
@@ -128,7 +128,7 @@ Check the install with `claude plugin list`.
   locating, mapping, tests/lint/build and long-file summaries go to haiku; documents and every
   slice (risk-bearing ones too) to sonnet; debugging keeps an opus rung; each sprint's one diff review per the L0 reviewer switch
   (Sonnet high for the writing provider, `glm` with explicit `tier: 1`, `opus` or a failed launch). The table is the L0 base: at the saver levels L1-L3 no Claude model writes
-  code by default (the slices and their fixes go to `gpt -p` at L1 and to routed `glm -p` or `gpt -p` workers at L2/L3; only L2 has a card-gated Claude fallback; see Saver levels). Design and planning stay on the session's own model; the DESIGN line under the table says whether a critical design decision may go to an Opus sub-agent (never in an Amy project). Escalation ladder:
+  code by default (the slices and their fixes go to `gpt -p` at L1 and to routed `glm -p` or `gpt -p` workers at L2/L3; see SAVER-USE.md for provider overrides; see Saver levels). Design and planning stay on the session's own model; the DESIGN line under the table says whether a critical design decision may go to an Opus sub-agent (never in an Amy project). Escalation ladder:
   sonnet round 1, fresh sonnet round 2, the orchestrator round 3, then park (debugging keeps an opus rung).
   Each class also carries a subagent effort (Claude Code 2.1.292+), passed as the Agent tool's
   `effort` parameter: low for locating/mapping, tests/lint/build and long-file reads; medium for
@@ -139,7 +139,7 @@ Check the install with `claude plugin list`.
 - **Slice** — one unit of work described in `runtime/slices/<id>.md` (tier, files it may touch,
   acceptance criteria, test command); format in [`docs/slice-format.md`](docs/slice-format.md).
 - **Agents** — `implementer` (sonnet, medium effort, tier 2/3 slices), `implementer-risk` (sonnet,
-  high, tier 1 slices), `fixer` (sonnet, medium, fixes every finding, never sees severity; these three are L0 only, bar the card-approved Claude fallback at L2/L3),
+  high, tier 1 slices), `fixer` (sonnet, medium, fixes every finding, never sees severity; these three are L0 only),
   `reviewer` (sonnet, high, read-only, returns a findings file; the Claude fallback of the external reviewer), `plan-critic` (fable, medium, read-only,
   returns failure scenarios for an M/L plan). Findings file format: [`docs/findings-format.md`](docs/findings-format.md).
 - **Review loop** — `/bajzi:implement <id>`, per slice; after the last slice `/bajzi:review <sprint> <range>` (`findings-cli.js sprint`), then
@@ -221,6 +221,8 @@ Check the install with `claude plugin list`.
 | `handoff` | `/bajzi:handoff` | Saves session state into `runtime/handoff/<slug>.md` plus a suggested opening prompt for after `/clear`. |
 | `implement` | `/bajzi:implement <id>` | Implements one slice from `runtime/slices/<id>.md` through the implementer agents and commits it for review. |
 | `level` | `/bajzi:level [<n> [session\|repo\|global]]` | Owner-only saver level command, handled by a hook (no model turn): shows, sets or unsets the level for this session, the repo or the machine; refused in an unattended session. |
+| `use` | `/bajzi:use [glm\|gpt\|both]` | Owner-only machine switch for new work; status includes quota outages. |
+| `top` | `/bajzi:top [on\|off]` | List or set top projects (L2 Opus reviewer instead of Sonnet when a provider is off). |
 | `mode` | `/bajzi:mode` | Switches between day-run (autonomous, model-routed) and normal mode, or reports which is active. |
 | `modszertan` | `/bajzi:modszertan` | Selects or changes the repo's leading methodology (GSD, superpowers or neither). |
 | `night-run` | `/bajzi:night-run` | Plans an unattended multi-hour overnight run: preflight, queue, brief, approval gate, launch. |
@@ -255,7 +257,7 @@ Skills also start from a plain request ("do a handoff").
 
 ## Troubleshooting
 
-- A GLM launch is refused: you are inside the Z.ai peak window (14:00-18:00 UTC+8). Wait, or set
+- A GLM launch is refused: you are inside the Z.ai peak window (Mon-Fri 14:00-18:00 UTC+8). Wait, or set
   `CC_GLM_PEAK_OK=1` for one call.
 - The context guard reports `CTX-HARD`: save a handoff. Owner cards still work (`ask_owner`, `owner_answered`, `ToolSearch` with `select:` for just those tools). Outside the app, compact or `/clear`; in an app pane, the app clears the session.
 - `/bajzi:setup --check` reports `DRIFT leftover-deny`: remove `Read(.env.*)` / `Edit(.env.*)` from

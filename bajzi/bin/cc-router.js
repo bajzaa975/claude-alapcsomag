@@ -20,12 +20,11 @@
 //   both: sub-agents (CLAUDE_CODE_SUBAGENT_MODEL) -> glm_model      --model haiku -> glm_fast_model
 // State (all under ~/.claude):  worker-mode (claude|quality|light|glm|tight)   cc-router.json (models)   cc-router.log
 //   bajzi/sessions/<session_id>.level  the level of ONE session (--level/--set from inside it)
-//   bajzi/glm-limit.json  the Z.ai 5-hour limit a print launch hit ({reset_at, seen})
-//   bajzi/fallback-ok.json  the owner's approval of ONE GLM peak or limit episode ({until, reason, set}), written by --fallback-ok
+//   bajzi/use, top-projects (owner); {glm,gpt}-limit.json (automatic quota records)
 // cc-router.log: one line per launch, and one per child exit = the same fields plus exit=<code> dur_ms=<n>
 //   zai-keys/<name>.key  per-project Z.ai key (BAJZI_ZAI_KEY_NAME, else the project name), else the shared ZAI_API_KEY
 // Exit codes (else the child's own): 64 usage error   73 a level or settings write failed   75 Z.ai peak-window refusal
-//   76 the GLM 5-hour limit (a print launch whose output carried [1308])   78 missing API key or deny list   127 cannot start claude
+//   76 provider quota   77 owner switch   78 missing API key or deny list   127 cannot start claude
 'use strict';
 const VERSION = '1.2.0';
 const { spawn, spawnSync, execFileSync } = require('child_process');
@@ -37,8 +36,7 @@ const MODE_FILE = process.env.CC_WORKER_MODE_FILE || path.join(DIR, 'worker-mode
 const CONF_FILE = process.env.CC_ROUTER_CONFIG || path.join(DIR, 'cc-router.json');
 const ENV_FILE = path.join(DIR, 'cc-router.env');       // optional KEY=VALUE lines, keep it chmod 600
 const LOG_FILE = process.env.CC_ROUTER_LOG || path.join(DIR, 'cc-router.log');
-const LIMIT_FILE = path.join(DIR, 'bajzi', 'glm-limit.json');         // reset_at: when the GLM 5-hour limit ends
-const FALLBACK_FILE = path.join(DIR, 'bajzi', 'fallback-ok.json');    // until: when the approved Claude fallback ends
+function loadUse() { return require(fs.existsSync(path.join(__dirname, 'bajzi-provider-use.js')) ? './bajzi-provider-use' : '../hooks/node/lib/provider-use'); }
 const MODES = ['claude', 'quality', 'glm', 'tight'];            // L0..L3; 'glm' stays the L2 spelling
 const LEVEL_OF = { claude: 0, quality: 1, light: 1, glm: 2, tight: 3 };
 const GLM_MODES = ['glm', 'tight'];                            // L2/L3: `worker -p` runs the whole session on GLM; an interactive `worker` starts a main session (see the entry table above)
@@ -444,20 +442,15 @@ function workerAdmin() {
   const a0 = (args[0] || '').replace(/^--/, '');
   if (a0 === 'mode') { console.log(readMode()); return true; }
   const val = args.slice(1).filter(x => x !== '--global')[0];   // --global may sit before or after the value
-  if (a0 === 'fallback-ok') {
-    // The owner approved the Claude fallback for ONE episode, which ends at `until`: the Z.ai peak window, else the GLM
-    // 5-hour limit a print launch reported. Outside both there is nothing to approve. Who may run this is the texts' call.
-    const now = routerNow(), inPeak = peakOpen(now);
-    let until = inPeak ? peakEnd(now) : 0, reason = inPeak ? 'peak' : '';
-    if (!inPeak) {
-      try { until = Date.parse(JSON.parse(fs.readFileSync(LIMIT_FILE, 'utf8')).reset_at) || 0; } catch (_) {}
-      if (until > now.getTime()) reason = 'glm-limit';
-    }
-    if (!reason) die('no GLM peak or limit episode now; nothing to approve', 64);
-    atomicWrite(FALLBACK_FILE, JSON.stringify({ until: new Date(until).toISOString(), reason, set: new Date(now.getTime()).toISOString() }) + '\n');
-    console.log('fallback approved: the Claude fallback writers pass at L2 until ' + new Date(until).toISOString() + ' (' + reason + ').');
+  if (a0 === 'use' || a0 === 'top') {
+    let reply;
+    try { reply = loadUse().command(a0, args.slice(1), os.homedir(), process.cwd(), routerNow().getTime()); }
+    catch (e) { die(e.message, 73); }
+    if (/^(usage|refused):/.test(reply)) die(reply, 64);
+    console.log(reply);
     return true;
   }
+  if (a0 === 'fallback-ok') die('Claude writer fallback retired. See worker --use.', 64);
   if (a0 === 'set') {
     const m = canonicalMode((val || '').toLowerCase()); if (!MODES.includes(m)) die('usage: worker --set ' + MODES.concat('light').join('|') + ' [--global]', 64);
     writeLevel(m); return true;
@@ -531,7 +524,7 @@ function workerAdmin() {
     return true;
   }
   if (a0 === 'router-help') {
-    console.log('worker --status | --mode | --level 0|1|2|3 [--global] | --set claude|quality|light|glm|tight [--global] | --fallback-ok | --set-orchestrator-model <id> | --set-orchestrator-effort low|medium|high|xhigh|max | --set-effort low|medium|high|xhigh|max | --set-model <id> | --set-fast-model <id> | --reviewer [opus|glm|gpt] [--global] | --log [n] | --usage [since] [--until <t>] [--window A..B] [--by-project] [--json] | --balance-check | --balance-weekly | --balance-install | --meter-reading <provider> <pct> [--at <ISO>] [--asked <ISO>] | --step0 [since] [--json] | --routing-report [--since|--all-projects|--out <file>] | --routing-selftest\nworker --claude <claude args>: at tight (L3) a Claude main session instead of the gpt one; elsewhere the flag does nothing\nanything else is passed to Claude Code unchanged, e.g.  worker -p "..." --model sonnet   (--fallback-ok: approve the Claude fallback until the GLM peak window or the 5-hour limit ends; exit 64 outside both)'); return true;
+    console.log('worker --status | --mode | --level 0|1|2|3 [--global] | --set claude|quality|light|glm|tight [--global] | --use [glm|gpt|both] | --top [on|off] | --set-orchestrator-model <id> | --set-orchestrator-effort low|medium|high|xhigh|max | --set-effort low|medium|high|xhigh|max | --set-model <id> | --set-fast-model <id> | --reviewer [opus|glm|gpt] [--global] | --log [n] | --usage [since] [--until <t>] [--window A..B] [--by-project] [--json] | --balance-check | --balance-weekly | --balance-install | --meter-reading <provider> <pct> [--at <ISO>] [--asked <ISO>] | --step0 [since] [--json] | --routing-report [--since|--all-projects|--out <file>] | --routing-selftest\nworker --claude <claude args>: at tight (L3) a Claude main session instead of the gpt one; elsewhere the flag does nothing\nanything else is passed to Claude Code unchanged, e.g.  worker -p "..." --model sonnet'); return true;
   }
   return false;
 }
@@ -584,18 +577,39 @@ else if (entry === 'split') {   // the main session stays on the Claude subscrip
   }
 }
 
-function peakOpen(now) { const h = now.getUTCHours(); return h >= 6 && h < 10; }   // 14:00-18:00 UTC+8, Z.ai 3x quota
-function peakEnd(now) { return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 10); }   // 10:00 UTC of that day: when the window closes
 // The router's clock: CC_ROUTER_NOW (test seam, ISO); a garbage value falls back to the real one, never to a disabled check.
 function routerNow() { const d = process.env.CC_ROUTER_NOW ? new Date(process.env.CC_ROUTER_NOW) : new Date(); return isNaN(d.getTime()) ? new Date() : d; }
-if (provider === 'glm' && process.env.CC_GLM_PEAK_OK !== '1') {
+const use = provider === 'glm' || provider === 'gpt' ? loadUse() : null;
+function guidance(state) {
+  const level = LEVEL_OF[readMode()];
+  const root = bajziRoot(process.cwd()) || path.resolve(__dirname, '..');
+  const doc = path.join(root, 'skills/mode/SAVER-USE.md');
+  const route = state.only === 'none' ? use.park : `only ${state.only.toUpperCase()}`;
+  const review = level === 2 ? ` Review: ${use.reviewer(os.homedir(), process.cwd())}.` : '';
+  return `L${level}, ${route} (${doc}). Do not retry; no approval card.${review} Before takeover stop the old writer, check git status and continue or reset only that worker's files.`;
+}
+function availability(now, reported) {
+  return use.effective(os.homedir(), now, process.env.CC_GLM_PEAK_OK === '1', reported);
+}
+function refusal(p, down) {
+  const name = p.toUpperCase();
+  if (down.reason === 'you') return `${name} off (you)`;
+  const why = down.reason === 'peak' ? 'Z.ai peak window' : `${down.reason} quota`;
+  return `${name} off: ${why} until ${down.unknown ? '? (check again in 30 minutes)' : down.until}`;
+}
+if (provider === 'gpt' || provider === 'glm') {
   const now = routerNow();
-  if (peakOpen(now)) {
-    const log = process.env.CC_PEAK_LOG || path.join(DIR, 'glm-peak-refusals.log');
-    try { fs.mkdirSync(path.dirname(log), { recursive: true }); fs.appendFileSync(log, now.toISOString() + ' entry=' + entry + '\n'); } catch (_) {}
-    die('GLM refused: Z.ai peak window 14:00-18:00 UTC+8 (' + fmtLocal(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 6))) +
-        '-' + fmtLocal(new Date(peakEnd(now))) + ' local) costs 3x quota. ' +
-        'Run the task on the gpt launcher instead (gpt -p, same brief on stdin): GPT_MODEL=astra GPT_EFFORT=high for Tier 1 or critical work only, GPT_MODEL=astra GPT_EFFORT=low for writing, fixing and debugging (including work that would have run on glm_model, GLM-5.4), and reading, search and test runs follow the GLM PEAK row of the level table (L3 on a Claude main: GPT_MODEL=sol GPT_EFFORT=low; L2: Claude Haiku; L1 has no GLM). If gpt is unreachable or at its limit: at saver level L2 stop here and post the fallback card, and after the owner approves run worker --fallback-ok (the Claude fallback writers pass until the window ends); at L3 on a Claude main the task parks, with ONE info card per episode (worker --fallback-ok opens nothing there); at L0 wait for the window to end, or ask Amy. Never retry on GLM inside the window. Set CC_GLM_PEAK_OK=1 to override.', 75);
+  const state = availability(now.getTime());
+  const down = state.off[provider];
+  if (down && !PRINT) process.stderr.write(`[${entry}] warning: ${refusal(provider, down)}; interactive launch allowed.\n`);
+  else if (down) {
+    let extra = '';
+    if (down.reason === 'peak') {
+      const log = process.env.CC_PEAK_LOG || path.join(DIR, 'glm-peak-refusals.log');
+      try { fs.mkdirSync(path.dirname(log), { recursive: true }); fs.appendFileSync(log, now.toISOString() + ' entry=' + entry + '\n'); } catch (_) {}
+      if (state.only === 'gpt') extra = ' Run the task on the gpt launcher instead (gpt -p, same brief on stdin): GPT_MODEL=astra GPT_EFFORT=high for Tier 1 or critical work only, GPT_MODEL=astra GPT_EFFORT=low for writing, fixing and debugging (including work that would have run on glm_model, GLM-5.4), and reading, search and test runs follow the GLM PEAK row of the level table (L3 on a Claude main: GPT_MODEL=sol GPT_EFFORT=low; L2: Claude Haiku; L1 has no GLM). Never retry on GLM inside the window.';
+    }
+    die(`${refusal(provider, down)}. ${guidance(state)}${extra}`, down.reason === 'you' ? 77 : down.reason === 'peak' ? 75 : 76);
   }
 }
 
@@ -617,7 +631,7 @@ if (provider === 'glm') {
     CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT: '1' });   // GLM ids are not in Claude Code's model catalog; silences the yellow warning
   if (!asked) env.ANTHROPIC_MODEL = glmMain(m);
   if (!args.some(a => a === '--effort' || a.startsWith('--effort=')) && (!insideClaude || effective('glm', asked) === m.big)) args = args.concat(['--effort', insideClaude ? m.geffort : m.effort]);   // top-level: orchestrator effort; nested `glm -p` worker served by glm_model: glm_effort (the flash rung / other ids get none)
-} else if (provider === 'gpt') {   // no Z.ai peak refusal, no tapped output, no error log
+} else if (provider === 'gpt') {   // no Z.ai peak refusal
   const key = gptKey(); if (!key) die('GPT router key not found: GPT_ROUTER_KEY (environment variable, or a line in ' + ENV_FILE + ') or the APIKEY field of ' + gptConfigFile() + '.', 78);
   const m = gptModel();
   Object.assign(env, { ANTHROPIC_BASE_URL: gptBase(), ANTHROPIC_AUTH_TOKEN: key,
@@ -815,45 +829,41 @@ const logExit = code => { if (!exitLogged) { exitLogged = true; appendLog(logged
 
 // --- tapped output (print launches only; an interactive session keeps stdio inherit) ---
 // The child's bytes reach our stdout/stderr unchanged and on the fly, while they are read as text.
-const tapped = PRINT && provider === 'glm';
-// GLM: the Z.ai 5-hour limit line (sample: `API Error: Request rejected (429) · [1308][Usage limit reached for 5 hour. Your limit
-// will reset at 2026-12-08 06:27:05][<req id>]`, then exit 1). `held` keeps a tail, the line may be split across chunks. Without a
-// readable reset time the launch still ends with 76 and no glm-limit.json.
-const LIMIT_RE = /\[1308\]\[([^\]\n]*)\]/, RESET_RE = /reset at (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)/;
-let limitSeen = false, held = '';
-// inner: the text between the second brackets (it may carry no readable reset time)
-const limitHit = inner => {
-  limitSeen = true;
-  const t = RESET_RE.exec(inner);
-  const [y, mo, d, h, mi, s] = t ? t[1].split(/[- :]/).map(Number) : [];
-  const until = t ? new Date(Date.UTC(y, mo - 1, d, h - 8, mi, s)) : null;   // ponytail: Z.ai reset time read as UTC+8; confirm with a second sample
-  if (until) try { fs.mkdirSync(path.dirname(LIMIT_FILE), { recursive: true }); fs.writeFileSync(LIMIT_FILE, JSON.stringify({ reset_at: until.toISOString(), seen: new Date(routerNow().getTime()).toISOString() }) + '\n'); } catch (_) {}
-  process.stderr.write('[glm] GLM 5-hour limit' + (until ? ' until ' + until.toISOString() : '') + ' -- at saver level L2 post the fallback card for a Claude writer or reviewer step (worker --fallback-ok after approval); at L3 on a Claude main the task parks, with ONE info card per episode; L1 has no GLM\n');
-};
-const read = text => {
+const tapped = PRINT && (provider === 'glm' || provider === 'gpt');
+// Keep stdout and stderr independent. Parse only complete lines (or the final unterminated tail).
+let limitSeen = false;
+function inspect(line) {
   if (limitSeen) return;
-  held = (held + text).slice(-2048);
-  const m = LIMIT_RE.exec(held);   // only a closed bracket: half a line carries no reset time yet
-  if (m) limitHit(m[1]);
-};
+  const now = routerNow().getTime();
+  const hit = use.quota(provider, line, now);
+  if (!hit) return;
+  limitSeen = true;
+  try { use.record(os.homedir(), provider, hit); } catch { /* a bad state directory cannot swallow exit 76 */ }
+  const state = availability(now, { [provider]:hit });
+  process.stderr.write(`[${provider}] ${refusal(provider, hit)}. ${guidance(state)}\n`);
+}
 
 const child = spawn(exe, PREFIX.concat(args), { stdio: tapped ? ['inherit', 'pipe', 'pipe'] : 'inherit', env });
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { try { child.kill(s); } catch (_) {} });
 child.on('error', e => { logExit(127); die('cannot start ' + exe + ': ' + e.message, 127); });
-// The router ends with the child's own status (76 when the GLM limit was seen). A tapped launch is judged at `close`, after the last
+// The router ends with the child's own status (76 when a quota limit was seen). A tapped launch is judged at `close`, after the last
 // byte was read (`exit` can come before it), and ends once every byte left our streams: process.exit() would cut a pending write.
 let own = null, status = null, pending = 0, closed = false;   // own: the child's own status once it ended
 const flush = () => { if (status !== null && (!tapped || closed) && !pending) process.exit(status); };
 const finish = () => {
-  if (provider === 'glm' && !limitSeen && held.includes('[1308][')) limitHit(held.slice(held.lastIndexOf('[1308][') + 7));   // the line never closed
   status = limitSeen ? 76 : own;
   logExit(status);
   flush();
 };
 if (tapped) for (const [src, dst] of [[child.stdout, process.stdout], [child.stderr, process.stderr]]) {
   const dec = new StringDecoder('utf8');
-  src.on('data', buf => { read(dec.write(buf)); pending++; if (!dst.write(buf, () => { pending--; flush(); })) src.pause(); });
-  src.on('end', () => { const t = dec.end(); if (t) read(t); });
+  let tail = '';
+  src.on('data', buf => {
+    const lines = (tail + dec.write(buf)).split('\n');
+    tail = lines.pop().slice(-16384);
+    for (const line of lines) inspect(line);
+    pending++; if (!dst.write(buf, () => { pending--; flush(); })) src.pause(); });
+  src.on('end', () => { inspect(tail + dec.end()); });
   dst.on('drain', () => src.resume());
   dst.on('error', () => { pending = 0; closed = true; flush(); });   // our stream is gone (the reader left): nothing more can be flushed
 }

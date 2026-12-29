@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: Implements one specified slice, tests included. Tier 2/3 slices only. L0 (worker --level 0), and at L2 the Claude fallback after the owner's fallback card (model haiku or sonnet, on the dispatch); never at L1 or L3 - at L1 Quality only gpt -p writes code.
+description: Implements one specified slice, tests included. Tier 2/3 slices only. L0 (worker --level 0) only. At L1-L3 use a headless provider.
 model: sonnet
 effort: medium
 tools: Read, Edit, Write, Grep, Glob, Bash

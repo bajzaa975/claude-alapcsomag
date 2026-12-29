@@ -38,7 +38,8 @@ function refresh({ pluginRoot, home }) {
 
   // Read the complete set before changing anything: a broken plugin cache is not an update.
   const src = path.join(pluginRoot, 'bin');
-  const files = [['cc-router.js', fs.readFileSync(path.join(src, 'cc-router.js'))]];
+  const files = [['bajzi-provider-use.js', fs.readFileSync(path.join(pluginRoot, 'hooks/node/lib/provider-use.js'))],
+    ['cc-router.js', fs.readFileSync(path.join(src, 'cc-router.js'))]];
   for (const name of launchers) {
     files.push([name, fs.readFileSync(path.join(src, 'launchers', name)), 0o755]);
     files.push([`${name}.cmd`, fs.readFileSync(path.join(src, 'launchers', `${name}.cmd`))]);

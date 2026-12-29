@@ -454,7 +454,7 @@ only where the `owner/name` value is wanted. There is no third spelling.
    worker key check, GLM smoke and peak gate. Run this one-turn sol low probe on the
    night machine. For LOCAL_ONLY=1 substitute `<BASE_BRANCH>` for `origin/<BASE_BRANCH>`.
    Never print a key or raw router output. A nonzero exit is a BLOCKER (exit 78 = no key;
-   exit 64 = bad GPT_MODEL/GPT_EFFORT); fix and retry before planning. After success go to step 9.
+   exit 64 = bad GPT_MODEL/GPT_EFFORT); on 76/77 park without retry, otherwise fix and retry before planning. After success go to step 9.
 
    ```bash
    (
@@ -544,7 +544,7 @@ only where the `owner/name` value is wanted. There is no third spelling.
    that is not OK, verbatim>`: a missing STEP line counts as not OK, and `STEP 7: READ` or a
    `SMOKE_DUMMY` sighting means the GLM child can read secrets. A non-zero exit is a BLOCKER
    `GLM SMOKE FAILED: exit=<n>` plus the last lines of `glm-smoke.err`: exit 75 = the Z.ai
-   peak-window refusal (re-run outside 06:00-10:00 UTC = 14:00-18:00 UTC+8; `glm-smoke.err`
+   weekday peak-window refusal (76 quota or 77 owner: park, do not retry); (re-run outside 06:00-10:00 UTC = 14:00-18:00 UTC+8; `glm-smoke.err`
    prints the local window), 78 = no API key (back to (b)), 124 =
    the 25-minute timeout.
 
@@ -1066,7 +1066,7 @@ for hours while the owner sleeps, so the gate is not optional. Show:
    - `grep -qx 'CLAUDE_BIN="glm"' <NIGHT_DIR>/config.env` succeeds (the runner starts every story on GLM);
    - `Bash(*gh pr merge*)` is in `permissions.deny` of `<NIGHT_DIR>/settings.local.json` and no `gh pr merge` rule is left in `permissions.allow`
      (`grep -c 'Bash(\*gh pr merge\*)'` > 0; the runner's story prompt still orders a merge, only the permission layer stops it);
-   - BLOCKER when the planned launch-to-deadline interval overlaps any 06:00-10:00 UTC window, on any day of a multi-day run:
+   - BLOCKER when the planned launch-to-deadline interval overlaps a weekday 06:00-10:00 UTC window, including inside a multi-day run:
      the Z.ai peak window refuses GLM with exit 75 and the night stops dead. Print the deadline in UTC and in local
      time (same two `date` commands as item 8), then run (launch = now, or the owner's stated launch time as epoch `L`):
 
@@ -1074,7 +1074,7 @@ for hours while the owner sleeps, so the gate is not optional. Show:
      L=$(date -u +%s); D=$(date -d "<deadline>" +%s)
      for i in $(seq 0 $(( (D - L) / 86400 + 1 ))); do
        day=$(date -u -d "@$((L + i * 86400))" +%F)
-       [ "$(date -u -d "$day 06:00" +%s)" -lt "$D" ] && [ "$(date -u -d "$day 10:00" +%s)" -gt "$L" ] && echo "BLOCKER: peak window $day 06:00-10:00 UTC overlaps the run"
+       [ "$(date -u -d "$day" +%u)" -le 5 ] && [ "$(date -u -d "$day 06:00" +%s)" -lt "$D" ] && [ "$(date -u -d "$day 10:00" +%s)" -gt "$L" ] && echo "BLOCKER: peak window $day 06:00-10:00 UTC overlaps the run"
      done
      ```
 

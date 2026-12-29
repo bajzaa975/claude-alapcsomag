@@ -20,46 +20,20 @@ written by an older `--set-model`/`--set-fast-model` pins every key (`glm_model:
 glm fast model, delete that key from the file to get the default.
 
 Admin commands (run via `worker`): `--level 0|1|2|3 [--global]` (0 claude, 1 quality, alias light, 2 glm,
-3 tight), `--set claude|quality|light|glm|tight [--global]`, `--fallback-ok`, `--status`, `--set-orchestrator-model <id>`, `--set-orchestrator-effort low|medium|high|xhigh|max`,
+3 tight), `--set claude|quality|light|glm|tight [--global]`, `--use`, `--top`, `--status`, `--set-orchestrator-model <id>`, `--set-orchestrator-effort low|medium|high|xhigh|max`,
 `--set-model <id>`, `--set-fast-model <id>`, `--log [n]`, `--usage [since] [--until <t>] [--json]` (the GLM share of the weighted tokens; a measurement only, no target share), `--routing-report [--since|--all-projects|--out <file>]`, `--routing-selftest`. Anything else
 is passed to Claude Code unchanged. State lives under `~/.claude`: `worker-mode` (the machine
-default level word), `cc-router.json` (models), `cc-router.log`, `bajzi/glm-limit.json` (the GLM
-5-hour limit a print launch hit), `bajzi/fallback-ok.json` (the owner's fallback approval).
+default level word), `cc-router.json` (models), `cc-router.log`, `bajzi/use`, `bajzi/top-projects`, `bajzi/{glm,gpt}-limit.json`.
 `--status` shows what `worker` starts at
 the level (at L2: `worker launch   claude --model opus --effort medium   (interactive; worker -p runs on GLM)`; at L3: `worker launch   gpt session (GPT astra, medium; GPT_MODEL / GPT_EFFORT win; worker --claude = claude --model sonnet --effort high)   (interactive; worker -p runs on GLM)`).
 
 **Exit codes**: the child's own, else 64 usage error, 73 a level or `split` sandbox settings write
-failed, 75 peak-window refusal, 76 the GLM 5-hour limit, 78 missing API key (or deny list), 127
+failed, 75 peak-window refusal, 76 provider quota, 77 owner switch, 78 missing API key (or deny list), 127
 cannot start the `claude` binary.
 
-## Claude fallback (`worker --fallback-ok`)
+## Provider availability
 
-For L2 review fallback, use `worker --fallback-ok` after approval only during a GLM peak or 5-hour limit. For a plain failure, approval suffices. Autopilot runs `bajzi:reviewer` (Sonnet high) without a card and logs the switch in the autopilot decision log; a night run parks the check.
-
-At L2 a session on Claude does not write code itself: GLM and GPT write. When GLM is unavailable (the Z.ai
-peak window, or the 5-hour limit) the GPT and reading-Haiku rungs run with no card; nothing falls back to Claude on its
-own: a Claude writer or reviewer step parks the task and the session posts
-ONE fallback card per episode; after the owner approves, run `worker --fallback-ok`. It writes `~/.claude/bajzi/fallback-ok.json`
-`{"until":"<ISO UTC>","reason":"peak|glm-limit","set":"<ISO UTC>"}` and prints the until time. `until` is
-the end of the episode: inside the peak window its end (10:00 UTC of that day), else the `reset_at`
-of `glm-limit.json` when it lies in the future. Outside both it exits 64 (`no GLM peak or limit
-episode now; nothing to approve`). While the marker is valid the saver guard lets the Claude fallback
-writers (`bajzi:implementer`, `bajzi:implementer-risk`, `bajzi:fixer`) pass at L2 only: model haiku
-or sonnet on the dispatch. At L1, and at L3 on a Claude main, the marker opens nothing: those levels
-have no Claude writer fallback. Quality parks with one info card per episode when GPT is down
-or at its limit; the L3 Claude-main table parks when both GLM and GPT are unavailable. The shim itself refuses nothing here: who may run
-it is the level texts' call. The saver guard does not block the command.
-
-## GLM 5-hour limit (exit 76)
-
-A print launch (`-p`/`--print`) on GLM (`glm`, `worker` at L2/L3) passes the child's stdout and
-stderr through unchanged while reading them. When they carry Z.ai's limit line
-(`[1308][Usage limit reached for 5 hour. Your limit will reset at <time>]`), the shim writes
-`~/.claude/bajzi/glm-limit.json` `{"reset_at":"<ISO UTC>","seen":"<ISO UTC>"}` (the time is read as
-UTC+8; one sample so far), prints one stderr line (`[glm] GLM 5-hour limit until <ISO UTC> -- at saver level L2 post
-the fallback card for a Claude writer or reviewer step (worker --fallback-ok after approval)`) and exits 76. See the L3 Claude-main table for GLM fallbacks;
-Quality does not launch GLM workers. An interactive launch keeps
-stdio inherit and is not read.
+`worker --use [glm|gpt|both]` and `worker --top [on|off]` are owner controls for this machine. See `../skills/mode/SAVER-USE.md`. Headless launches check the switch, weekday peak and quota before credentials or spawn. Both GPT and GLM print launches forward the child's output, recording confirmed limits until reset (unknown: try again after 30 minutes). Interactive launches warn but keep inherited stdio. No Claude writer fallback at L1-L3.
 
 
 The level is per session when set from inside a session. `--level`/`--set` run from a Claude
@@ -89,8 +63,7 @@ else `gpt_model`, else `sol`; `sol` and `astra` are aliases of `codex,gpt-6.2-so
 is used as given; the caller's `--model sol|astra` is mapped the same way. The model fills every alias (haiku too), the sub-agent model and (without `--model`) `ANTHROPIC_MODEL`.
 Effort: env `GPT_EFFORT`, else `gpt_effort`, else `high`; `low`, `medium` or `high`, anything else exits 64. An interactive `worker` launch at L3 defaults to `astra` at effort `medium` instead of `sol` at `high` (never exported, so nested `gpt -p` workers keep `sol`/`high`). It is passed to
 the child as `--effort` and becomes the GPT reasoning effort; a `--effort` of the caller's own is left as it is. Which model and
-effort each role takes is in the GPT roles tables of the package spec. The Z.ai peak refusal never applies. The output is not
-tapped (no limit detection, no error log).
+effort each role takes is in the GPT roles tables of the package spec. The Z.ai peak refusal never applies.
 GPT builder briefs say: do the work yourself, never start helper agents. `gpt -p` sets `CC_GPT_BUILDER=1` and the saver guard refuses its Agent/Task calls.
 
 ## Permission guard
@@ -134,9 +107,9 @@ resumes. Tests: `tests/set-zai-project-key.test.js`.
 - `ORCH_AMY_PROJECT` — `1` in an Amy project (the orchestrator app sets it at pane launch): an
   interactive `worker` starts the main session on Sonnet at effort high at L0-L2 (at L3 the GPT session). `0`, unset
   or any other value keeps the per-level launch.
-- `CC_GLM_PEAK_OK=1` — bypass the GLM peak-window refusal. Without it, a GLM-bound launch
-  inside the Z.ai peak window (06:00-10:00 UTC = 14:00-18:00 UTC+8, 3x quota) is refused
-  with exit 75 and one line is appended to the peak log. At saver level L2 a Claude writer or reviewer step parks the task behind the fallback card, and after the owner approves it runs `worker --fallback-ok` (see above); the GPT and reading-Haiku rungs run with no card. At L3 on a Claude main, the GPT fallbacks run without approval; with both GLM and GPT down the task parks with one info card per episode (`SAVER-L3-CLAUDE.md`). L1 has no GLM peak rule. At L0 the task runs on Claude.
+- `CC_GLM_PEAK_OK=1` — bypass the GLM peak-window refusal. Without it, a headless GLM-bound launch
+  inside the Z.ai peak window (Mon-Fri 06:00-10:00 UTC = 14:00-18:00 UTC+8) is refused
+  with exit 75 and one line is appended to the peak log.
 - `CC_ROUTER_WORKER=1` — set by the shim on every Claude process it spawns from inside a
   Claude session, so the bajzi hooks can tell a spawned `glm -p` worker session from the
   interactive one (the GLM-WORKER block instead of a saver level).

@@ -71,9 +71,9 @@ test('GLM share is shown only at L2-L3, from a fresh cache', () => {
   fs.writeFileSync(path.join(home, '.claude', 'bajzi', 'glm-share.json'), JSON.stringify({ ts: NIGHT - 1000, pct: 64 }));
   const cwd = tmpDir('bajzi-nr-');
   const l1 = strip(render({ workspace: { current_dir: cwd } }, { env: { CC_WORKER_MODE: 'quality' }, home, nowMs: NIGHT }));
-  assert.strictEqual(l1, 'L1 (Qual.)');
+  assert.strictEqual(l1, 'L1 (Qual.) · GPT on');
   const l2 = strip(render({ workspace: { current_dir: cwd } }, { env: { CC_WORKER_MODE: 'glm' }, home, nowMs: NIGHT }));
-  assert.strictEqual(l2, 'L2 (Opt.) \u00b7 GLM 64%');
+  assert.strictEqual(l2, 'L2 (Opt.) · GPT on · GLM on \u00b7 GLM 64%');
   const l0 = strip(render({ workspace: { current_dir: cwd } }, { env: {}, home, nowMs: NIGHT }));
   assert.strictEqual(l0, 'L0');
 });
@@ -88,9 +88,9 @@ test('GLM share: a cache refreshed from a zero-total worker run shows GLM 0% wit
   const cwd = tmpDir('bajzi-nr-');
   // real clock (the refreshed cache must be fresh); drop the peak part, which depends on the time of day
   const r = () => strip(render({ workspace: { current_dir: cwd } }, { env: { CC_WORKER_MODE: 'glm' }, home, nowMs: Date.now() })).replace(/ · peak .*$/, '');
-  assert.strictEqual(r(), 'L2 (Opt.) \u00b7 GLM 0%');
+  assert.strictEqual(r(), 'L2 (Opt.) · GPT on · GLM on \u00b7 GLM 0%');
   fs.writeFileSync(parts.glmCachePath(home), JSON.stringify({ ts: Date.now(), pct: 0, ['below' + '_target']: true }));   // written by an older version: the flag is ignored
-  assert.strictEqual(r(), 'L2 (Opt.) \u00b7 GLM 0%');
+  assert.strictEqual(r(), 'L2 (Opt.) · GPT on · GLM on \u00b7 GLM 0%');
 });
 
 test('peak part: 2 h before and inside the window only', () => {
@@ -230,7 +230,7 @@ test('RF5: status line degrades to a clean single line', () => {
   const r = runScript(SCRIPT, stdin, { CC_WORKER_MODE: 'glm', BAJZI_WORKER_CMD: 'bajzi-no-such-worker-xyz' }, { cwd });
   assert.strictEqual(r.code, 0);
   assert.strictEqual(r.stderr, '');
-  assert.match(strip(r.stdout), /^L2 \(Opt\.\)( \u00b7 peak [^\u00b7\n]+)?\n$/);
+  assert.match(strip(r.stdout), /^L2 \(Opt\.\) · GPT on · GLM (?:on|off peak -> \d\d:\d\d)( \u00b7 peak [^\u00b7\n]+)?\n$/);
   const empty = runScript(SCRIPT, '', {}, { cwd });
   assert.strictEqual(empty.code, 0);
   assert.match(strip(empty.stdout), /^L0( \u00b7 peak [^\u00b7\n]+)?\n$/);
@@ -375,7 +375,7 @@ test('line file: missing data = the key is omitted; GLM share and level come fro
   const d = tmpDir('bajzi-ln-');
   const r = runScript(SCRIPT, JSON.stringify({ session_id: 's2', workspace: { current_dir: cwd }, context_window: { remaining_percentage: 90 } }),
     { HOME: home, BAJZI_STATUS_DIR: d, CC_WORKER_MODE: 'glm', NO_COLOR: '1' }, { cwd });
-  assert.match(r.stdout, /^L2 \(Opt\.\) \u00b7 GLM 64%( \u00b7 peak [^\u00b7\n]+)?\n$/);
+  assert.match(r.stdout, /^L2 \(Opt\.\) · GPT on · GLM (?:on|off peak -> \d\d:\d\d) \u00b7 GLM 64%( \u00b7 peak [^\u00b7\n]+)?\n$/);
   const f = lineFile(d, 's2');
   assert.deepStrictEqual(f, { v: 1, session_id: 's2', cwd, glm_share: 64, bajzi_level: 'L2', ts: f.ts });
 });

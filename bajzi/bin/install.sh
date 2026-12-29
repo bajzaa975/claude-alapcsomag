@@ -19,6 +19,7 @@ install_one() {  # $1 = source file, $2 = destination
   mv -f "$tmp" "$2"
   echo "installed: $2"
 }
+install_one "$here/../hooks/node/lib/provider-use.js" "$bin/bajzi-provider-use.js"
 install_one "$here/cc-router.js" "$bin/cc-router.js"
 for f in worker glm gpt ccr split; do
   install_one "$here/launchers/$f" "$bin/$f"; chmod +x "$bin/$f"

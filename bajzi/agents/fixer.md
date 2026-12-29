@@ -1,6 +1,6 @@
 ---
 name: fixer
-description: Fixes every finding in a fixer copy of a findings file in one pass. Tier-agnostic. L0 (worker --level 0), and at L2 the Claude fallback after the owner's fallback card (model haiku or sonnet, on the dispatch); never at L1 or L3 - at L1 Quality only gpt -p writes code.
+description: Fixes every finding in a fixer copy of a findings file in one pass. Tier-agnostic. L0 (worker --level 0) only. At L1-L3 use a headless provider.
 model: sonnet
 effort: medium
 tools: Read, Edit, Grep, Glob, Bash

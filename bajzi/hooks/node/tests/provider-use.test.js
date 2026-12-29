@@ -1,0 +1,188 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { spawnSync, execFileSync, execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const { check } = require('../saver-guard');
+const { render } = require('../statusline');
+const root = path.resolve(__dirname, '../../..');
+const clock = '2026-12-29T01:00:00Z';
+const nowMs = Date.parse(clock);
+const peak = '2026-12-29T08:00:00Z';
+const limit = '[1308][Usage limit reached for 5 hour. Your limit will reset at 2026-12-29 09:04:12]';
+function fixture(t) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'provider-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const dir = path.join(home, '.claude/bajzi');
+  const cwd = path.join(home, 'repo');
+  fs.mkdirSync(dir, { recursive: true }); fs.mkdirSync(cwd);
+  const file = n => path.join(dir, n);
+  const write = (n, v) => fs.writeFileSync(file(n), v);
+  const env = { HOME: home, USERPROFILE: home, PATH: process.env.PATH, TZ: 'Europe/Budapest', CC_ROUTER_NOW: clock,
+    CC_WORKER_MODE: 'glm', BAJZI_SAVER_LAUNCHER: 'node', CC_CLAUDE_BIN: process.execPath,
+    CC_CLAUDE_PREFIX_ARGS: JSON.stringify([file('fake.js')]), ZAI_API_KEY: 'test', GPT_ROUTER_KEY: 'test' };
+  write('fake.js', `console.log('started'); if(process.env.FAIL){console.error(process.env.FAIL);process.exitCode=1;}`);
+  const run = (bin, args, extra, input) => spawnSync(bin, args, { cwd, env: { ...env, ...extra }, encoding: 'utf8', input });
+  const router = path.join(root, 'bin/cc-router.js');
+  const launch = (entry, args = ['-p', 'run'], extra) => run(process.execPath, [router, ...args], { CC_ROUTER_ENTRY: entry, ...extra });
+  const hook = (prompt, extra, project = cwd) => JSON.parse(run(process.execPath, [path.join(root, 'hooks/node/level.js')], extra, JSON.stringify({prompt, cwd:project})).stdout);
+  const session = (mode, extra) => JSON.parse(run('bash', [path.join(root, 'hooks/day-run-mode.sh')], {CC_WORKER_MODE:mode,...extra}, JSON.stringify({cwd})).stdout).hookSpecificOutput?.additionalContext || '';
+  const guard = (tool_input, opts = {}, project = cwd, at = clock) => check({cwd:project,tool_name:tool_input.command?'Bash':'Agent',tool_input}, {env:{...env,...opts},home,now:new Date(at)});
+  const line = (mode='glm', at=clock) => render({cwd}, {env:{...env,CC_WORKER_MODE:mode},home,nowMs:Date.parse(at)});
+  return {home, cwd, dir, file, write, env, launch, hook, session, guard, line, router};
+}
+
+test('owner commands: block, report, validate, reject unattended and protect from model even at L0', t => {
+  const {hook,launch,guard,file} = fixture(t);
+  for (const cmd of ['use glm','top on']) {
+    for (const extra of [{CLAUDE_CODE_SESSION_ATTENDED:'0'},{CLAUDE_CODE_ENTRYPOINT:'sdk-cli'}]) {
+      const r = hook('/bajzi:'+cmd,extra); assert.equal(r.decision,'block'); assert.match(r.reason,/interactive/);
+    }
+    for (const command of ['worker --'+cmd,`bash -c "worker --${cmd}"`,`worker.cmd --${cmd}`])
+      for (const mode of ['glm','claude']) assert.equal(guard({command},{CC_WORKER_MODE:mode})?.kind,'deny');
+  }
+  assert.ok(!fs.existsSync(file('use')));
+  assert.match(hook('/bajzi:use').reason,/switch: both/i);
+  for (const word of ['glm','gpt','both']) {
+    const r = hook('/bajzi:use '+word); assert.equal(r.decision,'block'); assert.match(r.reason,/running.*finish/i);
+    assert.equal(fs.readFileSync(file('use'),'utf8').trim(),word);
+    assert.equal(launch('worker',['--use',word]).status,0);
+  }
+  assert.match(hook('/bajzi:use none').reason,/bajzi:level 0/);
+  assert.equal(launch('worker',['--use','bad']).status,64);
+  assert.match(hook('/bajzi:top bad').reason,/usage/i);
+});
+
+test('77 precedes peak and quota; interactive warns but runs; other provider unaffected', t => {
+  const {write,launch} = fixture(t);
+  for (const [off,on] of [['gpt','glm'],['glm','gpt']]) {
+    write('use',`\uFEFF ${on.toUpperCase()} \r\nother`);
+    const r = launch(off, ['--print'], {CC_ROUTER_NOW:peak});
+    assert.equal(r.status,77); assert.equal(r.stdout,''); assert.match(r.stderr,/L2.*SAVER-USE.md.*not retry/i);
+    assert.equal(launch(on).status,0);
+    const manual = launch(off,[]); assert.equal(manual.status,0); assert.match(manual.stderr,/off/i);
+  }
+  for (const w of ['','typo']) { write('use',w); assert.equal(launch('glm').status,0); }
+  assert.equal(launch('glm',undefined,{CC_ROUTER_NOW:'2027-01-02T07:00:00Z'}).status,0);
+});
+
+test('quota trip and expiry on both launchers, overlapping owner switch and two outages', t => {
+  const {launch,file,hook,session} = fixture(t);
+  for (const [p,FAIL] of [['glm',limit],['gpt','API Error: 429 {"type":"usage_limit_reached","resets_at":'+(nowMs/1000+252)+'}']]) {
+    const r = launch(p,undefined,{FAIL}); assert.equal(r.status,76,r.stderr); assert.match(r.stderr,/until/);
+    assert.ok(!fs.existsSync(file('use')));
+    const again = launch(p); assert.equal(again.status,76); assert.equal(again.stdout,'');
+    assert.equal(launch(p,undefined,{CC_ROUTER_NOW:'2026-12-29T01:04:12Z'}).status,0);
+  }
+  assert.match(hook('/bajzi:use both').reason,/outage.*GLM/i);
+  assert.match(launch('glm').stderr,/park.*ONE info card/);
+  assert.match(session('glm'),/park.*ONE info card/);
+  hook('/bajzi:use gpt'); assert.equal(launch('glm').status,77);
+  fs.unlinkSync(file('glm-limit.json')); assert.match(launch('gpt').stderr,/park.*ONE info card/);
+});
+
+test('simultaneous routers leave one complete outage file and no temporary files', async t => {
+  const {cwd,env,router,file,dir} = fixture(t);
+  const results = await Promise.allSettled([1,2].map(() => promisify(execFile)(process.execPath,[router,'-p','run'],{cwd,env:{...env,CC_ROUTER_ENTRY:'glm',FAIL:limit}})));
+  for (const r of results) assert.equal(r.reason.code,76);
+  assert.equal(JSON.parse(fs.readFileSync(file('glm-limit.json'))).reason,'5h');
+  assert.ok(!fs.readdirSync(dir).some(f => f.endsWith('.tmp')));
+});
+
+test('bad files fail open; no reset uses a hidden 30-minute retry; rate/plan and prose are not outages', t => {
+  const {write,launch,line,file} = fixture(t);
+  for (const text of ['oops','null','{}',...['oops','2099-01-01T00:00:00Z','2026-12-29T00:59:00Z'].map(until=>JSON.stringify({until,reason:'5h'}))]) {
+    write('glm-limit.json',text); assert.equal(launch('glm').status,0); assert.match(line(),/GLM on/);
+  }
+  for (const code of [1302,1305,1311]) assert.equal(launch('glm',undefined,{FAIL:`[${code}][weekly usage limit reached]`}).status,1);
+  assert.equal(launch('gpt',undefined,{FAIL:'API Error: 429 rate limit reached for requests'}).status,1);
+  assert.equal(launch('gpt',undefined,{FAIL:'Example: usage limit reached'}).status,1);
+  assert.equal(launch('glm',undefined,{FAIL:'[1308][Usage limit reached]'}).status,76);
+  assert.match(line(),/GLM off 5h -> \?/); assert.equal(launch('glm').status,76);
+  assert.equal(launch('glm',undefined,{CC_ROUTER_NOW:'2026-12-29T01:30:00Z'}).status,0);
+  fs.unlinkSync(file('glm-limit.json')); fs.mkdirSync(file('glm-limit.json')); fs.mkdirSync(file('use'));
+  assert.match(line(),/GLM on/); assert.equal(launch('glm').status,0);
+});
+
+test('UTC+8 samples, rollover, Budapest winter and summer, invalid dates', () => {
+  const {parseReset,localTime} = require('../lib/provider-use');
+  for (const [sample,iso,local] of [['2026-12-08 06:27:05','2026-12-07T22:27:05.000Z','23:27'],['2026-12-29 09:04:12','2026-12-29T01:04:12.000Z','02:04'],['2026-07-08 06:27:05','2026-07-07T22:27:05.000Z','00:27']]) {
+    const ms = parseReset('reset at '+sample); assert.equal(new Date(ms).toISOString(),iso);
+    assert.equal(localTime(ms,ms,'Europe/Budapest'),local);
+  }
+  for (const s of ['','bad','2026-02-30 09:00:00','2026-03-01 24:00:00']) assert.ok(Number.isNaN(parseReset('reset at '+s)));
+});
+
+test('status levels, owner, weekday peak, known long and short limits and refresh', t => {
+  const {line,write,launch} = fixture(t);
+  assert.doesNotMatch(line('claude'),/GPT on|GLM on/); assert.match(line('quality'),/GPT on/); assert.doesNotMatch(line('quality'),/GLM on/);
+  assert.match(line('tight'),/GPT on.*GLM on/);
+  assert.match(line('glm',peak),/GLM off peak -> /);
+  write('use','glm'); assert.match(line('quality'),/GPT off \(you\)/);
+  launch('glm',undefined,{FAIL:'[1310][Weekly usage limit reached. reset at 2027-01-02 09:05:00]'});
+  assert.match(line(),/GLM off 7d -> Sat \d\d:05/);
+  assert.match(line('glm','2027-01-02T01:05:00Z'),/GLM on/);
+});
+
+test('level overrides only when needed; reviewer in peak and outage; writers never pass', t => {
+  const {session,write,guard,launch} = fixture(t);
+  const base = ['claude','quality','glm','tight'].map(l=>session(l));
+  write('use','both'); assert.deepEqual(['claude','quality','glm','tight'].map(l=>session(l)),base);
+  for (const [only,word] of [['GPT','gpt'],['GLM','glm']]) {
+    write('use',word); assert.equal(session('claude'),base[0]);
+    assert.match(session('quality'),new RegExp(`L1, only ${only}`));
+    assert.match(session('glm'),new RegExp(`L2, only ${only}`));
+    assert.match(session('glm'),/sonnet, effort xhigh/);
+    if (word === 'gpt') assert.doesNotMatch(session('glm'),/GLM writes the code: glm -p/);
+    assert.equal(session('tight').trim().split('\n').length,base[3].trim().split('\n').length+1);
+    assert.equal(guard({subagent_type:'bajzi:reviewer',model:'opus'})?.kind,'deny');
+    assert.equal(guard({subagent_type:'bajzi:reviewer',model:'sonnet'}),null);
+    assert.equal(guard({subagent_type:'bajzi:implementer',model:'sonnet'})?.kind,'deny');
+  }
+  write('use','both'); assert.match(session('glm',{CC_ROUTER_NOW:peak}),/L2, only GPT/);
+  assert.equal(guard({subagent_type:'bajzi:reviewer',model:'opus'},{},undefined,peak)?.kind,'deny');
+  launch('glm',undefined,{FAIL:limit}); assert.match(session('glm'),/02:04/);
+});
+
+test('top list resolves main and linked worktrees and ignores bad lines', t => {
+  const {home,cwd,env,write,hook,launch,guard,session,line} = fixture(t);
+  const git = (...args) => execFileSync('git',args,{cwd,env,stdio:'ignore'});
+  git('init','-q'); git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','--allow-empty','-qm','init');
+  const wt = path.join(home,'linked'); git('worktree','add','--detach',wt);
+  write('use','gpt'); write('top-projects','wrong\n../bad\n'); assert.doesNotMatch(hook('/bajzi:top').reason,/wrong|bad/);
+  assert.match(hook('/bajzi:top on',{},wt).reason,/machine/i);
+  assert.ok(hook('/bajzi:top').reason.includes(cwd)); assert.match(line(),/top/i);
+  assert.match(session('glm'),/opus, effort high/);
+  for (const model of ['opus','sonnet']) assert.equal(guard({subagent_type:'bajzi:reviewer',model},{},wt),null);
+  assert.equal(guard({subagent_type:'general-purpose',model:'opus'})?.kind,'deny');
+  assert.equal(launch('worker',['--top','off']).status,0); assert.doesNotMatch(line(),/\btop\b/i);
+});
+
+test('night classifier parks provider exits even with quota-like output', t => {
+  const {env,cwd,file,write} = fixture(t); write('log','hit your weekly limit');
+  const runner = fs.readFileSync(path.join(root,'skills/night-run/run.sh'),'utf8');
+  const classifier = runner.match(/^classify_result\(\)\{[^]*?^\}/m)[0];
+  for (const rc of [75,76,77]) assert.equal(execFileSync('bash',['-c',`${classifier}\nclassify_result story ${rc} "$1"; printf %s "$CLASS_TOKEN"`,'_',file('log')],{cwd,env,encoding:'utf8'}),'BLOCKED-provider');
+});
+
+test('provider inputs are protected even outside the saver gate and in split sessions', t => {
+  const {guard,file} = fixture(t);
+  for (const name of ['top-projects','use','glm-limit.json','gpt-limit.json']) {
+    for (const extra of [{},{CC_WORKER_MODE:'claude'},{BAJZI_SANDBOX:'1'}]) {
+      assert.equal(guard({command:`printf gpt > ${file(name)}`},extra)?.kind,'deny');
+    }
+  }
+});
+
+test('provider messages, not example output, identify long windows and invalid resets', () => {
+  const {quota} = require('../lib/provider-use');
+  assert.equal(quota('glm','Example: '+limit,nowMs),null);
+  assert.equal(quota('gpt','API Error: 429 monthly usage limit reached',nowMs).reason,'monthly');
+  for (const date of ['2099-01-01 09:00:00','2026-02-31 01:23:45','2026-12-29 08:00:00']) {
+    const o = quota('glm',`[1310][Weekly usage limit reached; reset at ${date}]`,nowMs);
+    assert.equal(o.reason,'7d'); assert.equal(o.unknown,true); assert.equal(Date.parse(o.until)-nowMs,1800000);
+  }
+});

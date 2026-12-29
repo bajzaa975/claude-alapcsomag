@@ -677,17 +677,16 @@ test('worker deny-list: valid, deny-only, blocks push and the env files; every b
   }
   const dispatch = fs.readFileSync(path.join(BAJZI, 'skills/lib/dispatch.md'), 'utf8');
   assert.ok(/glm -p --permission-mode bypassPermissions --settings "\$\{CLAUDE_PLUGIN_ROOT\}\/lib\/worker-deny\.settings\.json" </.test(dispatch));
-  // routing-full r1 F4: bin/README.md names the card-gated fallback at L2 only, like the guard and the level texts. At L1, and at
-  // L3 on a Claude main, a GLM peak or limit goes to the GPT rungs, then to a park behind ONE info card: no fallback card.
+  // The shim and the guard both retire approval-based writer dispatch.
   const readme = fs.readFileSync(path.join(BAJZI, 'bin', 'README.md'), 'utf8');
-  const fallback = readme.split('## Claude fallback (`worker --fallback-ok`)')[1].split(/^## /m)[0];
-  assert.match(fallback, /^At L2 a session on Claude does not write code itself/m);
-  assert.match(fallback, /writers \(`bajzi:implementer`, `bajzi:implementer-risk`, `bajzi:fixer`\) pass at L2 only: model haiku\nor sonnet on the dispatch\. At L1, and at L3 on a Claude main, the marker opens nothing/);
-  assert.doesNotMatch(fallback, /at L2 and L3|At L2\/L3|sonnet only at L3/);
+  const fallback = readme.split('## Provider availability')[1].split(/^## /m)[0];
+  assert.match(fallback, /No Claude writer fallback at L1-L3/);
+  assert.match(fallback, /switch, weekday peak and quota/);
+  assert.doesNotMatch(fallback, /fallback-ok/);
   const peak = readme.split('`CC_GLM_PEAK_OK=1` — bypass')[1].split('\n- `')[0];
-  assert.match(peak, /At saver level L2 a Claude writer or reviewer step parks the task behind the fallback card/);
-  assert.match(peak, /At L3 on a Claude main, the GPT fallbacks run without approval/);
-  assert.match(peak, /L1 has no GLM peak rule/);
+  assert.match(peak, /Mon-Fri 06:00-10:00 UTC/);
+  assert.match(peak, /exit 75/);
+  assert.match(peak, /headless GLM-bound/);
   assert.doesNotMatch(peak, /L2\/L3/);
 });
 
@@ -757,7 +756,7 @@ test('R1g GLM-SESSION.md keeps the GLM session table, falls back to the GPT rung
   const ladder = g.slice(g.indexOf('ESCALATION LADDER:')).split('\n')[0];
   assert.match(ladder, /ESCALATION LADDER: glm r1 -> glm r2 -> for a WRITE the GPT fallback -> park\. There is no Claude rung at L3\./);
   const park = g.slice(g.indexOf('FALLBACK CONDITIONS:')).split('\n')[0];
-  assert.match(park, /`glm` exits 75 \(Z\.ai peak window\) or 76 \(GLM 5-hour limit\) -> for a WRITE the GPT fallback first/);
+  assert.match(park, /`glm` exits 75 \(Z\.ai peak window\), 76 \(quota\) or 77 \(owner\) -> for a WRITE the GPT fallback first/);
   assert.match(park, /GPT down too -> park the task and report it/);
   assert.match(park, /No Claude fallback from a GLM session/);
   assert.doesNotMatch(g, /worker --fallback-ok|use the FALLBACK column|STOP development|switch level/);
@@ -788,46 +787,46 @@ test('R1h GPT-SESSION.md is the default L3 main, builds through `gpt -p` on sol 
   assert.match(p, /review runs IN THIS SESSION by writer family.*BUILT until GLM is back/);
   assert.match(p, /when \$SAVER_QUEUE_FILE is set, a night runner owns the review: keep queueing/);
   assert.match(p, /ESCALATION LADDER: gpt r1 -> gpt r2 \(Astra for a critical fix\) -> the table's GLM rung -> park\. There is no Claude rung here\./);
-  assert.match(p, /GLM PEAK \(Mon-Fri 07-11\) or GLM limit hits the GLM rungs only: queue the task until 11:00 or park it; the GPT rungs are unaffected\./);
+  assert.match(p, /GLM PEAK \(Mon-Fri 06:00-10:00 UTC\) or GLM limit hits the GLM rungs only: queue the task until 10:00 UTC or park it; the GPT rungs are unaffected\./);
   const fall = p.slice(p.indexOf('FALLBACK CONDITIONS:')).split('\n')[0];
-  assert.match(fall, /`gpt` is unreachable or at its limit -> the table's GLM rung \(FLASH for a simple slice, G54 for a risky one\); GPT and GLM both down -> park/);
+  assert.match(fall, /`gpt` is unreachable or off \(76\/77: do not retry\) -> the table's GLM rung \(FLASH for a simple slice, G54 for a risky one\); GPT and GLM both down -> park/);
   assert.doesNotMatch(p, /RUNS ON GLM|worker --fallback-ok|use the FALLBACK column|glm_orchestrator_model|GLM is not part of this ladder/);
 });
 
-test('R2 L2 reviews: only a GLM peak or limit needs the approval marker', () => {
+test('R2 L2 reviews: either unavailable provider uses the project reviewer without approval', () => {
   const dispatch = MODE('../lib/dispatch.md');
-  const card = rowOf(dispatch, /^- \*\*The L2 card/);
+  const card = rowOf(dispatch, /^- \*\*L2\*\*/);
   for (const text of [card, MODE('SAVER-RULES.md')]) {
-    assert.match(text, /[Aa]fter approval.*`worker --fallback-ok` only (?:during|for) a GLM peak or (?:5-hour )?limit.*otherwise.*without (?:it|the marker)/);
-    assert.doesNotMatch(text, /Only after approval and `worker --fallback-ok`/);
+    assert.match(text, /bajzi:reviewer.*(?:no|without a) card.*opus.*high.*sonnet.*xhigh/);
+    assert.doesNotMatch(text, /worker --fallback-ok/);
   }
 });
 
-test('R2 L2 review fallback: autopilot logs Sonnet without a card; night parks', () => {
+test('R2 L2 review fallback: autopilot logs the switch; night parks unavailable tasks', () => {
   const dispatch = MODE('../lib/dispatch.md');
   const step3 = dispatch.split('3. **Log**')[1].split('4. **Save the final message**')[0];
-  const card = rowOf(dispatch, /^- \*\*The L2 card/);
+  const card = rowOf(dispatch, /^- \*\*L2\*\*/);
   for (const text of [step3, card, MODE('SAVER-RULES.md')]) {
-    assert.match(text, /Autopilot: run bajzi:reviewer sonnet high without a card; log the switch in the autopilot decision log\. A night run parks the check/);
+    assert.doesNotMatch(text, /--fallback-ok|owner approves/);
+    assert.match(MODE('SAVER-RULES.md'), /Autopilot follows the same rules; log the switch. A night run parks unavailable work/);
     assert.doesNotMatch(text, /Outside review: Autopilot/);
   }
 });
 
-test('R2 fallback texts: attended Claude fallback requires the L2 owner card; L3 and L1 have no Claude fallback', () => {
-  // L2 (3+1 routing): a GLM peak or limit goes to GPT and reading Haiku without a card; a Claude writer, reviewer or Opus step needs the card
+test('R2 fallback texts: provider outages never open Claude writers', () => {
   const l2 = MODE('SAVER-RULES.md');
-  assert.match(l2, /FALLBACK \(attended\): `glm` exits 75 \(Z\.ai peak window\) or 76 \(GLM 5-hour limit\) -> the GLM PEAK row: GPT and reading Haiku run with no card until the\n  episode ends\. A Claude writer or reviewer step \(Haiku or Sonnet writer, Sonnet reviewer, Opus\) parks the task and posts ONE owner card per\nepisode \(non-blocking; default = no fallback, the task parks\)/);
-  assert.match(l2, /"run the fallback column of the table until <episode end>\?"\. The owner approves\n-> run `worker --fallback-ok` -> the table's Claude fallbacks run until the episode ends\. No new card per task\./);
+  assert.match(l2, /FALLBACK: exit 75 .*76 .*77 .*down immediately.*no retry or approval card/);
+  assert.match(l2, /GLM off -> GPT and reading Haiku. GPT off -> GLM. Both off -> park writes with ONE info card per episode/);
   assert.match(l2, /Any other GLM failure: fresh GLM r2, then park\. No Claude fallback\./);
-  assert.match(l2, /GPT down -> GLM-5.4 xhigh self-check .*enough for DONE.*one line.*then the card/);
-  assert.match(l2, /AUTOPILOT \/ NIGHT: a night run may use the GPT and reading-Haiku rungs \(peak, limit\); a step that needs a Claude writer, reviewer or Opus parks the task and the morning report lists it\./);
-  assert.match(l2, /Autopilot needs no card: on 75\/76 it runs the Claude fallback column of the table on its own until the episode ends \(log the switch in the\n  autopilot decision log\)\./);
+  assert.match(l2, /No GLM self-check/);
+  assert.match(l2, /night run parks unavailable work for the morning report/);
+  assert.match(l2, /Before takeover wait for the worker to stop; check git status.*Never two writers/);
   assert.match(l2, /CHECKER != WRITER, by family \(GLM, GPT, Claude\): the reviewer is never the writer and not of the writer's family; the same family only as the\nlast fallback\./);
   assert.match(l2, /The fixer is never the reviewer\./);
-  assert.match(l2, /L2 TABLE, task -> first rung, effort -> fallbacks in order \(attended Claude writer, reviewer or Opus steps require the owner's card approval; see FALLBACK and AUTOPILOT \/ NIGHT\):/);
+  assert.match(l2, /L2 TABLE, task -> first rung, effort -> fallbacks in order:/);
   assert.match(l2, /The main session never runs search\/map, tests\/lint\/build or reads a file > 300 lines itself: always a dispatch, the GLM Flash one \(at a GLM peak or limit the GLM PEAK row\)\./);
-  assert.match(l2, /GUARD: at L1 and L3 the saver guard refuses every Claude writer agent \(bajzi:implementer, bajzi:implementer-risk, bajzi:fixer, general-purpose\); at L3 every other Claude helper agent too \(only bajzi:plan-critic on Fable and web-fetch on Haiku pass\), at L1 also bajzi:reviewer with model opus and Explore\/Plan with model haiku pass\. At L2 it passes those three only as the FALLBACK above, with model haiku or sonnet stated on the dispatch/);
-  assert.match(l2, /At L2 read-only Haiku helpers \(Explore\/Plan with model haiku\) and web-fetch on Haiku pass without a card; every other Claude helper is refused except those card-gated fallback writers\./);
+  assert.match(l2, /GUARD: at L1 and L3 the saver guard refuses every Claude writer agent \(bajzi:implementer, bajzi:implementer-risk, bajzi:fixer, general-purpose\); at L3 every other Claude helper agent too \(only bajzi:plan-critic on Fable and web-fetch on Haiku pass\), at L1 also bajzi:reviewer with model opus and Explore\/Plan with model haiku pass\. At L2 no Claude writer passes/);
+  assert.match(l2, /Haiku readers, the designated critic and reviewer pass/);
   assert.match(l2, /At L2\/L3 it also blocks your own code writes/);
   assert.match(l2, /Opus never writes code and never reviews\./);
   // the old automatic ladders and the GLM-session text are gone
@@ -842,8 +841,8 @@ test('R2 fallback texts: attended Claude fallback requires the L2 owner card; L3
   // L3 Claude main: no Claude rung; both families down = park.
   const l1 = MODE('SAVER-L3-CLAUDE.md');
   const both = l1.slice(l1.indexOf('BOTH FAMILIES DOWN')).split('\n')[0];
-  assert.match(both, /BOTH FAMILIES DOWN \(a GLM and a GPT rung both fail\): PARK the task\. No Claude rung, no `--fallback-ok` at L3 Claude-main\. ONE info card per episode \(non-blocking, default = park\): "N tasks parked until <end>; `worker --level 2` lets the L2 Claude fallbacks run"\. No new card per task\./);
-  assert.match(l1, /GLM PEAK \(Mon-Fri 07-11\) or GLM limit: the flash reading rows -> GPT sol low; the flash writing row -> GPT astra low; the G54 rows -> GPT astra low \(Tier 1: GPT astra high\)\. No card\./);
+  assert.match(both, /BOTH FAMILIES DOWN \(a GLM and a GPT rung both fail\): PARK the task\. No Claude rung, no `--fallback-ok` at L3 Claude-main\. ONE info card per episode \(non-blocking, default = park\): "N tasks parked until <end>; wait for a provider to return"\. No new card per task\./);
+  assert.match(l1, /GLM PEAK \(Mon-Fri 06:00-10:00 UTC\) or GLM limit: the flash reading rows -> GPT sol low; the flash writing row -> GPT astra low; the G54 rows -> GPT astra low \(Tier 1: GPT astra high\)\. No card\./);
   assert.match(l1, /Any other GLM failure: fresh GLM r2, then park\. Any other GPT failure: one GPT retry, then park\. A night run parks the task; the morning report lists it\./);
   // the difficulty split (1.65.3): the three L1 rows R4 pins for the L2 table, here without the Claude rungs
   const row = (re) => rowOf(l1, re);
@@ -867,29 +866,27 @@ test('R2b no rules text sends an L1 task to a Claude writer or names the fallbac
 
 // routing-full r1 F1: dispatch.md step 3 follows SAVER-L3.md (= the L3 Claude-main table) and the saver guard. At L3 on a Claude main a
 // GLM peak or limit runs the GPT rungs with no card, and GLM and GPT both down parks the task behind ONE info card. The
-// fallback card and the `worker --fallback-ok` flow are L2 only: no sentence of step 3 that names L3 names them.
-test('F1 dispatch.md step 3: no fallback card and no --fallback-ok flow for L3; the card-approved fallback is at L2 only', () => {
+test('F1 dispatch.md step 3: no approval card or Claude writer for L1-L3', () => {
   const BAJZI = path.join(__dirname, '..', '..', '..');
   const dispatch = fs.readFileSync(path.join(BAJZI, 'skills/lib/dispatch.md'), 'utf8');
   const step3 = dispatch.split('3. **Log**')[1].split('4. **Save the final message**')[0];
-  assert.match(step3, /at saver level L2 and L3 run the GLM PEAK row of the level table, no card \(L3 on a Claude main: the GPT rungs of the L3 Claude-main table/);
-  assert.match(step3, /At L3 on a Claude main, a task parks only when GLM and GPT are both down: ONE info card per episode/);
+  assert.match(step3, /Exit 75 .*76 .*77 .*no retry, no approval card/);
+  assert.match(step3, /At L3 follow the main session.*Neither available: park writing with ONE info card per episode/);
   // every sentence of step 3 that names L3 stays clear of the card and of the marker
   const l3 = step3.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+/).filter((s) => /\bL3\b/.test(s));
   assert.ok(l3.length >= 3, `sentences naming L3: ${l3.length}`);
   for (const s of l3) assert.doesNotMatch(s, /post ONE owner card|run the fallback column of the table until|After the owner approves, run `worker --fallback-ok`|Claude fallback column of the L2 table takes/, s);
-  // the "L0 only" sentence: the card-approved fallback is L2's
-  assert.match(step3, /are L0 only \(`worker --level 0`\), bar the card-approved Claude fallback at L2\./);
+  assert.match(step3, /are L0 only \(`worker --level 0`\)\./);
   assert.doesNotMatch(step3, /fallback at L2 and L3|at L3 the task parks|At L3 there is no Claude fallback/);
   // the same sentence in the texts that restate the step (review/SKILL.md, the implement template) and in the shim's own answer
   for (const f of ['skills/review/SKILL.md', 'skills/mode/templates/dispatch-implement.md']) {
     const t = fs.readFileSync(path.join(BAJZI, f), 'utf8');
     assert.doesNotMatch(t, /at L2 and L3 (?:it is only|, after the owner)/, f);
   }
-  assert.match(fs.readFileSync(path.join(BAJZI, 'skills/review/SKILL.md'), 'utf8'), /at L2 it is only the card-approved fallback column, elsewhere only the `worker --level 0` override/);
-  assert.match(fs.readFileSync(path.join(BAJZI, 'skills/mode/templates/dispatch-implement.md'), 'utf8'), /bar one case: at L2, after the owner's fallback card \(`worker --fallback-ok`\), they are the fallback with model haiku or sonnet; L0 only/);
+  assert.match(fs.readFileSync(path.join(BAJZI, 'skills/review/SKILL.md'), 'utf8'), /a Claude writer requires the `worker --level 0` override/);
+  assert.match(fs.readFileSync(path.join(BAJZI, 'skills/mode/templates/dispatch-implement.md'), 'utf8'), /No Claude writer at a saver level \(L1-L3\).*L0 only/);
   const router = fs.readFileSync(path.join(BAJZI, 'bin', 'cc-router.js'), 'utf8');
-  assert.match(router, /fallback approved: the Claude fallback writers pass at L2 until /);
+  assert.match(router, /Claude writer fallback retired/);
   assert.doesNotMatch(router, /pass at L2\/L3|at saver level L2\/L3/);
 });
 
@@ -906,7 +903,7 @@ test('D1 dispatch.md step 3 and the implement template follow the difficulty spl
   assert.match(step3, /GPT_MODEL=astra GPT_EFFORT=low gpt -p --permission-mode bypassPermissions --settings "\$\{CLAUDE_PLUGIN_ROOT\}\/lib\/worker-deny\.settings\.json" < runtime\/briefs\/<slice>-<class>\.glm\.txt`\n   \(the same brief file on stdin, its first line the GPT brief line\), then `FC log <class> gpt:<agent> runtime\/briefs\/<slice>-<class>\.glm\.txt allow`\./);
   assert.match(step3, /to ONE file `runtime\/briefs\/<slice>-<class>\.glm\.txt` \(a real-programming Tier 2\/3 slice, the Rung below: that file starts with the line `Do the work yourself, never start helper agents\.`\)/);
   assert.match(step3, /treat it as real programming\./);
-  assert.match(step3, /`sonnet` at effort `medium` for real programming, Tier 2\/3/);
+  assert.match(step3, /L2 GLM off -> GPT and reading Haiku, GPT off -> GLM/);
   assert.doesNotMatch(step3, /simple slice|simple \(Tier 2\/3\) slice/);
   const template = fs.readFileSync(path.join(BAJZI, 'skills/mode/templates/dispatch-implement.md'), 'utf8');
   assert.match(template, /^model: glm-flash - implementing a Tier 2\/3 slice with TDD, via glm -p \(mechanical: docs, rename, config, a located one-file fix, small wiring, test-only edits\)\. Where the L3 Claude-main or the L2 table applies \(L2 and L3 on a Claude main\), a real-programming \(Tier 2\/3\) slice .* goes to GPT astra low first: `GPT_MODEL=astra GPT_EFFORT=low gpt -p --permission-mode bypassPermissions --settings "<deny file>" "<task>"`/m);
@@ -927,7 +924,7 @@ test('R3 L0 never sends a provider its own code or explicit Tier 1 to GLM', () =
   assert.match(rule, /`glm` or `gpt`.*provider wrote the code.*`glm`.*explicit `tier: 1`.*bajzi:reviewer.*sonnet.*high.*[Oo]therwise.*external/);
 });
 
-test('R3 dispatch.md: L1 Opus, L3 external, checker != writer, L2 card-gated fallback', () => {
+test('R3 dispatch.md: L1 Opus, L3 external, checker != writer, L2 project reviewer', () => {
   const dispatch = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'skills/lib/dispatch.md'), 'utf8');
   const section = dispatch.split(/^## External reviewer$/m)[1].split(/^## /m)[0];
   const rule0 = (section.match(/^0\. (.*)$/m) || [])[1];
@@ -942,8 +939,8 @@ test('R3 dispatch.md: L1 Opus, L3 external, checker != writer, L2 card-gated fal
   assert.match(section, /L0 only.*`worker --reviewer`.*`opus`.*normal Agent reviewer/);
   assert.match(rules[2], /`glm` or `gpt`.*external path on that provider/);
   assert.match(section, /one fresh retry.*second invalid format/);
-  assert.match(section, /L2.*GPT-written.*GLM down -> the card.*GPT down -> GLM-5.4 xhigh self-check.*DONE.*one line/);
-  assert.match(section, /ONE non-blocking owner card per episode.*sonnet.*high/);
+  assert.match(section, /L2.*either provider is off, skip external review and self-checks/);
+  assert.match(section, /no card: model `opus`, effort `high` for a top project; model `sonnet`, effort `xhigh` otherwise/);
   assert.match(section, /L3 Claude main.*other GPT model.*Tier 1 stays BUILT until GLM is back.*GPT down -> park/);
   assert.match(section, /GLM session.*GLM-5.4 max.*self-check/);
   assert.match(section, /GPT session.*BUILT until GLM is back/);
@@ -963,16 +960,16 @@ test('R4 SAVER-RULES.md carries the L2 3+1 table: task -> first rung (GLM or GPT
   row(/^  main session -> Claude Opus, effort medium \(never writes code, never checks\)\.$/);
   row(/^  locate \/ map \/ search -> flash, effort high: FLASH -> Claude Haiku, effort low \(read-only Explore\/Agent, model haiku; no card\) -> GPT sol low$/);
   row(/^  tests\/lint\/build runs, a file > 300 lines \(summary only\) -> flash, effort high: FLASH -> Claude Haiku, effort low \(read-only, no card\) -> GPT sol low$/);
-  row(/^  mechanical code change, Tier 2\/3 \(docs, rename, config, a located one-file fix, small wiring, test-only edits\), implement OR fix -> flash, effort high: FLASH -> GPT astra low -> bajzi:implementer \/ bajzi:fixer with model haiku, effort high$/);
-  row(/^  real programming, Tier 2\/3 \(new behaviour, multi-file logic, a non-trivial fix\), implement OR fix -> GPT astra low -> GPT astra medium \(only after a failed attempt on the same task\) -> glm_model, effort high: G54 \(off-peak\) -> bajzi:implementer \/ bajzi:fixer with model sonnet, effort medium$/);
-  row(/^  documents > 100 lines -> GPT sol medium -> glm_model, effort high: G54 -> Claude Sonnet, effort medium$/);
-  row(/^  write a Tier 1 or risk-bearing slice -> GPT astra low \(Tier 1: GPT astra high\) -> glm_model, effort high: G54 -> bajzi:implementer-risk with model sonnet, effort high$/);
-  row(/^  fix a Tier 1 or risk-bearing slice -> GPT-written: the writer's GPT model high; GLM-written: G54 high -> bajzi:fixer with model sonnet, effort high$/);
+  row(/^  mechanical code change, Tier 2\/3 \(docs, rename, config, a located one-file fix, small wiring, test-only edits\), implement OR fix -> flash, effort high: FLASH -> GPT astra low -> park$/);
+  row(/^  real programming, Tier 2\/3 \(new behaviour, multi-file logic, a non-trivial fix\), implement OR fix -> GPT astra low -> GPT astra medium \(only after a failed attempt on the same task\) -> glm_model, effort high: G54 \(off-peak\) -> park$/);
+  row(/^  documents > 100 lines -> GPT sol medium -> glm_model, effort high: G54 -> park$/);
+  row(/^  write a Tier 1 or risk-bearing slice -> GPT astra low \(Tier 1: GPT astra high\) -> glm_model, effort high: G54 -> park$/);
+  row(/^  fix a Tier 1 or risk-bearing slice -> GPT-written: the writer's GPT model high; GLM-written: G54 high -> park$/);
   row(/^  build \(the repo's build or its full gate\) -> GPT astra low \(critical: GPT astra high\) -> glm_model, effort high: G54$/);
   row(/^  debugging with a repro -> GPT astra low -> GPT astra medium \(only after a failed attempt\) -> glm_model, effort high: G54 \(off-peak\) -> GPT astra high$/);
   row(/^  debugging without a repro -> GPT astra high -> glm_model, effort high: G54 -> round 3, after two families failed: an Opus sub-agent, effort high \(diagnosis only, never code\)$/);
   row(/^  review \/ check, every tier -> GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high/);
-  row(/^  GLM PEAK \(Mon-Fri 07-11\) or GLM limit: the flash rows -> Claude Haiku \(reading\) or GPT astra low \(writing\); the glm_model rows -> GPT astra low \(Tier 1: GPT astra high\)\. A flash task after 2 failed test rounds steps up: GPT astra low \(GPT busy or at its limit: glm_model, off-peak\)\./);
+  row(/^  GLM PEAK \(Mon-Fri 06:00-10:00 UTC\) or GLM limit: the flash rows -> Claude Haiku \(reading\) or GPT astra low \(writing\); the glm_model rows -> GPT astra low \(Tier 1: GPT astra high\)\. A flash task after 2 failed test rounds steps up: GPT astra low \(GPT busy or at its limit: glm_model, off-peak\)\./);
   // exactly two glm launch commands, both at effort high; no other GPT model than sol and astra
   assert.strictEqual([...l2.matchAll(/glm -p --permission-mode/g)].length, 2);
   assert.doesNotMatch(l2, /--effort (?:low|medium|max|xhigh) "<task>"|\bluna\b/i);
@@ -986,7 +983,7 @@ test('R4 SAVER-RULES.md carries the L2 3+1 table: task -> first rung (GLM or GPT
 // its own, so the two sides could disagree: this reads all three and compares them.
 test('the exit-75 message routes Tier 1, writing and reading as the GLM PEAK rows of both level tables do', () => {
   const router = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'bin/cc-router.js'), 'utf8');
-  const msg = router.slice(router.indexOf('Run the task on the gpt launcher instead'), router.indexOf('If gpt is unreachable or at its limit: at saver level L2'));
+  const msg = router.slice(router.indexOf('Run the task on the gpt launcher instead'), router.indexOf('Never retry on GLM inside the window'));
   assert.ok(msg.length > 0, 'the exit-75 message is not found in cc-router.js');
   const val = (text, re) => { const m = text.match(re); assert.ok(m, `no match for ${re}`); return m[1]; };
   const peak = (f) => rowOf(MODE(f), /^\s*GLM PEAK/);
@@ -1018,7 +1015,7 @@ test('R5 review effort: L1 by tier, L2/L3 by writer', () => {
   // Step 2 names all four levels; FC effort supplies the base only.
   assert.match(norm(step2), /at L0 `worker --reviewer`.*the reviewer route overrides it/);
   assert.match(rule1, /both rounds; no fallback; never the external path, regardless of switch/);
-  assert.match(norm(step2dispatch), /a Claude fallback writer .*runs at the table's effort, and only after the owner approved the fallback card \(`worker --fallback-ok`\)\. For the L2 reviewer follow External reviewer/);
+  assert.match(norm(step2dispatch), /at L2 and L3 review by writer family/);
   assert.match(l1, /review -> bajzi:reviewer Agent with model opus, effort medium for an all-Tier-2\/3 slice, high for Tier 1 or unknown, both rounds; no fallback reviewer/);
   for (const name of ['SAVER-RULES.md', 'SAVER-L3-CLAUDE.md', 'GPT-SESSION.md', 'GLM-SESSION.md']) {
     assert.match(MODE(name), /a fix never crosses into the reviewer.s family/);
@@ -1039,7 +1036,7 @@ test('R6 mode SKILL.md level table: the L2 row names the card-gated fallback col
   const l3 = MODE('SAVER-L3.md');
   assert.match(l3, /A Claude main at L3 runs the L3 Claude-main table \(SAVER-L3-CLAUDE\.md\) unchanged: the same rungs, the same fallbacks, the same park rule\./);
   assert.match(l3, /Reviews: by writer family .*No Claude reviewer at L3/);
-  assert.match(row('L2 Optimized')[4], /Claude fallback column of the L2 table \(Haiku for flash classes, Sonnet for GLM classes and real programming\) only after the owner's fallback card/);
+  assert.match(row('L2 Optimized')[4], /with a provider off use the project Claude reviewer, no Claude writer/);
   assert.match(row('L2 Optimized')[4], /the main agent \(Opus, effort medium; never writes code, never checks\)/);
   // the L3 row: no Claude rung, the GPT default main, the manual Claude main on the L3 Claude-main table, cross-family for every tier
   const l3row = row('L3 Tight')[4];
@@ -1049,12 +1046,12 @@ test('R6 mode SKILL.md level table: the L2 row names the card-gated fallback col
   assert.match(l3row, /no Claude fallback column, no card$/);
   assert.doesNotMatch(l3row, /fallback card|Claude fallback column of the L3|a normal check on GLM-5\.4/);
   assert.match(skill, /Claude keeps the main agent at L1 \(Fable\) and L2 \(Opus\), and at L3 only a manual Claude main \(`worker --claude`, Sonnet\): the default L3 main is the GPT session\./);
-  assert.match(skill, /One exception, at L2 only: after the owner approves a fallback card \(one per GLM peak or limit episode, `glm` exit 75 or 76\), `worker --fallback-ok`\nopens the L2 table's Claude fallback column until the episode ends \(`bajzi:implementer`,\n`bajzi:implementer-risk` or `bajzi:fixer` with model haiku or sonnet stated on the dispatch; Haiku for the flash classes, Sonnet for the GLM classes and real programming\)\.\nAt L1 .*ONE info card per episode.*At L1 and L3 `worker --fallback-ok` opens nothing\./);
-  assert.match(skill, /At L2 the Z\.ai peak \(06:00-10:00 UTC\) moves the GLM rows to GPT and reading Haiku, and a Claude writer, reviewer or Opus step parks the task until the owner's fallback card \(above\); at L3 on a Claude main, the rungs go to their GPT fallbacks instead \(no card\)/);
+  assert.match(skill, /L2 uses bajzi:reviewer without a card: Opus high on top projects, Sonnet xhigh otherwise/);
+  assert.match(skill, /peak-window ban applies Mon-Fri 06:00-10:00 UTC/);
   assert.match(skill, /At L3 on a Claude main, the rung's effort sits in the L3 Claude-main table's command forms \(`SAVER-L3-CLAUDE\.md`: FLASH `--effort high`, G54 `--effort high`\); a GLM session's dispatch lines carry their own `--effort` per task class \(`GLM-SESSION\.md`\)\./);
   assert.match(skill, /Outside review: any other GLM failure is one fresh GLM retry, then park\./);
   assert.match(skill, /checker != writer: GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high/);
-  assert.match(skill, /a peak exit \(75\) or the GLM 5-hour limit \(76\)\nat L2 runs the GPT and reading-Haiku rungs with no card, and parks only a Claude writer, reviewer or Opus step until the owner's fallback card opens the Claude fallback column of the L2 table \(never Opus\); at L3 on a Claude main,\nno card opens anything and the main session never writes code: the rungs go to their GPT fallbacks, and with GLM and GPT both down the task parks with one info card per episode\./);
+  assert.match(skill, /exit 75 .*76 .*77 .*means down. Never retry. At L3 use the main session.s fallback or park/);
   assert.doesNotMatch(skill, /moves the task to the Claude model/);
   assert.doesNotMatch(skill, /when `glm` exits 75 or a GLM dispatch\nfails twice|GLM-5\.4 at effort `max`|at L3 a peak exit \(75\)\nstops the work/);
   // the pre-1.65.0 L3 design is gone from the skill text
@@ -1090,7 +1087,7 @@ test('reviewer deny-list and external reviewer path: deny-only file, resolution 
   assert.match(fs.readFileSync(path.join(BAJZI, '../docs/workflow-budget.md'), 'utf8'), /never the provider that wrote the code/);
   assert.match(fs.readFileSync(path.join(BAJZI, 'skills/mode/DAY-RUN-RULES.md'), 'utf8'), /never the writer/);
   // GLM-only coders: no reviewer dispatch takes allow-list entry [0] (Opus, the main-session launch default)
-  assert.match(dispatch, /never Opus except at L1 and never entry \[0\] of the reviewer allow-list/);
+  assert.match(dispatch, /never Opus except at L1 or L2 top projects and never entry \[0\] of the reviewer allow-list/);
   assert.match(dispatch, /the normal Agent reviewer \(Sonnet\)/);
   assert.doesNotMatch(dispatch, /the normal Agent reviewer \(Opus\)|which the guard\s+allows/);
   assert.match(fs.readFileSync(path.join(BAJZI, 'agents/reviewer.md'), 'utf8'), /^model: sonnet$/m);

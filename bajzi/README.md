@@ -14,6 +14,8 @@ A token-efficient working method for Claude Code and Cowork.
 | `/bajzi:autopilot` | unsupervised work session with a decision log | when you leave the machine |
 | `/bajzi:mode` | day-run working mode on/off, status | any time |
 | `/bajzi:level [<n> [session\|repo\|global]]` | owner-only saver level command, handled by a hook (no model turn): status, set, `unset`; refused in an unattended session | any time |
+| `/bajzi:use [glm\|gpt\|both]` | Owner only: choose providers for new work or show status | interactive |
+| `/bajzi:top [on\|off]` | Owner only: list top projects or set this repo's L2 Opus review | interactive |
 | `/bajzi:night-run` | plans and launches an unattended overnight run | at bedtime |
 | `/bajzi:implement <id>` | implements one slice from `runtime/slices/<id>.md` through the implementer agents | per slice |
 | `/bajzi:review <slice> <range>` | reviews a commit range through the reviewer agent | after the sprint's last slice is committed |
@@ -49,13 +51,13 @@ A token-efficient working method for Claude Code and Cowork.
 ## Node hooks and the status line (Node >= 18, no dependencies)
 
 - **Status line** — `hooks/node/statusline.js`, installed by `/bajzi:setup` to `~/.claude/bajzi/`:
-  `model (effort) · Lx · branch* · task · <used>k / <window> · Limit: <n>k · 5h NN% · 7d NN% · GLM NN% · Qn · peak …`. Used tokens
+  `model (effort) · Lx · provider states · branch* · task · <used>k / <window> · Limit: <n>k · 5h NN% · 7d NN% · GLM NN% · Qn · peak …`. Used tokens
   and window size (`400k`, `1M`) come from the context window; `Limit` shows only when `ORCH_CTX_LIMIT_TOKENS` is set;
   no percentage. Green below the soft limit (`ORCH_CTX_LIMIT_TOKENS`, else 200k), yellow from it,
   red from `ORCH_CTX_HARD_TOKENS`. Both limits are read on every render and hook call, and the JSON file at
   `ORCH_CTX_LIMITS_FILE` (absolute path, written by the app) overrides each of them field by field, so a Settings change
   reaches a running session; a missing or malformed file leaves the env values. `GLM` only at L2/L3, `Qn` only with open review-queue items, `peak` only within 2 h
-  before or inside the Z.ai peak window (14:00-18:00 UTC+8). It writes
+  before or inside the Z.ai peak window (Mon-Fri 14:00-18:00 UTC+8). It writes
   `<tmpdir>/bajzi-ctx-<session>.json`, which the context guard reads.
 - **Combined tool hooks** — hooks.json wires ONE node process per tool event:
   `hooks/node/pre-tool.js` (PreToolUse, every tool) runs the context guard, the secret guard, the kill guard, the writer guard and the saver guard. It is the one hook wired fail-closed (`onFailure: block`, timeout 10, Claude Code 2.1.295+): if the process cannot start, times out or exits other than 0/2, the tool call is blocked;
@@ -100,7 +102,7 @@ A token-efficient working method for Claude Code and Cowork.
   session, main-thread code writes (Edit/Write outside `runtime/`, `.md` notes and listed data
   files; obvious shell writes) are denied, so writes go to headless workers. At L1 the guard
   permits `bajzi:reviewer` on Opus, `bajzi:plan-critic` on Fable and Explore/Plan/web-fetch on
-  Haiku. At L2 it permits Haiku readers, the designated critic and reviewer, and card-approved
+  Haiku. At L2 it permits Haiku readers, the designated critic and reviewer; no
   fallback writers. At L3 on Claude it permits the Fable critic and Haiku web-fetch. Bulk main-thread
   work (Read > 300 lines, project-wide Grep/Glob, test/lint/build runs, whole-file shell reads) warns
   by default (`~/.claude/bajzi/saver-refusal3` `deny` refuses it). Claude cannot change its own level.
@@ -152,16 +154,12 @@ main thread does not write code. See Saver guard above for the permitted Claude 
   read-only Haiku at low effort. GPT Sol low writes the simplest changes (Astra low after a failed
   attempt); Astra low handles regular Tier 2/3 work (medium after a failure), and Astra high handles
   Tier 1 or critical work. Fable critiques plans. `bajzi:reviewer` runs on Opus in both rounds,
-  at medium for Tier 2/3 or high for Tier 1 or unknown tier, with no fallback. No GLM is used.
-  If GPT is down or at its limit, park with one info card per episode; `worker --fallback-ok`
-  does not open a Claude writer. A Quality night uses the same routing and GPT preflight.
+  at medium for Tier 2/3 or high for Tier 1 or unknown tier, with no fallback.
+  With GPT off, GLM takes over per `SAVER-USE.md`; a Quality night checks GPT before launch.
 - **L2 (`glm`, optimized)**: Claude Opus main (effort medium) with the 3+1 routing table (`SAVER-RULES.md`):
   GLM Flash, GPT (`sol`/`astra`) and `glm_model`. L2/L3 review by writer: GPT → GLM-5.4 xhigh;
-  GLM flash → GPT sol medium; GLM-5.4 or explicit GLM Tier 1 → GPT astra high. Read-only Haiku passes without a card. On a GLM peak
-  or limit (exit 75/76) GPT and reading Haiku run with no card; in attended sessions a Claude writer, reviewer or Opus step opens
-  at L2 ONLY after the owner approves ONE fallback card per episode (`worker --fallback-ok`), passing the
-  three writer agents with model haiku or sonnet stated on the dispatch and the Sonnet reviewer fallback
-  when GLM is down. For L2 review fallback, use `worker --fallback-ok` after approval only during a GLM peak or 5-hour limit. For a plain failure, approval suffices. Autopilot runs `bajzi:reviewer` (Sonnet high) without a card and logs the switch in the autopilot decision log; a night run parks the check. For GLM-written code, GPT down first allows a GLM-5.4 xhigh self-check (report it in one line).
+  GLM flash → GPT sol medium; GLM-5.4 or explicit GLM Tier 1 → GPT astra high. Read-only Haiku passes without a card.
+  While a provider is off, the Claude reviewer runs without a card. Claude writers remain blocked.
 - **L3 (`tight`)**: default main is a GPT session (GPT astra, effort medium; `GPT-SESSION.md`), GPT first
   and GLM second. GPT-written work stays BUILT until GLM can review it.
   A manual Claude main (`worker --claude`: Sonnet, effort high) runs the L3 Claude-main table (`SAVER-L3-CLAUDE.md`, formerly the L1 table),
@@ -173,6 +171,14 @@ main thread does not write code. See Saver guard above for the permitted Claude 
 Anthropic/GLM weighted-token split, a measurement only (no level sets a target share);
 `worker --routing-report` and `worker --routing-selftest` check
 routing health. The shim behind these commands is documented in `bin/README.md`.
+
+### Provider availability
+
+Type `/bajzi:use glm`, `/bajzi:use gpt` or `/bajzi:use both` to choose providers for new work on this machine. Running tasks finish. `/bajzi:use` shows the switch separately from automatic quota outages. Use `/bajzi:level 0` for all Claude. Plain shell: `worker --use [glm|gpt|both]`.
+
+When either provider is off, L2 uses the remaining one and `bajzi:reviewer` (Sonnet xhigh; Opus high on top projects). `/bajzi:top on` or `off` in a repo updates this machine's list; `/bajzi:top` lists it. Linked worktrees share the main repo. Plain shell: `worker --top [on|off]`. No writers available: park and post one info card per episode.
+
+The line shows GPT at L1 and both at L2/L3, plus `top` on listed projects. `on` means no known outage. Off shows owner, weekday peak or quota and local reset (`?` if unknown; recheck after 30 minutes). A quota resets automatically, independently of the switch.
 
 ## Adding a new tool
 

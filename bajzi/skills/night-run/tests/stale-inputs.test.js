@@ -402,10 +402,10 @@ test('GLM variant: the story ends with a RESULT line that is valid under the sec
   assert.ok(!/BUILT/.test(GLM_TABLE), 'no BUILT token');
 });
 
-test('PHASE D at L2/L3: launch-to-deadline interval must not overlap any 06:00-10:00 UTC window', () => {
+test('PHASE D at L2/L3: launch-to-deadline interval must not overlap a weekday 06:00-10:00 UTC window', () => {
   const d = flat(phase('## PHASE D', '## PHASE E'));
-  has(d, 'launch-to-deadline interval overlaps any 06:00-10:00 UTC window');
-  has(d, 'on any day of a multi-day run');
+  has(d, 'launch-to-deadline interval overlaps a weekday 06:00-10:00 UTC window');
+  has(d, 'including inside a multi-day run');
   const blk = phase('## PHASE D', '## PHASE E').match(/```bash\n\s*(L=\$\(date -u[\s\S]*?)```/);
   assert.ok(blk, 'peak check script');
   const run = (L, D) => spawnSync('bash', ['-c', blk[1].replace(/^L=.*$/m, `L=${L}; D=${D}`)], { encoding: 'utf8' });
@@ -413,6 +413,8 @@ test('PHASE D at L2/L3: launch-to-deadline interval must not overlap any 06:00-1
   const r0 = run(t('2026-10-06T00:00:00Z'), t('2026-10-06T05:00:00Z'));
   if (r0.error) return;
   assert.strictEqual(r0.stdout, '', 'night before the window: clean');
+  assert.strictEqual(run(t('2026-10-09T22:00:00Z'), t('2026-10-12T06:00:00Z')).stdout, '', 'weekend is off peak');
+  assert.match(run(t('2026-10-09T22:00:00Z'), t('2026-10-12T06:01:00Z')).stdout, /BLOCKER/, 'Monday peak');
   assert.match(run(t('2026-10-06T22:00:00Z'), t('2026-10-07T07:00:00Z')).stdout, /BLOCKER/);
   assert.match(run(t('2026-10-06T22:00:00Z'), t('2026-10-08T05:00:00Z')).stdout, /BLOCKER/);   // multi-day crossing a window
   assert.match(run(t('2026-10-06T08:00:00Z'), t('2026-10-06T12:00:00Z')).stdout, /BLOCKER/);   // launch inside the window
