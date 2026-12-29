@@ -181,8 +181,11 @@ function report(input, env, home, { budgetMs = 1800 } = {}) {
   if (timedOut) missingEvidence.push('time limit reached');
   const reasons = [];
   if (writers.size) reasons.push(`Claude helpers wrote code (${[...writers].join(', ')})`);
+  if (workflowDirs) reasons.push('Workflow helpers could not be verified as readers');
   if (edits) reasons.push(`${edits} direct code edit${edits === 1 ? '' : 's'}`);
   if (workers.claude.some(Boolean)) reasons.push('headless Claude used');
+  const scripts = (warnings.get('r2-inline') || 0) + (warnings.get('r2-claude-p') || 0);
+  if (scripts) reasons.push(`${scripts} script command${scripts === 1 ? '' : 's'} could not be verified`);
   if (errors) reasons.push(`${errors} guard error${errors === 1 ? '' : 's'}`);
   if (missingEvidence.length) reasons.push(`some evidence is missing (${missingEvidence.join(', ')})`);
   out.push(!state.active ? `NOT ENFORCED: ${state.reason}` : reasons.length ? `LOOK: ${reasons.join('; ')}` : 'OK');

@@ -594,7 +594,7 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
         const inline = require('./inline').inspect(cmd, cwd, p => SINKS.test(p) ||
             (!rawDevice(p) && !protectedPath(p) && !unresolved(p) &&
               (allowed(p) || (sandbox && forms(abs(p)).every(k => shellWritable(k) && !inProj(k))))));
-        if (inline === 'warn') logLine(proj, now, word, 'warn', { tool, rule: 'r2-inline', sid });
+        if (inline?.warn) logLine(proj, now, word, 'warn', { tool, rule: inline.warn, sid });
         else if (inline) {
           const route = level === 2 ? blockedReason(level, env) : tableReason(level, word, env);
           return blocked(inline === 'r2-claude-p' ? `Headless Claude is not allowed. ${route}` : route,

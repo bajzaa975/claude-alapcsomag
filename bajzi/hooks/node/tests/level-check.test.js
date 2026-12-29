@@ -48,7 +48,7 @@ test('inline write destinations reuse the guard policy; unresolved writes alone 
     "node --eval \"const p='a';fs.promises.writeFile(p,'x')\"", "node -e \"fs.appendFileSync('a','x')\"",
     "node <<EOF\nfs.copyFileSync('in', 'out')\nEOF", "node -e \"fs.rename('a','b')\"", "node -e \"fs.createWriteStream('x')\"",
     "ruby -e \"File.write('a','x')\"", "perl -e 'open(my $fh, \">\", \"a\")'", "python -c \"open('runtime/worker-mode','w')\"",
-    "printf '%s' \"open('src/a','w')\" | python -", "node <<< \"fs.writeFileSync('a','x')\""]) {
+    "node <<< \"fs.writeFileSync('a','x')\""]) {
     assert.equal(bash(command)?.kind, 'deny', command);
     assert.match(fs.readFileSync(log, 'utf8').trim().split('\n').pop(), /rule=r2-inline/);
   }
@@ -73,9 +73,10 @@ function commands(t) {
     put(log, '');
     const result = bash(command);
     const rows = fs.readFileSync(log, 'utf8').split('\n').filter(l => l.includes('rule='));
-    assert.equal(result?.kind, rule && rule !== 'warn' ? 'deny' : undefined, command);
+    assert.equal(result?.kind, rule && !rule.startsWith('warn') ? 'deny' : undefined, command);
     assert.equal(rows.length, rule ? 1 : 0, command);
-    if (rule === 'warn') assert.match(rows[0], /cause=warn.*rule=r2-inline/);
+    if (rule === 'warn-claude') assert.match(rows[0], /cause=warn.*rule=r2-claude-p/);
+    else if (rule === 'warn') assert.match(rows[0], /cause=warn.*rule=r2-inline/);
     else if (rule) assert.ok(rows[0].includes('rule=' + rule), rows[0]);
   };
 }
@@ -121,7 +122,7 @@ test('unknown inline directories and reassigned targets warn once', t => {
     run(`${prefix} python3 -c "open('a.txt','w');open('b','a')"`, 'warn');
     run(`${prefix} python3 -c "open('a.txt').read()"`);
   }
-  run(`cd runtime && bash -c "python3 -c \\"open('a','w')\\""`);
+  run(`cd runtime && bash -c "python3 -c \\"open('a','w')\\""`, 'warn');
   run(`cd runtime; python -c "open('a','w')"`);
   run(`cd runtime; python -c "open('../src/a','w')"`, 'r2-inline');
   for (const code of ["p='src/a';p='b';open(p,'w')", "open(make_path(),'w')", "p='a';p+=suffix;open(p,'w')",
@@ -134,7 +135,7 @@ test('a shift or quoted marker cannot hide a later heredoc', t => {
   const run = commands(t);
   for (const prefix of ['echo $((1<<N))', 'grep -rn "<<PY" docs']) {
     run(`${prefix}\ncat > notes.md <<'E'\na > b\nE`);
-    run(`${prefix}\npython - <<'PY'\nopen('src/a.js','w')\nPY`, 'r2-inline');
+    run(`${prefix}\npython - <<'PY'\nopen('src/a.js','w')\nPY`, prefix.startsWith('echo') ? 'warn' : 'r2-inline');
   }
 });
 
@@ -169,6 +170,67 @@ test('language-specific comments, floor division and JS regex literals', t => {
   run(`node -e "/* fs.writeFile('x') */ // fs.writeFile('y')"`);
   run(`node -e "let r=/fs.writeFile('a')/g"`);
   run(`ruby -e "# File.open('x','w')"`);
+});
+
+test('unverified interpreter arguments and stdin leave one warning', t => {
+  const run = commands(t);
+  for (const header of ['python3 - 2>&1', 'python3 2>&1']) {
+    run(`${header} <<'PY'\nopen('src/a.js','w')\nPY`, 'r2-inline');
+  }
+  run(`python3 -X utf8 - <<'PY'\nopen('src/a.js','w')\nPY`, 'warn');
+  run(`python3 -W ignore -c "open('src/a.js','w')"`, 'warn');
+  run(`ruby -r json -e "File.write('lib/a.rb', x)"`, 'warn');
+  run('python3 tool.py -c x');
+  run(`printf '%s' "open('src/a','w')" | python -`, 'warn');
+  run(`php -r "file_put_contents('app.js','x');"`, 'warn');
+  run(`python -c "open('runtime/a','w')"; php -r "file_put_contents('x','y')"`, 'warn');
+});
+
+test('one missed write among allowed calls still warns once', t => {
+  const run = commands(t);
+  for (const call of ["open('src/a','w')", "p.open('r+')", "p.write_text('x')", "p.write_bytes(x)",
+    'writeFile(a,x)', 'appendFileSync(a,x)', 'createWriteStream(a)', 'copyFile(a,b)', 'File.write(a,x)',
+    'file_put_contents(a,x)', 'shutil.copy(a,b)', 'shutil.move(a,b)', 'os.rename(a,b)', 'os.replace(a,b)']) {
+    run(`node -e "fs.rename('a','runtime/a')"; wrapper python -c "${call}"`, 'warn');
+  }
+  run(`python3 -c "open('a','w')" && echo ok &`, 'warn');
+  run(`echo "$(python3 -c \"open('a','w')\")"`, 'warn');
+});
+
+test('unmodelled shell scope never decides an inline destination', t => {
+  const run = commands(t);
+  for (const cmd of [`(cd /tmp && python3 -c "open('a.txt','w')")`, `x=$(cd runtime && python3 -c "open('a.json','w')")`,
+    `(cd /tmp); python3 -c "open('src/a.js','w')"`, `cd /tmp && python3 -m http.server 8000 & python3 -c "open('src/a.js','w')"`,
+    `{ python3 -c "open('a','w')"; }`, "x=`python3 -c \"open('src/a','w')\"`", `cd $D; python3 -c "open('/src/a','w')"`,
+    `out="$(python3 - <<'PY'\nopen('src/a.js','w').write('x')\nPY\n)"`, `bash -c "python3 - <<'PY'\nopen('src/a.js','w')\nPY\n"`]) run(cmd, 'warn');
+});
+
+test('missed headless positions leave one warning', t => {
+  const run = commands(t);
+  for (const cmd of ['x="$(claude -p "hi there")"', 'echo "$(claude -p "$PROMPT")"', `x="$(claude -p 'a (b)')"`,
+    `# don't wait\nclaude -p 'x'`, 'wrapper claude --model opus --print x']) run(cmd, 'warn-claude');
+});
+
+test('regex quotes and indirect Path opens cannot hide writes', t => {
+  const run = commands(t);
+  for (const expr of ["a.filter(l => /'/.test(l))", "a && /'/.test(l)", "a || /'/.test(l)", "a ? /'/.test(l) : b"]) {
+    run(`node -e "const r=${expr}; fs.writeFileSync('src/a.js', r.join())"`, 'warn');
+  }
+  for (const code of ["root=Path('.'); p=root/'src'/'a.py'; p.open('w')", "p=pathlib.Path('src/a.py'); p.open('w')",
+    "Path('src').joinpath('a.py').open('w')", "open('runtime/a','w'); p.open('a')"]) run(`python3 -c "${code}"`, 'warn');
+});
+
+test('quoted examples and fully checked notes stay quiet', t => {
+  const run = commands(t);
+  const text = `python3 -c "open('src/a','w')"; claude -p example`;
+  for (const prefix of ['grep', 'rg', 'git log --grep', 'git commit -m', 'gpt -p', 'glm -p']) run(`${prefix} "${text.replaceAll('"', '\\"')}"`);
+  run(`git commit -m "$(cat <<'E'\n${text}\nE\n)"`);
+  for (const exe of ['glm', 'gpt']) run(`${exe} -p <<'E'\n${text}\nE`);
+  run(`cat > /tmp/notes.py <<'E'\nopen('runtime/a','w')\nE\npython3 -I /tmp/notes.py; grep ok runtime/a`);
+  run(`echo "$(date)"; python3 -c "open('runtime/a','w')"`);
+  run(`python3 -c "p='runtime/a';open(p,'w');open('runtime/b','a')"`);
+  run(`python3 -c "p='runtime/a';open(p,'w');p='runtime/b';open(p,'a')"`);
+  run(`python3 -c "p='src/a';open(p,'r');Image.open('assets/a.png');gzip.open('data.gz')"`);
 });
 
 test('megabyte inline input is bounded', { timeout: 3000 }, t => {
@@ -234,13 +296,13 @@ test('session evidence: count launches not exits, only successful work, includin
   const sub = path.join(home, 's1/subagents/agent-1.jsonl');
   put(sub, records(['5', 'Write', { file_path: 'runtime/a' }]));
   const text = report();
-  for (const re of [/\/clear/, /GPT: 1.*1 non-zero/, /GLM: 1.*0 non-zero/, /Explore.*haiku/, /edits: 0/, /r2-edit: 1/, /r2-inline: 1/, /OK$/]) assert.match(text, re);
+  for (const re of [/\/clear/, /GPT: 1.*1 non-zero/, /GLM: 1.*0 non-zero/, /Explore.*haiku/, /edits: 0/, /r2-edit: 1/, /r2-inline: 1/, /LOOK: 1 script command could not be verified$/]) assert.match(text, re);
   assert.doesNotMatch(text, /SECRET|general-purpose/);
   put(sub, records(['6', 'NotebookEdit', { notebook_path: 'a.ipynb' }]));
   assert.match(report(), /edits: 1[\s\S]*LOOK: .+$/);
   put(sub, records(['7', 'Edit', { file_path: 'notes.md' }]));
   put(tx, records(['8', 'Task', { subagent_type: 'bajzi:implementer', model: 'sonnet' }]));
-  assert.match(report(), /implementer.*sonnet[\s\S]*LOOK: Claude helpers wrote code \(bajzi:implementer\)$/);
+  assert.match(report(), /implementer.*sonnet[\s\S]*LOOK: Claude helpers wrote code \(bajzi:implementer\); 1 script command could not be verified$/);
 });
 
 test('check uses served model when known and never echoes arbitrary log fields', t => {
@@ -279,6 +341,22 @@ test('workflow helpers count once per transcript and contribute edits', t => {
   put(path.join(dir, 'agent-one.jsonl'), records(['2', 'Edit', { file_path: 'a.js' }]));
   put(path.join(dir, 'agent-two.jsonl'), records(['3', 'Write', { file_path: 'b.js' }, true]));
   assert.match(report(), /helpers: Workflow \(unknown\): 2; direct code edits: 1[\s\S]*LOOK: .+$/);
+});
+
+test('Workflow helpers without edits still need a verdict', t => {
+  const { put, router, tx, home, report } = fixture(t);
+  put(router, ''); put(tx, records(['1', 'Workflow', {}]));
+  put(path.join(home, 's1/subagents/workflows/wf_x/agent-one.jsonl'), records(['2', 'Read', {}]));
+  assert.match(report(), /edits: 0[\s\S]*\nLOOK: Workflow helpers[^\n]*$/);
+});
+
+test('only unverified script warnings change the verdict', t => {
+  const { put, log, router, tx, report } = fixture(t);
+  put(router, ''); put(tx, records(['1', 'Read', {}]));
+  put(log, 'sid=s1 cause=warn rule=r3-bulk\nsid=s2 cause=warn rule=r2-inline');
+  assert.match(report(), /\nOK$/);
+  fs.appendFileSync(log, '\nsid=s1 cause=warn rule=r2-inline\nsid=s1 cause=warn rule=r2-claude-p');
+  assert.match(report(), /\nLOOK: 2 script commands could not be verified$/);
 });
 
 test('provider-specific unknown counts use only unattributed starts', t => {
