@@ -47,7 +47,7 @@ test('owner commands: block, report, validate, reject unattended and protect fro
   assert.ok(!fs.existsSync(file('use')));
   assert.match(hook('/bajzi:use').reason,/switch: both/i);
   for (const word of ['glm','gpt','both']) {
-    const r = hook('/bajzi:use '+word); assert.equal(r.decision,'block'); assert.match(r.reason,/running.*finish/i);
+    const r = hook('/bajzi:use '+word,{CLAUDECODE:'1'}); assert.equal(r.decision,'block'); assert.match(r.reason,/running.*finish/i);
     assert.equal(fs.readFileSync(file('use'),'utf8').trim(),word);
     assert.equal(launch('worker',['--use',word]).status,0);
   }
@@ -153,7 +153,7 @@ test('top list resolves main and linked worktrees and ignores bad lines', t => {
   git('init','-q'); git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','--allow-empty','-qm','init');
   const wt = path.join(home,'linked'); git('worktree','add','--detach',wt);
   write('use','gpt'); write('top-projects','wrong\n../bad\n'); assert.doesNotMatch(hook('/bajzi:top').reason,/wrong|bad/);
-  assert.match(hook('/bajzi:top on',{},wt).reason,/machine/i);
+  assert.match(hook('/bajzi:top on',{CLAUDECODE:'1'},wt).reason,/machine/i);
   assert.ok(hook('/bajzi:top').reason.includes(cwd)); assert.match(line(),/top/i);
   assert.match(session('glm'),/opus, effort high/);
   for (const model of ['opus','sonnet']) assert.equal(guard({subagent_type:'bajzi:reviewer',model},{},wt),null);

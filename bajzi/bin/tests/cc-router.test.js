@@ -29,7 +29,9 @@ function run(entry, args, extraEnv = {}, opts = {}) {   // opts.cwd: the router'
     for (const o of Object.keys(env)) if (o !== k && o.toUpperCase() === k.toUpperCase()) delete env[o];   // win32 copies PATH as Path
     if (v === '' || v === undefined) delete env[k]; else env[k] = v;
   }
-  const r = spawnSync(process.execPath, [ROUTER, ...args], { env, encoding: 'utf8', cwd: opts.cwd || dir });   // default: the sandbox dir, never the caller's project settings
+  const [bin, ...argv] = opts.command || [process.execPath, ROUTER, ...args];
+  const r = spawnSync(bin, argv, { env, encoding: 'utf8', cwd: opts.cwd || dir });   // default: the sandbox dir, never the caller's project settings
+  if (r.error) throw r.error;
   const line = (r.stdout || '').split('\n').find(l => l.startsWith('FAKE_CLAUDE '));
   const parsed = line ? JSON.parse(line.slice(12)) : null;
   return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '', dir,
@@ -1471,7 +1473,26 @@ test('worker -p at L2/L3 keeps the GLM print launch exactly (provider, args, no 
   assert.strictEqual(at(l1.dir, ['-p', 'x']).childEnv.CC_WORKER_MODE, undefined);
   assert.strictEqual(at(l0.dir, ['x']).childEnv.CC_WORKER_MODE, undefined);   // L0: the machine file alone pins nothing
 });
+function refusedOwner(r, action) {
+  assert.strictEqual(r.code, 77, r.stderr || r.stdout);
+  assert.match(r.stderr, new RegExp(`^.*Only the owner.*\/bajzi:${action}.*\\n$`));
+  assert.strictEqual(r.childArgv, null);
+  assert.strictEqual(fs.existsSync(stateFile(r, 'use')), false);
+  assert.strictEqual(fs.existsSync(stateFile(r, 'top-projects')), false);
+}
+
 for (const [action, value, file] of [['use', 'glm', 'use'], ['top', 'on', 'top-projects']]) {
+  test(`inside Claude worker --${action} allows status but refuses changes`, () => {
+    const cwd = zrepo('project');
+    const nested = args => run('worker', args, { CLAUDECODE: '1' }, { cwd });
+    const status = nested(['--' + action]);
+    assert.strictEqual(status.code, 0, status.stderr);
+    assert.match(status.stdout, action === 'use' ? /Machine switch:/ : /Top projects/);
+    assert.strictEqual(status.childArgv, null);
+    assert.strictEqual(fs.existsSync(stateFile(status, file)), false);
+    assert.strictEqual(nested([action, value]).code, 64);
+    refusedOwner(nested(['--' + action, value]), action);
+  });
   test(`worker requires --${action} for the owner action`, () => {
     const cwd = zrepo('project');
     const bare = run('worker', [action, value], {}, { cwd });
@@ -1485,6 +1506,57 @@ for (const [action, value, file] of [['use', 'glm', 'use'], ['top', 'on', 'top-p
     assert.strictEqual(fs.readFileSync(stateFile(ok, file), 'utf8').trim(), action === 'use' ? value : fs.realpathSync.native(cwd));
   });
 }
+
+// Real shell input, not a reconstruction of shell syntax by the guard. Use the
+// shipped worker launcher beside a link to this checkout's router.
+test('inside Claude wrappers cannot change owner settings', { skip: process.platform === 'win32' }, async t => {
+  const cwd = zrepo('project');
+  const worker = path.join(cwd, 'worker');
+  fs.copyFileSync(path.join(__dirname, '../launchers/worker'), worker);
+  fs.chmodSync(worker, 0o755);
+  fs.symlinkSync(ROUTER, path.join(cwd, 'cc-router.js'));
+  const env = { CLAUDECODE: '1', PATH: cwd + path.delimiter + process.env.PATH, provider: 'glm' };
+  const check = (action, command) => refusedOwner(run('worker', [], env, { cwd, command }), action);
+  for (const [action, value] of [['use', 'glm'], ['top', 'on']]) {
+    for (const prefix of [['timeout', '5'], ['env', 'FOO=1'], ['nohup'], ['bash', '--login', '-c'], ['bash', '--norc', '-c']]) {
+      await t.test(`${prefix.join(' ')} --${action}`, () => {
+        const args = [worker, '--' + action, value];
+        if (prefix[0] === 'bash') args.unshift('export HOME="$USERPROFILE"; exec "$@"', 'bash');
+        check(action, [...prefix, ...args]);
+      });
+    }
+  }
+  for (const script of [
+    'echo "$(basename "$(pwd)") # x"; worker --use glm', "# don't wait\nbash -c 'worker --use glm'",
+    '# note\nworker --use glm', 'timeout 5 worker --use glm # note', 'echo "a # b" && worker --top on',
+    'echo a#b; worker --top on', `# "note\ntimeout 5 sh -c 'node cc-router.js --top on'`,
+    `echo \\'; bash -c 'worker --use glm'`, `bash -c "eval 'worker --top on'"`, '# <<END\nworker --top on\nexit $?\nEND',
+    'echo \\#; worker --top on', '# note \\\nworker --use glm', `eval '# note\nworker --top on'`,
+    'TIMEFORMAT=; time worker --top on', 'env -u X worker --use glm', 'timeout 5 node cc-router.js --use glm', 'node --no-warnings "cc-router.js" --top on',
+    'bash -c "nice worker --top on"', '"/bin/bash" -c "worker --use glm"', `timeout 5 bash -o pipefail -c 'worker --use gpt'`,
+    `sh <<'EOF'\nworker --use both\nEOF`, `env bash -s <<-RUN\n\t# don't\n\tworker --top on\n\tRUN`,
+    'cat <<END | bash\nworker --use gpt\nEND', 'bash <<< "worker --use glm"',
+    `true \\\n# don't\nsh -c 'worker --top on'`, `cat <<'EOF' # don't run\nworker --top on\nEOF\nsh -c 'worker --use gpt'`,
+    // Assignment returns the substitution's exit status, unlike echo/printf/cat.
+    'out="$(worker --top on)"', 'out="`worker --top on`"', `out="$(bash -c 'worker --use gpt')"`,
+    'out="$(worker --use "$provider")"', `out=$(sh -c "worker --use glm")`, 'echo a\\\n#b; worker --use glm',
+  ]) await t.test(script.split('\n')[0], () => check(script.lastIndexOf('--use') > script.lastIndexOf('--top') ? 'use' : 'top', ['bash', '-c', script]));
+  if (!spawnSync('setsid', ['true']).error) check('use', ['bash', '-c', 'echo ok && setsid worker --use gpt']);
+  // Some wrappers mask the child's status. Check its refusal and the untouched state instead.
+  for (const script of ['cat <<EOF\n$(worker --top on)\nEOF', 'echo on | xargs worker --top']) {
+    const r = run('worker', [], env, { cwd, command: ['bash', '-c', script] });
+    assert.match(r.stderr, /Only the owner.*\/bajzi:top/);
+    assert.strictEqual(r.childArgv, null);
+    assert.strictEqual(fs.existsSync(stateFile(r, 'top-projects')), false);
+  }
+  if (!spawnSync('pwsh', ['-Version']).error) {
+    for (const script of ['worker --use glm', '<# note #> worker --use glm', 'worker `\n --top on',
+      '& {worker --top on}', 'Write-Host "$(worker --use glm)"']) {
+      await t.test(`pwsh ${script}`, () => check(script.includes('--use') ? 'use' : 'top',
+        ['pwsh', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script + '; exit $LASTEXITCODE']));
+    }
+  }
+});
 
 test('--status names what worker starts at this level; --router-help lists --claude, --reviewer gpt and --use/--top', () => {
   const st = env => run('worker', ['--status'], env).stdout;
