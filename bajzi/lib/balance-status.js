@@ -47,12 +47,16 @@ const TEXT = {
     expected: pct => `It is expected to reach ${pct} by the reset.`,
     lasts: 'At this rate it lasts until the reset.',
     runsOut: (day, date) => `At this rate it runs out on day ${day} of the period (${date}), before the reset.`,
+    wouldRunOut: 'At the measured rate it would have run out by now.',
     hits: n => `It hit the 5-hour limit ${n} ${n === 1 ? 'time' : 'times'}.`,
     ranOut: 'The weekly allowance already ran out.',
     resets: when => `It resets on ${when}.`,
     reset: when => `It reset on ${when}.`,
     top: names => `Most used by: ${names}.`,
-    missing: names => `Data is missing from these computers: ${names}. The real use may therefore be higher.`,
+    // `names` are computers whose store is absent, `since` the day the VM's data is missing from (or null).
+    missing: (names, since) => `Data is missing from ${names ? `these computers: ${names}` : ''}${names && since ? ', and from the VM' : since ? 'the VM' : ''}${since ? ` since ${since}` : ''}. The real use may therefore be higher.`,
+    extra: n => `extra store ${n}`,
+    noAssessment: 'There is no short assessment of these numbers this week.',
     percentages: names => `To add exact percentages, look up on the provider's own page how much of the weekly allowance is already used (${names}), and write it in the answer like this: glm 40 gpt 90. The number is the percent of the weekly allowance already used.`,
   },
   hu: {
@@ -60,21 +64,25 @@ const TEXT = {
     intro: 'Ez a heti használati összesítő. Csak beszámol, semmit nem változtat.',
     why: 'A választ csak feljegyezzük; magától semmi nem változik.',
     info: 'Ez csak tájékoztatás, válasz nem kell.',
-    note: 'A választ csak feljegyezzük: az Igen vagy Nem magától semmit nem kapcsol át, válaszolni nem kötelező.',
+    note: 'A választ csak feljegyezzük: az Igen vagy Nem válaszra magától semmi nem változik, válaszolni nem kötelező.',
     ask: 'Írj magyarul.',
     warn: n => `${n}: elfogyhat a heti keret`,
     used: (n, pct) => `${n}: a heti keret ${pct}-a fogyott el.`,
     unknown: n => `${n}: nem ismert, mennyi keret maradt.`,
-    expected: pct => `Visszaálláskor várhatóan ${pct} lesz.`,
+    expected: pct => `Visszaálláskor várhatóan ${pct} lesz felhasználva.`,
     lasts: 'Ezzel a tempóval kitart a visszaállásig.',
-    runsOut: (day, date) => `Ezzel a tempóval a ${day}. napon (${date}) elfogy, a visszaállás előtt.`,
+    // Before a number the article is "az" when the number word starts with a vowel: egy, öt.
+    runsOut: (day, date) => `Ezzel a tempóval ${day === 1 || day === 5 ? 'az' : 'a'} ${day}. napon (${date}) elfogy, a visszaállás előtt.`,
+    wouldRunOut: 'A mért tempó alapján a keretnek már el kellett volna fogynia.',
     hits: n => `${n} alkalommal érte el az 5 órás limitet.`,
     ranOut: 'A heti keret már elfogyott.',
     resets: when => `A keret újra teljes lesz ${when}.`,
     reset: when => `A keret ${when} lett újra teljes.`,
-    top: names => `Legtöbbet használt projektek: ${names}.`,
-    missing: names => `Hiányzik az adat ezekről a gépekről: ${names}. A valós használat ezért magasabb lehet.`,
-    percentages: names => `Ha pontos százalékokat is megadna, a szolgáltató saját oldalán nézze meg, a heti keret mennyi fogyott el (${names}), és írja a válaszba így: glm 40 gpt 90. A szám a már felhasznált heti keret százaléka.`,
+    top: names => `Legtöbbet használó projektek: ${names}.`,
+    missing: (names, since) => `${[names && `Hiányoznak az adatok ezekről a gépekről: ${names}.`, since && `A VM-ről ${since} óta hiányoznak az adatok.`].filter(Boolean).join(' ')} A valós használat ezért magasabb lehet.`,
+    extra: n => `${n}. további tároló`,
+    noAssessment: 'Ez héten nincs rövid értékelés a számokról.',
+    percentages: names => `Ha pontos százalékokat is megadna, a szolgáltató saját oldalán nézze meg, a heti keretből mennyi fogyott el (${names}), és írja a válaszba így: glm 40 gpt 90. A szám a már felhasznált heti keret százaléka.`,
   },
 };
 const language = cfg => TEXT[cfg.card_language === 'hu' ? 'hu' : 'en'];
@@ -86,21 +94,22 @@ function when(t, T, time = true) {
   const day = T.lang === 'hu' ? `${v.month} ${v.day}.` : `${v.day} ${v.month}`;
   return `${v.weekday}, ${day}${time ? (T.lang === 'hu' ? `, ${v.hour}:${v.minute}-kor` : ` at ${v.hour}:${v.minute}`) : ''}`;
 }
-// A store the data is missing from: the VM label carries its date since as ISO.
-const computer = (label, T) => label.replace(/^VM since (\d{4})-(\d\d)-(\d\d)$/, (m, y, mo, d) => `VM (${when(Date.UTC(y, mo - 1, d, 12), T, false)})`);
-
-// One provider in plain words; only what is known is said. `span` is its period: start, and whether it is over.
-function providerText(cfg, p, b, span) {
+// One provider in plain words. Only what is known is said, and a rate only while the period is still running: over a
+// period nothing is predicted any more. `span` is its period (start, and whether it is over) and `now` the report time.
+function providerText(cfg, p, b, span, now) {
   const T = language(cfg), a = b.pace, out = [], name = DISPLAY[p] || p, events = b.limit_events;
   const pct = v => (Number.isFinite(v) ? `${Math.round(v)}%` : null);
-  const used = pct(a.meter), projected = pct(a.projected), reset = Date.parse(a.reset);
-  const hits = events.filter(e => e.window === '5h').length, ranOut = events.some(e => e.window === 'period');
+  const used = pct(a.meter), projected = pct(a.projected), reset = Date.parse(a.reset), running = !span.closed;
+  const hits = events.filter(e => e.window === '5h').length;
+  // Ran out: a period limit was hit, or the percentage itself says so. `empty`: when the line reaches 100%; the report
+  // gives it only when that lies at or ahead of the reset, so the day of the calendar is the run-out's own.
+  const ranOut = events.some(e => e.window === 'period') || a.meter >= 100;
+  const empty = running ? Date.parse(a.runs_out_at) : NaN;
   out.push(used ? T.used(name, used) : T.unknown(name));
-  if (projected) out.push(T.expected(projected));
-  // Day N of the period is [start + (N - 1) days, start + N days): it runs out before the reset only while N fits the
-  // period. Once it ran out, that is said instead of a rate.
-  if (!ranOut) {
-    if (a.day && span.since + a.day * DAY <= reset) out.push(T.runsOut(a.day, when(span.since + (a.day - 1) * DAY, T, false)));
+  if (running && !ranOut && projected && !(empty < now)) out.push(T.expected(projected));
+  if (running && !ranOut) {
+    if (empty >= now) out.push(T.runsOut(a.day, when(empty, T, false)));
+    else if (empty < now) out.push(T.wouldRunOut);   // the numbers put the run-out in the past: nothing ahead to predict
     else if (projected) out.push(T.lasts);
   }
   if (hits) out.push(T.hits(hits));
@@ -114,12 +123,16 @@ function providerText(cfg, p, b, span) {
 }
 
 // The weekly card: what happened per provider, what is missing, the assessment, what an answer does, how to give
-// percentages. routing-status.md keeps the technical report; the card repeats none of its numbers.
+// percentages. routing-status.md keeps the technical report; a card repeats none of its lines, only its percentages,
+// rounded.
 function weeklyCard(cfg, report, assessment) {
   const T = language(cfg), providers = Object.keys(report.blocks), order = ORDER.filter(p => providers.includes(p)).concat(providers.filter(p => !ORDER.includes(p)));
-  const missing = [...new Set(providers.flatMap(p => report.blocks[p].pace.missing || []))];
-  return [T.intro, '', ...order.map(p => providerText(cfg, p, report.blocks[p], report.spans[p])),
-    ...(missing.length ? ['', T.missing(missing.map(l => computer(l, T)).join(', '))] : []),
+  // Every computer once. The VM's gap starts at each provider's own period, so the earliest day is the one that counts.
+  const labels = [...new Set(providers.flatMap(p => report.blocks[p].pace.missing || []))];
+  const since = labels.filter(l => l.startsWith('VM since ')).map(l => l.slice(9)).sort()[0];
+  const computers = labels.filter(l => !l.startsWith('VM since ')).map(l => l.replace(/^extra_roots\[(\d+)\]$/, (m, i) => T.extra(+i + 1)));
+  return [T.intro, '', ...order.map(p => providerText(cfg, p, report.blocks[p], report.spans[p], report.now)),
+    ...(labels.length ? ['', T.missing(computers.join(', '), since ? when(Date.parse(since), T, false) : null)] : []),
     '', assessment, '', T.note, ...(report.ask.length ? ['', T.percentages(report.ask.join(', '))] : [])].join('\n');
 }
 function history(now, trim) {
@@ -168,7 +181,7 @@ async function snapshot(cfg, now, anchor, weekly, merged) {
     numbers[p] = { messages: b.msgs, used, points, meter: a.meter, projected: a.projected,
       limits: b.limit_events.length, period: +a.ran_out, top: top.map(x => x[1]) };
   }
-  return { text: lines.join('\n'), blocks, ask, numbers, spans };
+  return { text: lines.join('\n'), blocks, ask, numbers, spans, now };
 }
 function execute(...args) {
   const task = require('node:util').promisify(execFile)(...args);
@@ -177,6 +190,8 @@ function execute(...args) {
 }
 // The assessment is written in the card language, for a reader who is not technical. It gets numeric aggregates only:
 // no project names and no transcript text.
+// A failed assessment keeps its technical reason for routing-status.md; a card gets a plain sentence instead.
+const UNAVAILABLE = 'assessment unavailable (';
 async function assess(numbers, runner, T) {
   const prompt = `${T.ask} Explain these weekly subscription usage numbers for someone who is not technical: 3-5 short sentences, ` +
     'no token counts, say what the numbers mean in practice. End with exactly one yes/no question on its own line that says ' +
@@ -188,14 +203,14 @@ async function assess(numbers, runner, T) {
     const { stdout } = await runner('claude', ['-p', '--model', 'sonnet', '--tools', '', '--no-session-persistence', prompt + JSON.stringify(numbers)],
       { env, timeout: 90000, killSignal: 'SIGKILL', cwd: os.tmpdir() });
     const text = stdout.trim();
-    if (!text) return 'assessment unavailable (empty)';
-    if (!/^[^?]+\?$/.test(text)) return 'assessment unavailable (format: question)';
+    if (!text) return UNAVAILABLE + 'empty)';
+    if (!/^[^?]+\?$/.test(text)) return UNAVAILABLE + 'format: question)';
     const sentences = text.match(/[.!](?=\s|$)/g)?.length || 0;
-    if (sentences < 2 || sentences > 8) return `assessment unavailable (format: ${sentences} sentences)`;
+    if (sentences < 2 || sentences > 8) return `${UNAVAILABLE}format: ${sentences} sentences)`;
     return text;
   } catch (err) {
     const reason = err?.killed || err?.signal === 'SIGKILL' ? 'timeout' : 'cli failed';
-    return `assessment unavailable (${reason})`;
+    return `${UNAVAILABLE}${reason})`;
   }
 }
 function card(T, id, title, question, why, ask = false) {
@@ -229,7 +244,11 @@ async function answers(cfg, s, now, merged) {
       catch (e) { console.log(e.message); }
     }
     // A letter, Yes/No, or the beginning of the option text in either card language.
-    const choice = answer.match(/^(yes|no|igen|nem|a|b)\b/i)?.[1];
+    // The letter the panel recorded, else the start of the answer: Yes/No, or in a Hungarian card Igen/Nem or a bare
+    // A/B. There a leading "a" alone is no answer: it is also the Hungarian article ("A glm 40, a gpt 90").
+    const hungarian = language(cfg) === TEXT.hu;
+    const choice = /^[ab]$/i.test(item.answer_option || '') ? item.answer_option
+      : answer.match(hungarian ? /^(igen|nem)\b/i : /^(yes|no|a|b)\b/i)?.[1] ?? (/^[ab]$/i.test(answer) ? answer : null);
     if (choice) atomic(status(), read(status()) + `\n${id}: ${/^(yes|a|igen)$/i.test(choice) ? 'Yes' : 'No'}\n`);
     delete s.questions[id];
     delete s.pending[id];
@@ -243,7 +262,8 @@ async function run(job, { host = os.hostname(), now = Date.now(), runner = execu
     return;
   }
   const lock = file('balance-run.lock');
-  if (!sync.takeLock(lock)) return;   // the daily job may hold it: this job simply waits for its next start
+  const claim = sync.takeLock(lock);
+  if (!claim) return;   // the daily job may hold it: this job simply waits for its next start
   const stop = sync.timeLimit(), T = language(cfg);
   try {
     if (catchUp && !due(host, now).includes(job)) return;
@@ -259,7 +279,8 @@ async function run(job, { host = os.hostname(), now = Date.now(), runner = execu
       const text = [report.text, '', assessment, ...prior, ''].join('\n');
       atomic(status(), text);
       if (s.week !== anchor) {
-        s.pending[id] = card(T, id, T.weekly, weeklyCard(cfg, report, assessment), T.why, true);
+        const said = assessment.startsWith(UNAVAILABLE) ? T.noAssessment : assessment;
+        s.pending[id] = card(T, id, T.weekly, weeklyCard(cfg, report, said), T.why, true);
         s.questions[id] = { asked: now, ask: report.ask };
       }
       s.week = anchor;
@@ -267,7 +288,7 @@ async function run(job, { host = os.hostname(), now = Date.now(), runner = execu
       for (const [p, b] of Object.entries(report.blocks)) {
         const id = `balance-${p}-${Date.parse(b.pace.reset)}-warning`;
         if (!b.pace.warn || s.warnings[p] === id) continue;
-        s.pending[id] = card(T, id, T.warn(DISPLAY[p] || p), providerText(cfg, p, b, report.spans[p]), T.info);
+        s.pending[id] = card(T, id, T.warn(DISPLAY[p] || p), providerText(cfg, p, b, report.spans[p], now), T.info);
         s.warnings[p] = id;
       }
       s.checked = now;
@@ -278,7 +299,7 @@ async function run(job, { host = os.hostname(), now = Date.now(), runner = execu
       atomic(status(), [weeklyText, ...decisions(checkText), '<!-- check -->', report.text].join('\n'));
     }
     atomic(stateFile(), JSON.stringify(s));
-  } finally { stop(); fs.rmSync(lock, { force: true }); }
+  } finally { stop(); sync.release(lock, claim); }
 }
 function install({ env = process.env, exec = execFileSync } = {}) {
   const router = path.resolve(__dirname, '../bin/cc-router.js');

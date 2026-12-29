@@ -179,9 +179,12 @@ async function report({ since, until, cfg = config(), merged, scanned }) {
     }
     const projected = line ? line.pct + line.rate * (end - line.at) : null;
     const day = line?.rate > 0 ? Math.max(1, Math.ceil((line.at - start + (100 - line.pct) / line.rate) / DAY)) : null;
+    // When the line reaches 100%, kept only when that is ahead of the reset. A week is 167 to 169 hours long, so this,
+    // not the day number, says whether the allowance runs out before the reset.
+    const out = line && line.rate > 0 ? line.at + (100 - line.pct) / line.rate : null;
     const ranOut = block.limit_events.some(e => e.window === 'period') || meter?.pct >= cfg.warn_at;
     block.pace = { reset: new Date(end).toISOString(), meter: meter?.pct ?? null, reference: reference ?? null,
-      projected, day, ran_out: ranOut, warn: ranOut || (projected !== null && projected >= cfg.warn_at) };
+      projected, day, runs_out_at: out !== null && out <= end ? new Date(out).toISOString() : null, ran_out: ranOut, warn: ranOut || (projected !== null && projected >= cfg.warn_at) };
     const gaps = [...new Set([...missing, ...(last?.missing || [])])];
     if (gaps.length) block.pace.missing = gaps;
   }

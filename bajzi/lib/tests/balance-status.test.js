@@ -165,6 +165,76 @@ test('snapshot: one walk for every provider, each block equal to a report that s
   }
   assert.equal(one.blocks.glm.limit_events[0].window, '5h');
   assert.deepEqual(one.blocks.glm.users.map(u => u.project), ['demo']);
+  // The same report built from one separate scan per provider, as before this change: text, numbers and blocks are equal.
+  const scan = require('../balance-scan').scan;
+  t.mock.method(balance, 'accountScans', (c, windows) => Promise.all(windows.map(w => scan({ roots: balance.roots(c), since: w.since, until: w.until, measure_start: Date.parse(c.measure_start) }))));
+  assert.deepStrictEqual(one, await snapshot(cfg, now, now, false, merged));
+});
+
+test('a failed assessment is a plain sentence in the card language; the technical reason stays in the report', async t => {
+  const { opts, cards, read, write, cfg } = fixture(t);
+  write('balance.json', { ...cfg, card_language: 'hu' });
+  await run('weekly', { ...opts, runner: async () => { throw Error('private details'); } });
+  const [c] = cards(), question = c.question.split('\n\n').at(-3);   // after the missing computers, before what an answer does
+  assert.equal(question, 'Ez héten nincs rövid értékelés a számokról.');
+  assert.doesNotMatch(c.question, /assessment unavailable|private details/);
+  assert.match(read('routing-status.md'), /\nassessment unavailable \(cli failed\)\n/);
+  assert.doesNotMatch(read('routing-status.md'), /private details/);
+});
+
+test('a status job releases only its own run lock', async t => {
+  const { f, opts, cards } = fixture(t), lock = f('balance-run.lock');
+  opts.runner = async () => {   // while the job runs, another process replaces its claim with a newer one
+    fs.unlinkSync(lock);
+    fs.writeFileSync(lock, 'newer claim', { flag: 'wx' });
+    return { stdout };
+  };
+  await run('weekly', opts);
+  assert.equal(fs.readFileSync(lock, 'utf8'), 'newer claim');
+  assert.equal(cards().length, 1);
+});
+
+test('the weekly card names a missing computer once, with the day its data is missing since', async t => {
+  const said = {
+    en: ['Data is missing from the VM since Monday, 14 December. The real use may therefore be higher.',
+      'Data is missing from these computers: Windows, and from the VM since Monday, 14 December. The real use may therefore be higher.'],
+    hu: ['A VM-ről hétfő, december 14. óta hiányoznak az adatok. A valós használat ezért magasabb lehet.',
+      'Hiányoznak az adatok ezekről a gépekről: Windows. A VM-ről hétfő, december 14. óta hiányoznak az adatok. A valós használat ezért magasabb lehet.'],
+  };
+  for (const language of ['en', 'hu']) {
+    const fx = fixture(t), { f, opts, write, cards } = fx, label = `${language}: `;
+    t.mock.method(os, 'hostname', () => host);
+    await stores(fx, 0);
+    // No VM data at all, the measurement started before every period: each provider's gap starts on its own Monday or Friday.
+    fs.rmSync(path.join(f('balance'), '.sync-' + host, Buffer.from('source').toString('hex')), { recursive: true, force: true });
+    write('balance.json', { ...balance.config(), card_language: language, measure_start: '2026-12-10T00:00:00Z' });
+    await run('weekly', opts);
+    const first = cards()[0].question;
+    assert.equal(first.split('\n\n')[2], said[language][0], label);
+    assert.equal(first.split('VM').length, 2, label + 'the VM is named once');
+    assert.doesNotMatch(first, /\d{4}-\d\d-\d\d/);
+    fs.rmdirSync(f('extra'));
+    write('balance-state.json', { warnings: {}, questions: {}, pending: {} });
+    await run('weekly', { ...opts, now: now + hour });
+    assert.equal(cards()[0].question.split('\n\n')[2], said[language][1], label + 'with a transcript store');
+  }
+});
+
+test('an answer on a Hungarian card: the article "a" is not a Yes', async t => {
+  const { opts, cards, write, read, cfg } = fixture(t);
+  write('balance.json', { ...cfg, card_language: 'hu' });
+  await run('weekly', opts);
+  const id = cards()[0].id;
+  write('items', { [id]: { status: 'answered', answer: 'A glm 40, a gpt 90' } });
+  await run('check', { ...opts, now: now + hour });
+  assert.deepEqual(JSON.parse(read('meter-readings.json')).map(r => [r.provider, r.pct]), [['glm', 40], ['gpt', 90]]);
+  assert.doesNotMatch(read('routing-status.md'), new RegExp(`${id}: (Yes|No)`));
+  // A bare letter is still the option, and so is the letter the panel records.
+  write('balance-state.json', { warnings: {}, questions: {}, pending: {} });
+  await run('weekly', { ...opts, now: now + 2 * hour });
+  write('items', { [id]: { status: 'answered', answer: 'A' } });
+  await run('check', { ...opts, now: now + 3 * hour });
+  assert.match(read('routing-status.md'), new RegExp(`${id}: Yes`));
 });
 
 test('a status job that hangs is ended by the time limit', t => {
@@ -255,35 +325,67 @@ test('a decision survives repeated rewrites of an existing pending check section
 });
 
 const FORBIDDEN = /meter|pace|reference|headless-main|projection|\bnull\b|\bNaN\b|\bundefined\b|\d{4}-\d\d-\d\dT/i;   // the report's words never reach a card
-test('a provider paragraph says only what is known, in both languages', t => {
-  const since = Date.parse('2026-12-18T12:00Z'), span = { since, closed: false };
-  const block = (pace = {}, events = [], users = []) => ({ pace: { reset: '2026-12-25T12:00:00.000Z', meter: null, projected: null, day: null, ...pace }, limit_events: events, users });
+const PREDICTION = /expected to reach|At this rate|várhatóan|Ezzel a tempóval/;   // a future-tense rate sentence
+const iso = t => new Date(t).toISOString();
+// A provider paragraph in plain words, both languages from one table: the provider, its period, the report time, its
+// pace, and what is said. Only what is known is said, and a rate sentence only while the period is still running.
+test('a provider paragraph says only what is known, in both languages, and predicts only while the period runs', t => {
+  const period = (since, end, closed = false) => ({ since: Date.parse(since), end: Date.parse(end), closed });
+  const claude = period('2026-12-18T12:00Z', '2026-12-25T12:00Z'), gpt = period('2026-12-14T21:40Z', '2026-12-21T21:40Z');
+  // The spring clock-change week: Friday 13:00 to Friday 13:00 is 167 hours.
+  const spring = period('2027-03-26T12:00Z', '2027-04-02T11:00Z'), monday = Date.parse('2026-12-21T15:00Z');
   const users = ['alpha', 'beta', 'gamma', 'delta'].map((project, k) => ({ project, tokens: { input: 40 - 10 * k, output: 0, cache_write: 0 } }));
-  const limits = [{ window: '5h' }, { window: '5h' }, { window: 'period' }];
-  const said = {
-    en: [
-      ['claude', block(), 'Claude: how much is left is not known. It resets on Friday, 25 December at 13:00.'],
-      ['claude', block({ meter: 31.4, projected: 44.49, day: 24 }), 'Claude: 31% of the weekly allowance is used. It is expected to reach 44% by the reset. At this rate it lasts until the reset. It resets on Friday, 25 December at 13:00.'],
-      ['glm', block({ meter: 60, projected: 150.2, day: 3 }), 'GLM: 60% of the weekly allowance is used. It is expected to reach 150% by the reset. At this rate it runs out on day 3 of the period (Sunday, 20 December), before the reset. It resets on Friday, 25 December at 13:00.'],
-      ['gpt', block({ meter: 90 }, limits, users), 'GPT: 90% of the weekly allowance is used. It hit the 5-hour limit 2 times. The weekly allowance already ran out. It resets on Friday, 25 December at 13:00. Most used by: alpha, beta, gamma.'],
-      ['gpt', block({ projected: 120, day: 2 }, [{ window: 'period' }]), 'GPT: how much is left is not known. It is expected to reach 120% by the reset. The weekly allowance already ran out. It resets on Friday, 25 December at 13:00.'],
-    ],
-    hu: [
-      ['claude', block(), 'Claude: nem ismert, mennyi keret maradt. A keret újra teljes lesz péntek, december 25., 13:00-kor.'],
-      ['claude', block({ meter: 31.4, projected: 44.49, day: 24 }), 'Claude: a heti keret 31%-a fogyott el. Visszaálláskor várhatóan 44% lesz. Ezzel a tempóval kitart a visszaállásig. A keret újra teljes lesz péntek, december 25., 13:00-kor.'],
-      ['glm', block({ meter: 60, projected: 150.2, day: 3 }), 'GLM: a heti keret 60%-a fogyott el. Visszaálláskor várhatóan 150% lesz. Ezzel a tempóval a 3. napon (vasárnap, december 20.) elfogy, a visszaállás előtt. A keret újra teljes lesz péntek, december 25., 13:00-kor.'],
-      ['gpt', block({ meter: 90 }, limits, users), 'GPT: a heti keret 90%-a fogyott el. 2 alkalommal érte el az 5 órás limitet. A heti keret már elfogyott. A keret újra teljes lesz péntek, december 25., 13:00-kor. Legtöbbet használt projektek: alpha, beta, gamma.'],
-      ['gpt', block({ projected: 120, day: 2 }, [{ window: 'period' }]), 'GPT: nem ismert, mennyi keret maradt. Visszaálláskor várhatóan 120% lesz. A heti keret már elfogyott. A keret újra teljes lesz péntek, december 25., 13:00-kor.'],
-    ],
-  };
-  for (const language of ['en', 'hu']) for (const [p, b, text] of said[language]) {
-    const out = providerText({ card_language: language }, p, b, span);
-    assert.equal(out, text, `${language} ${p}`);
-    assert.doesNotMatch(out, FORBIDDEN, `${language} ${p}`);
+  const limits = [{ window: '5h' }, { window: '5h' }, { window: 'period' }], week = [{ window: 'period' }];
+  const rows = [
+    { p: 'claude', w: claude,
+      en: 'Claude: how much is left is not known. It resets on Friday, 25 December at 13:00.',
+      hu: 'Claude: nem ismert, mennyi keret maradt. A keret újra teljes lesz péntek, december 25., 13:00-kor.' },
+    { p: 'claude', w: claude, pace: { meter: 31.4, projected: 44.49, day: 24 },
+      en: 'Claude: 31% of the weekly allowance is used. It is expected to reach 44% by the reset. At this rate it lasts until the reset. It resets on Friday, 25 December at 13:00.',
+      hu: 'Claude: a heti keret 31%-a fogyott el. Visszaálláskor várhatóan 44% lesz felhasználva. Ezzel a tempóval kitart a visszaállásig. A keret újra teljes lesz péntek, december 25., 13:00-kor.' },
+    { p: 'gpt', w: gpt, at: Date.parse('2026-12-15T12:00Z'), pace: { meter: 60, projected: 150.2, day: 5, runs_out_at: '2026-12-19T11:00:00.000Z' },
+      en: 'GPT: 60% of the weekly allowance is used. It is expected to reach 150% by the reset. At this rate it runs out on day 5 of the period (Saturday, 19 December), before the reset. It resets on Monday, 21 December at 22:40.',
+      hu: 'GPT: a heti keret 60%-a fogyott el. Visszaálláskor várhatóan 150% lesz felhasználva. Ezzel a tempóval az 5. napon (szombat, december 19.) elfogy, a visszaállás előtt. A keret újra teljes lesz hétfő, december 21., 22:40-kor.' },
+    // Day 2 of a period that starts Monday 22:40 runs to Wednesday 22:40: a run-out at Wednesday noon is on Wednesday.
+    { p: 'gpt', w: gpt, at: Date.parse('2026-12-15T12:00Z'), pace: { meter: 60, projected: 150.2, day: 2, runs_out_at: '2026-12-16T11:00:00.000Z' },
+      en: 'GPT: 60% of the weekly allowance is used. It is expected to reach 150% by the reset. At this rate it runs out on day 2 of the period (Wednesday, 16 December), before the reset. It resets on Monday, 21 December at 22:40.',
+      hu: 'GPT: a heti keret 60%-a fogyott el. Visszaálláskor várhatóan 150% lesz felhasználva. Ezzel a tempóval a 2. napon (szerda, december 16.) elfogy, a visszaállás előtt. A keret újra teljes lesz hétfő, december 21., 22:40-kor.' },
+    { p: 'claude', w: spring, at: Date.parse('2027-03-30T12:00Z'), pace: { meter: 80, projected: 110, day: 7, runs_out_at: '2027-04-01T20:00:00.000Z' },
+      en: 'Claude: 80% of the weekly allowance is used. It is expected to reach 110% by the reset. At this rate it runs out on day 7 of the period (Thursday, 1 April), before the reset. It resets on Friday, 2 April at 13:00.',
+      hu: 'Claude: a heti keret 80%-a fogyott el. Visszaálláskor várhatóan 110% lesz felhasználva. Ezzel a tempóval a 7. napon (csütörtök, április 1.) elfogy, a visszaállás előtt. A keret újra teljes lesz péntek, április 2., 13:00-kor.' },
+    { p: 'gpt', w: gpt, pace: { meter: 90 }, events: limits, users,
+      en: 'GPT: 90% of the weekly allowance is used. It hit the 5-hour limit 2 times. The weekly allowance already ran out. It resets on Monday, 21 December at 22:40. Most used by: alpha, beta, gamma.',
+      hu: 'GPT: a heti keret 90%-a fogyott el. 2 alkalommal érte el az 5 órás limitet. A heti keret már elfogyott. A keret újra teljes lesz hétfő, december 21., 22:40-kor. Legtöbbet használó projektek: alpha, beta, gamma.' },
+    { p: 'gpt', w: gpt, events: week,
+      en: 'GPT: how much is left is not known. The weekly allowance already ran out. It resets on Monday, 21 December at 22:40.',
+      hu: 'GPT: nem ismert, mennyi keret maradt. A heti keret már elfogyott. A keret újra teljes lesz hétfő, december 21., 22:40-kor.' },
+    // The period is over: what was used and when it reset, nothing about a rate.
+    { p: 'claude', w: { ...claude, closed: true }, pace: { meter: 31, projected: 44, day: 24 },
+      en: 'Claude: 31% of the weekly allowance is used. It reset on Friday, 25 December at 13:00.',
+      hu: 'Claude: a heti keret 31%-a fogyott el. A keret péntek, december 25., 13:00-kor lett újra teljes.' },
+    { p: 'claude', w: { ...claude, closed: true },
+      en: 'Claude: how much is left is not known. It reset on Friday, 25 December at 13:00.',
+      hu: 'Claude: nem ismert, mennyi keret maradt. A keret péntek, december 25., 13:00-kor lett újra teljes.' },
+    // Used up without a limit event, and a run-out that the numbers put in the past: no future-tense prediction.
+    { p: 'gpt', w: gpt, pace: { meter: 100, projected: 150, day: 2, runs_out_at: '2026-12-16T11:00:00.000Z' }, past: true,
+      en: 'GPT: 100% of the weekly allowance is used. The weekly allowance already ran out. It resets on Monday, 21 December at 22:40.',
+      hu: 'GPT: a heti keret 100%-a fogyott el. A heti keret már elfogyott. A keret újra teljes lesz hétfő, december 21., 22:40-kor.' },
+    { p: 'gpt', w: gpt, pace: { meter: 60, projected: 150.2, day: 5, runs_out_at: '2026-12-19T11:00:00.000Z' }, past: true,
+      en: 'GPT: 60% of the weekly allowance is used. At the measured rate it would have run out by now. It resets on Monday, 21 December at 22:40.',
+      hu: 'GPT: a heti keret 60%-a fogyott el. A mért tempó alapján a keretnek már el kellett volna fogynia. A keret újra teljes lesz hétfő, december 21., 22:40-kor.' },
+  ];
+  for (const { p, w, pace = {}, events = [], users: u = [], at = monday, en, hu, past } of rows) {
+    const b = { pace: { meter: null, projected: null, day: null, ran_out: false, ...pace, reset: iso(w.end) }, limit_events: events, users: u };
+    for (const [language, text] of [['en', en], ['hu', hu]]) {
+      const out = providerText({ card_language: language }, p, b, w, at);
+      assert.equal(out, text, `${language} ${p}`);
+      assert.doesNotMatch(out, FORBIDDEN, `${language} ${p}`);
+      if (w.closed || past || pace.meter >= 100) assert.doesNotMatch(out, PREDICTION, `${language} ${p}: no prediction`);
+    }
   }
-  // A period that is over has a past reset; a provider without a display name keeps its key; any other language is English.
-  assert.equal(providerText({ card_language: 'en' }, 'glm', block(), { since, closed: true }), 'GLM: how much is left is not known. It reset on Friday, 25 December at 13:00.');
-  assert.equal(providerText({ card_language: 'fr' }, 'kimi', block(), span), 'kimi: how much is left is not known. It resets on Friday, 25 December at 13:00.');
+  // A provider without a display name keeps its key; any other language is English.
+  const b = { pace: { reset: iso(claude.end) }, limit_events: [], users: [] };
+  assert.equal(providerText({ card_language: 'fr' }, 'kimi', b, claude, monday), 'kimi: how much is left is not known. It resets on Friday, 25 December at 13:00.');
 });
 
 const ASSESSMENT = 'Usage is low. Nothing ran out. Keep routing unchanged?';
@@ -316,9 +418,9 @@ test('cards a person understands, in the card language; answers given on them st
       claude: 'Claude: 31% of the weekly allowance is used. It is expected to reach 44% by the reset. At this rate it lasts until the reset. It resets on Friday, 25 December at 13:00.',
       gpt: 'GPT: how much is left is not known. It resets on Monday, 21 December at 22:40.',
       gptLater: 'GPT: 90% of the weekly allowance is used. It resets on Monday, 21 December at 22:40.',   // after the answered reading
-      glm: ['GLM: 40% of the weekly allowance is used. It is expected to reach 330% by the reset. It hit the 5-hour limit 1 time. The weekly allowance already ran out. It resets on Monday, 21 December at 20:41.',
+      glm: ['GLM: 40% of the weekly allowance is used. It hit the 5-hour limit 1 time. The weekly allowance already ran out. It resets on Monday, 21 December at 20:41.',
             'GLM: 40% of the weekly allowance is used. It hit the 5-hour limit 1 time. The weekly allowance already ran out. It resets on Monday, 21 December at 20:41.'],
-      top: 'Most used by: alpha, beta.', missing: 'Data is missing from these computers: Windows, VM (Monday, 21 December). The real use may therefore be higher.',
+      top: 'Most used by: alpha, beta.', missing: 'Data is missing from these computers: Windows, extra store 2, and from the VM since Monday, 21 December. The real use may therefore be higher.',
       note: 'The answer is only written down: Yes or No switches nothing by itself, and answering is optional.',
       hint: "To add exact percentages, look up on the provider's own page how much of the weekly allowance is already used (glm, gpt), and write it in the answer like this: glm 40 gpt 90. The number is the percent of the weekly allowance already used.",
       warn: 'GLM: the weekly allowance may run out', info: 'This is information only; no answer is needed.',
@@ -326,14 +428,15 @@ test('cards a person understands, in the card language; answers given on them st
     hu: {
       title: 'Heti használati összesítő', options: ['Igen, egyetértek (csak feljegyzem)', 'Nem (csak feljegyzem)'], why: 'A választ csak feljegyezzük; magától semmi nem változik.',
       intro: 'Ez a heti használati összesítő. Csak beszámol, semmit nem változtat.',
-      claude: 'Claude: a heti keret 31%-a fogyott el. Visszaálláskor várhatóan 44% lesz. Ezzel a tempóval kitart a visszaállásig. A keret újra teljes lesz péntek, december 25., 13:00-kor.',
+      claude: 'Claude: a heti keret 31%-a fogyott el. Visszaálláskor várhatóan 44% lesz felhasználva. Ezzel a tempóval kitart a visszaállásig. A keret újra teljes lesz péntek, december 25., 13:00-kor.',
       gpt: 'GPT: nem ismert, mennyi keret maradt. A keret újra teljes lesz hétfő, december 21., 22:40-kor.',
       gptLater: 'GPT: a heti keret 90%-a fogyott el. A keret újra teljes lesz hétfő, december 21., 22:40-kor.',
-      glm: ['GLM: a heti keret 40%-a fogyott el. Visszaálláskor várhatóan 330% lesz. 1 alkalommal érte el az 5 órás limitet. A heti keret már elfogyott. A keret újra teljes lesz hétfő, december 21., 20:41-kor.',
+      glm: ['GLM: a heti keret 40%-a fogyott el. 1 alkalommal érte el az 5 órás limitet. A heti keret már elfogyott. A keret újra teljes lesz hétfő, december 21., 20:41-kor.',
             'GLM: a heti keret 40%-a fogyott el. 1 alkalommal érte el az 5 órás limitet. A heti keret már elfogyott. A keret újra teljes lesz hétfő, december 21., 20:41-kor.'],
-      top: 'Legtöbbet használt projektek: alpha, beta.', missing: 'Hiányzik az adat ezekről a gépekről: Windows, VM (hétfő, december 21.). A valós használat ezért magasabb lehet.',
-      note: 'A választ csak feljegyezzük: az Igen vagy Nem magától semmit nem kapcsol át, válaszolni nem kötelező.',
-      hint: 'Ha pontos százalékokat is megadna, a szolgáltató saját oldalán nézze meg, a heti keret mennyi fogyott el (glm, gpt), és írja a válaszba így: glm 40 gpt 90. A szám a már felhasznált heti keret százaléka.',
+      top: 'Legtöbbet használó projektek: alpha, beta.',
+      missing: 'Hiányoznak az adatok ezekről a gépekről: Windows, 2. további tároló. A VM-ről hétfő, december 21. óta hiányoznak az adatok. A valós használat ezért magasabb lehet.',
+      note: 'A választ csak feljegyezzük: az Igen vagy Nem válaszra magától semmi nem változik, válaszolni nem kötelező.',
+      hint: 'Ha pontos százalékokat is megadna, a szolgáltató saját oldalán nézze meg, a heti keretből mennyi fogyott el (glm, gpt), és írja a válaszba így: glm 40 gpt 90. A szám a már felhasznált heti keret százaléka.',
       warn: 'GLM: elfogyhat a heti keret', info: 'Ez csak tájékoztatás, válasz nem kell.',
     },
   };
@@ -347,10 +450,8 @@ test('cards a person understands, in the card language; answers given on them st
     // In this order: what it is, Claude, GPT, GLM, the assessment, what an answer does, how to give percentages.
     assert.deepEqual(parts.map((p, i) => (i === 1 ? p.split('\n') : p)), [T.intro, [T.claude, T.gpt, T.glm[0] + ' ' + T.top], ASSESSMENT, T.note, T.hint], label);
     assert.doesNotMatch(words(c), FORBIDDEN, label);
-    for (const [p, text] of [['glm', T.glm[0]], ['claude', T.claude]]) {   // the percentages are the technical report's own
-      const pace = Math.round(status.match(new RegExp(`## ${p}[\\s\\S]*?Pace: ([\\d.]+)%`))[1]);
-      assert.ok(text.includes(`${pace}%`), `${label}${p} ${pace}%`);
-    }
+    const pace = Math.round(status.match(/## claude[\s\S]*?Pace: ([\d.]+)%/)[1]);   // the percentage is the technical report's own
+    assert.ok(T.claude.includes(`${pace}%`), `${label}claude ${pace}%`);
     assert.match(opts.prompt, language === 'hu' ? /Írj magyarul\./ : /Write in English\./, label + 'assessment language');
     // An answer on the new card: the option text of the card language, percentages in the documented form.
     write('items', { [c.id]: { status: 'answered', answer: `${T.options[0]} glm 40 gpt 90` } });
@@ -360,9 +461,11 @@ test('cards a person understands, in the card language; answers given on them st
     const warning = cards().find(x => x.id !== c.id);
     assert.deepEqual([warning.kind, warning.title, warning.why], ['info', T.warn, T.info], label + 'warning');
     assert.ok(warning.question.endsWith(T.top) && !FORBIDDEN.test(words(warning)), label + 'warning body');
-    // A computer's data missing (the Windows store, today's VM day): said in words, and nothing is projected for GLM then.
+    // Computers with missing data (the Windows store, a second extra store that is not there, today's VM day): said in
+    // words, and nothing is projected for GLM then.
     fs.rmdirSync(f('extra'));
     fs.rmSync(path.join(f('balance'), '.sync-' + host, Buffer.from('source').toString('hex')), { recursive: true, force: true });
+    write('balance.json', { ...balance.config(), extra_roots: [f('extra'), f('extra2')] });
     write('balance-state.json', { warnings: {}, questions: {}, pending: {} });
     await run('weekly', { ...opts, now: now + 4 * hour });
     const again = cards().find(x => x.id === c.id).question.split('\n\n');

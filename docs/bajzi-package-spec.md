@@ -3195,6 +3195,7 @@ not opened. `since` and `until` bound the window (`until` exclusive, null = open
 starts the measured block; each takes a `Date`, a millisecond number or an ISO string, and an invalid one throws. A record
 counts once across all roots (key `requestId`, else `message.id`, else `uuid`). Times out are ISO-UTC. `missing_roots`
 counts roots that are not readable directories; `missing_indices` lists their zero-based positions without exposing paths.
+The `kimi` key, model IDs and limit wording below classify past usage only.
 
 **`scanWindows({ roots, windows })`** answers several windows (`{ since, until, measure_start }` each) from ONE walk of
 the roots, opened from the oldest `since`, and ONE read of each file. It returns one result per window, in their order,
@@ -3270,7 +3271,9 @@ current seven-day percentages only after six hours of samples. `worker --meter-r
 accepts `--at <ISO>` and `--asked <ISO>` and drops answers spanning a reset. Calibration divides input + output +
 cache writes by a rise of at least five points since the previous reading, measurement baseline or new period's
 zero. A valid reference carries across resets. Other providers extrapolate the measured window rate within the
-period, anchored at the latest reading or baseline. `ran out (period)` means **either** a period-wording limit event
+period, anchored at the latest reading or baseline. `pace.runs_out_at` is the moment the line reaches 100%, given
+only when that lies at or ahead of the reset (a week is 167 to 169 hours long, so it, not the day number, decides
+whether the allowance runs out early); the cards name the calendar day of that moment. `ran out (period)` means **either** a period-wording limit event
 **or** a meter reading at or above `warn_at` (default 90%). Both warn. A projection alone at or above that threshold
 warns without reporting exhaustion. Five-hour limits are counted separately.
 
@@ -3289,12 +3292,15 @@ and refuses the job. The child claims the UTC day exclusively per host before an
 `<date>.started` is the claim and `<date>.done` is written only after both day files and `collect` ended.
 `due()` is true while there is no `.done` and no `.started` less than an hour old: a claim that fresh is
 left alone because its run may still be going, an older one is taken over, so a run that throws or is
-killed is repeated after an hour and no day's summary is lost.
+killed is repeated after an hour. A day is never lost within a week: when a later run finds a local day
+file that is not final, at most seven days back, it finishes that day in the same walk. A day further back,
+or one that never got a file, stays as it is.
 `runDaily()` takes `balance-run.lock` first and holds it while it works. When a status job holds it, the
 daily returns without claiming the day, which therefore stays due. It makes ONE `scanWindows` call over
-yesterday's 24 hours and today's hours up to launch time, so every transcript is read once however many
-hours hold its records, then rewrites yesterday as final and snapshots today. The day files equal what one
-scan per hour writes. Each nonempty UTC hour has its own scanner provider blocks, so a reset or reading
+yesterday's 24 hours, today's hours up to launch time and those unfinished days, so every transcript is
+read once however many hours hold its records, then writes the unfinished days, rewrites yesterday as final
+and snapshots today. The day files equal what one scan per hour writes. Each nonempty UTC hour has its own
+scanner provider blocks, so a reset or reading
 can split a day at hour granularity. The one walk covers the default projects store and `extra_roots`
 together for request deduplication. Only counts, model IDs, estimated kinds, agent types, project basenames
 from record `cwd`, structured limit events and refusals are serialized, not prompts, raw errors, paths,
@@ -3322,7 +3328,9 @@ elsewhere it prints a `CRON_TZ` crontab. Only the exact `primary_host` runs eith
 the daily sync, even if sync was already done. An exclusive `balance-run.lock` (`takeLock` in
 `balance-sync.js`, one implementation shared with the day claim) expires after one hour: a claim that old
 is moved aside under a name of the taker, so of two takers only one gets it, and is put back untouched
-when a newer claim replaced it meanwhile, so a live claim is never deleted. The `--daily` child runs the
+when a newer claim replaced it meanwhile, so a live claim is never deleted. A job lets go with `release`
+and only while the lock still holds its own claim, so a lock that another job took over meanwhile stays.
+The `--daily` child runs the
 daily first and the status jobs after it, each with its own lock, so they never block each other.
 Every job, the daily and each status run, ends the whole process with a failure after 20 minutes
 (`BAJZI_BALANCE_LIMIT_MS` overrides it for tests): a ref-less timer, cleared when the job ends, so a job
@@ -3338,7 +3346,7 @@ text. The prompt asks for the card language and for a reader who is not technica
 token counts, what the numbers mean in practice, then exactly one yes/no question on its own line that says
 concretely what would change and why. It explains that zero measured usage
 is not missing tracking. The check accepts 2–8 sentence ends (`.` or `!`) and exactly one closing `?`.
-Otherwise the numbers remain with `assessment unavailable (<reason>)`: `timeout` (90-second kill),
+Otherwise the numbers remain in `routing-status.md` with `assessment unavailable (<reason>)`: `timeout` (90-second kill),
 `cli failed`, `empty`, `format: <n> sentences` or `format: question`. Pace lines distinguish
 `no reference yet` from `no projection yet` when a reference exists but the projection is suppressed.
 Weekly also atomically trims meter history to 60 days.
@@ -3350,25 +3358,32 @@ named Claude, GPT and GLM, in that order. The weekly card has the title "Weekly 
 használati összesítő" and the options "Yes, I agree (only noted)" / "Igen, egyetértek (csak feljegyzem)"
 and "No (only noted)" / "Nem (csak feljegyzem)". It says, in this order: one sentence that this is the
 weekly usage summary, that it only reports and changed nothing; one short paragraph per provider with
-the percent of the weekly allowance used or that how much is left is not known, the expected percent at
-the reset, whether it lasts until the reset or runs out earlier and on which day of the period (not said
-once it ran out), the number of 5-hour limit hits, that it ran out when a period limit was hit, the reset
-time as weekday, date and HH:MM in the zone, and up to the three projects that used the most (names only,
-summed over kinds); which
-computers' data is missing and that the real use may therefore be higher; the assessment; that Yes or
-No is only written down, nothing switches by itself and answering is optional; and, when a percentage
-would help for a provider, where to look it up and how to write it, with the example `glm 40 gpt 90`
-(percent of the weekly allowance already used). A card carries no raw token sums, no ISO time and none
-of the technical terms of the report. A value that is unknown is not said: nothing prints as null, NaN
-or undefined, and no sentence is left empty.
+the percent of the weekly allowance used or that how much is left is not known, then, only while the
+period is still running and nothing ran out, the expected percent at the reset and whether it lasts until
+the reset or runs out earlier, with the weekday and date of the run-out; the number of 5-hour limit hits;
+that it already ran out when a period limit was hit or the used percent is 100; the reset time as weekday,
+date and HH:MM in the zone, in the past tense over a period that is over; and up to the three projects
+that used the most (names only, summed over kinds). When the numbers put the run-out in the past, the card
+says that at the measured rate it would have run out by now, and predicts nothing. Over a period that is
+over nothing is predicted either. Next come which computers' data is missing, each named once in words (the
+VM with the earliest day its data is missing since, an absent extra store as "extra store N" / "N. további
+tároló", never a configuration name) and that the real use may therefore be higher; the assessment, or a
+plain sentence from the table when the assessment failed (the technical reason stays in the report); that
+Yes or No is only written down, nothing switches by itself and answering is optional; and, when a
+percentage would help for a provider, where to look it up and how to write it, with the example
+`glm 40 gpt 90` (percent of the weekly allowance already used). A card carries no raw token sums, no ISO
+time and none of the technical terms of the report. A value that is unknown is not said: nothing prints as
+null, NaN or undefined, and no sentence is left empty.
 Checks issue separate info cards once per provider/reset, titled "<Provider>: the weekly allowance may
 run out" / "<Provider>: elfogyhat a heti keret", with the provider's paragraph as the body and a `why`
 saying that this is information and no answer is needed. Both card kinds use stable period and kind
 IDs, `source.label` = `routing-balance`, and same-directory temp + rename into `card_spool_dir/<id>.json`.
 Failed deliveries retain local status, retry on later jobs and print a primary SessionStart notice.
 Jobs read `owner_items_path` by ID only when answered (`answer_option` and/or `answer`); parsed readings
-use the answer time and original `asked` for reset checks. Yes/no is read from a letter, from Yes/No or
-from the start of the option text in either language (Igen/Nem), and is recorded only in the status, never
+use the answer time and original `asked` for reset checks. Yes/no is read from the letter the panel
+records, from Yes/No or from the start of the option text in either language (Igen/Nem); on a Hungarian
+card a bare A/B is the option, but a leading "a" is the article and no answer ("A glm 40, a gpt 90" stores
+two readings and no decision). It is recorded only in the status, never
 applied to routing, mode or config. Weekly and check rewrites preserve decisions, including ones appended after
 the check marker.
 
@@ -3400,7 +3415,7 @@ root.
 |---|---|---|---|---|
 | `~/.claude/bajzi/balance/<host>-<YYYY-MM-DD>.json` | `balance-sync.js` | primary pull and `merge()` | `{host, date, final, missing, buckets}`; missing root indices and sparse UTC `{hour, providers}` buckets (§6.22) | same-directory temp + rename; next day finalizes yesterday |
 | `~/.claude/bajzi/balance/.sync-<host>/` | `balance-sync.js` | `due()`, `merge()` | daily `<date>.started` claim and `<date>.done` markers (§6.22), `status.json` with issues and missing-since dates, per-alias validated caches | local only; a claim is never deleted, one older than an hour is taken over; fresh transfer directories removed after use |
-| `~/.claude/bajzi/routing-status.md` | `balance-status.js` | owner and weekly card | subscription report, assessment and recorded decisions | atomic replacement |
+| `~/.claude/bajzi/routing-status.md` | `balance-status.js` | owner | technical subscription report, assessment and recorded decisions; no card carries it (§6.22) | atomic replacement |
 | `~/.claude/bajzi/balance-state.json` | `balance-status.js` | jobs and SessionStart | week, last check, warning IDs, unanswered question timestamps and pending spool requests | atomic replacement under run lock |
 | `~/.claude/bajzi/balance.json` | local settings | `balance.js` | optional JSON overrides for schedule, zone, measurement baseline, warning threshold, hosts, roots, card paths and the card language (`card_language`: `en` default, `hu`; anything else is English) | read only |
 | `~/.claude/bajzi/meter-readings.json` | `worker --meter-reading` | `balance.js` | array of `{provider, at, asked, pct, reference, missing?}` (epoch ms, tokens per point or null, optional missing stores) | atomic replacement |

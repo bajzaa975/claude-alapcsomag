@@ -25,7 +25,7 @@ function fixture(t) {
   const append = (f, obj) => fs.appendFileSync(f, JSON.stringify(obj) + '\n');
   const log = path.join(projects, 'test.jsonl');
   return {
-    sample: (at, pct) => append(path.join(dir, 'meter-history.jsonl'), { ts: at / 1000, seven_pct: pct, seven_reset: Date.parse('2026-12-18T14:00Z') / 1000 }),
+    sample: (at, pct, reset = Date.parse('2026-12-18T14:00Z') / 1000) => append(path.join(dir, 'meter-history.jsonl'), { ts: at / 1000, seven_pct: pct, seven_reset: reset }),
     usage(at, error = false, model = 'glm-5.4') {
       append(log, { type: 'assistant', timestamp: new Date(at).toISOString(), isApiErrorMessage: error,
         message: { model, content: [{ type: 'text', text: error ? '[1308][Usage limit reached for 5 hour.][abcdef]' : '' }],
@@ -87,6 +87,17 @@ test('missing stores suppress the projection but not the reference', () => {
   assert.doesNotMatch(text, /no reference yet/);
 });
 
+test('runs_out_at is the moment the line reaches 100%, on the clock-change week too; null without a run-out ahead', async t => {
+  const f = fixture(t), friday = Date.parse('2027-03-26T12:00Z'), end = Date.parse('2027-04-02T11:00Z');   // 167 hours
+  // 0.16 points an hour from 75.3: the line is at 75.78 four hours in and reaches 100 about 151 hours later, day 7.
+  f.sample(friday + hour, 75.3, end / 1000); f.sample(friday + 7 * hour, 76.26, end / 1000);
+  const pace = (await B.report({ since: friday, until: friday + 8 * hour })).providers.claude.pace;
+  const out = Date.parse(pace.runs_out_at);
+  assert.deepEqual([pace.day, out > friday + 6 * 24 * hour, out < end, pace.projected > 100, pace.ran_out], [7, true, true, true, false]);
+  assert.ok(Math.abs(pace.projected - (75.78 + 0.16 * (end - friday - 4 * hour) / hour)) < 0.01);
+  // A slower line never reaches 100 before the reset; a closed period has no run-out ahead either.  f.usage(start + hour);   // no reference yet: no line, so nothing to run out
+  assert.equal((await f.report(start + 4 * hour)).providers.glm.pace.runs_out_at, null);
+});
 test('a report given a ready scan of its window equals one that scans the window itself', async t => {
   const f = fixture(t), cfg = B.config(), scan = (w) => require('../balance-scan').scan({ roots: B.roots(cfg), ...w, measure_start: cfg.measure_start });
   f.usage(start + hour); f.usage(start + 3 * hour, true);

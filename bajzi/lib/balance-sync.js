@@ -91,10 +91,12 @@ const timeLimit = () => { const timer = setTimeout(() => process.exit(1), LIMIT_
 // Exclusive claim of `lock`, a small file that holds the claim time. A claim less than an hour old is left alone: its
 // process may still be running. An older one (that process died) is taken over: it is first moved aside under a name
 // of this process, so that of two takers only one gets it, and put back untouched when it turns out to be a new claim
-// that replaced the stale one in between.
+// that replaced the stale one in between. Returns the claim, the text written into the lock, with which `release` lets
+// go of it; false when another job holds the lock.
 function takeLock(lock) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    try { fs.writeFileSync(lock, String(Date.now()), { flag: 'wx' }); return true; }
+    const claim = String(Date.now());
+    try { fs.writeFileSync(lock, claim, { flag: 'wx' }); return claim; }
     catch (e) { if (e.code !== 'EEXIST') throw e; }
     try {
       const claim = fs.statSync(lock);
@@ -107,6 +109,15 @@ function takeLock(lock) {
     } catch (err) { if (err.code !== 'ENOENT') throw err; }   // released in between: one more try
   }
   return false;
+}
+// Lets go of a claim, and only of that one: a lock that another job took over meanwhile holds another text and stays.
+function release(lock, claim) {
+  try { if (fs.readFileSync(lock, 'utf8') === claim) fs.unlinkSync(lock); } catch { /* already gone */ }
+}
+
+// A local day file that says it is final. One that cannot be read is not finished: it is written again.
+function isFinal(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8'))?.final === true; } catch { return false; }
 }
 
 function parse(file, today) {
@@ -242,7 +253,8 @@ async function runDaily({ host = os.hostname(), now = Date.now(), exec = execFil
   const cfg = config();
   if (!ready(cfg, host)) return;
   const lock = path.join(path.dirname(dir()), 'balance-run.lock');   // the status jobs' run lock
-  if (!takeLock(lock)) return;   // a status job runs: the day is left unclaimed, so it stays due
+  const claim = takeLock(lock);
+  if (!claim) return;   // a status job runs: the day is left unclaimed, so it stays due
   const stop = timeLimit();
   try {
     mkdir(stateDir(host));
@@ -254,19 +266,31 @@ async function runDaily({ host = os.hostname(), now = Date.now(), exec = execFil
         fs.accessSync(root, fs.constants.R_OK | fs.constants.X_OK);
       } catch { missing.push(i); }
     }
-    // One walk across ALL roots and both days, yesterday whole and today up to now: a transcript copied between
-    // homes counts once, and is read once however many hours hold its records.
+    // Earlier local days that a run left unfinished (it died before writing them whole), at most a week back, are
+    // finished in the same walk. A day without a file stays as it is.
+    const open = [];
+    for (let k = 7; k >= 2; k--) {
+      const file = path.join(dir(), `${host}-${dateOf(start - k * DAY)}.json`);
+      if (fs.existsSync(file) && !isFinal(file)) open.push({ file, start: start - k * DAY });
+    }
+    // One walk across ALL roots and all these days: a transcript copied between homes counts once, and is read once
+    // however many hours hold its records.
     const days = [hours(start - DAY, start), hours(start, +now)];
-    const datas = await scanWindows({ roots: stores, windows: days.flat().map((w) => ({ ...w, measure_start: cfg.measure_start })) });
-    atomic(path.join(dir(), `${host}-${dateOf(start - DAY)}.json`), dayFile(host, start - DAY, start, missing, datas.slice(0, days[0].length)));
-    atomic(path.join(dir(), `${host}-${today}.json`), dayFile(host, start, +now, missing, datas.slice(days[0].length)));
+    const datas = await scanWindows({ roots: stores, windows: [...open.map(d => hours(d.start, d.start + DAY)), ...days].flat().map((w) => ({ ...w, measure_start: cfg.measure_start })) });
+    let at = 0;
+    for (const d of open) {
+      atomic(d.file, dayFile(host, d.start, d.start + DAY, missing, datas.slice(at, at + 24)));
+      at += 24;
+    }
+    atomic(path.join(dir(), `${host}-${dateOf(start - DAY)}.json`), dayFile(host, start - DAY, start, missing, datas.slice(at, at + days[0].length)));
+    atomic(path.join(dir(), `${host}-${today}.json`), dayFile(host, start, +now, missing, datas.slice(at + days[0].length)));
     const result = await collect(host, today, cfg, exec);
     fs.writeFileSync(finished(host, now), '', { flag: 'wx' });
     return result;
-  } finally { stop(); fs.rmSync(lock, { force: true }); }
+  } finally { stop(); release(lock, claim); }
 }
 async function merge({ host = os.hostname(), now = Date.now() } = {}) {
   const cfg = config();
   if (ready(cfg, host)) return collect(host, dateOf(now), cfg, null);
 }
-module.exports = { due, runDaily, merge, takeLock, timeLimit, dayFile, MAX_BYTES, MAX_FILES };
+module.exports = { due, runDaily, merge, takeLock, release, timeLimit, dayFile, MAX_BYTES, MAX_FILES };
