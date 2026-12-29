@@ -1545,7 +1545,8 @@ replaces the home dir, as everywhere in bajzi), created on first write; a reader
 `^[A-Za-z0-9_-]{1,128}$` (`SAFE_ID`), otherwise nothing is written. Whole-file writes are
 tmp-file (`wx`, random name) + rename; the `.jsonl` files are plain appends of one line. Every
 record carries `"v": 1`; `ts` is Unix seconds. The SessionStart hook prunes record files (the
-three kinds below, `<id>.tired` markers + stale tmp files, nothing else) whose mtime is older than 7 days.
+three kinds below), `<id>.tired`, `<id>.hb`, `review-<64 lowercase hex digits>` exemption markers
+and their stale tmp files, nothing else, when their mtime is older than 7 days.
 
 Autopilot marker: `<statusDir>/autopilot-<key>.json`, written by `autopilot-state.js on` and removed by `off`; key = `ORCH_BUS_PANE` when set, else the session id. `BAJZI_NIGHT_RUN=1` also counts as autopilot; a day-run does not. A marker whose `started` is unparsable or older than 24 hours (`MAX_AGE_MS` in `hooks/node/lib/autopilot.js`) counts as off, and the guard's deny reason names the absolute `autopilot-state.js off` command that clears it. `on` exits 1 and says the guard is not active when the marker cannot be written; `status` reports a stale marker as off.
 
@@ -2879,7 +2880,7 @@ on a sub-agent's call). `check(input, {env, home, now, tmpdir})` defaults to `pr
    value, else the first argument; no clear target = deny). A heredoc body is skipped (only its
    header line is scanned, so `cat <<EOF > src/x.js` is still a write) and quoted text is made
    inert, so a `glm -p <<'EOF'` brief or `git commit -m "a -> b"` holds no redirect. Reads, `git commit`, `glm` and
-   `worker --status`/`--usage` pass. `worker --use` and `--top` are owner-only even at L0. Match the first argument of a worker or router invocation, not path components or arguments to unrelated commands.
+   `worker --status`/`--usage` pass. `worker --use` and `--top` are owner-only even at L0. Match `--use`/`--top` immediately after the worker or router word even behind wrappers. Bare `use`/`top` require a command position. Quoted prose, echo output, path components and later arguments are not owner options.
    A target under `<project>/runtime/` passes, so a Claude session at L1-L3 writes
    briefs and test output there (GPT example outside L1): `cat > runtime/briefs/x.gpt.txt <<EOF`, `>>`, `tee`, a `2>&1`
    redirect, a `cp`/`mv` into it. The destination of a `cp`/`mv` that is the command word of its
@@ -3359,7 +3360,7 @@ root.
 | `~/.claude/cc-router.env` | the user, by hand; or the user running `<NIGHT_DIR>/set-zai-key.sh` (the night-run PHASE A key setup, rendered from `bajzi/skills/night-run/templates/set-zai-key.sh.tmpl`), which atomically replaces only the `ZAI_API_KEY` line (0600 temp file in `~/.claude`, then `mv -f`) and keeps every other line | `secret()` (`cc-router.js`), third after process env and `HKCU\Environment` | `KEY=VALUE` lines, optional `export`/quotes | keep `chmod 600`; the secret guard (§6.7) does not cover it |
 | `~/.claude/cc-router.log` (override `CC_ROUTER_LOG`) | `launchFields`/`appendLog` (`cc-router.js`) | `worker --log [n]`; the user | one line per launch: `<ISO> entry=<e> provider=<p> asked=<model\|-> model=<effective> headless\|interactive cwd=<cwd>`, with `gpt=off` on GLM launches when GPT is off, and one per child exit: the same fields plus `exit=<code> dur_ms=<n>`. A pre-spawn provider refusal writes only an exit line (`refused exit=75`, `76` or `77`) (never a command, a prompt or a key) | over 2 MiB renamed to `.log.1`, which the next rotation overwrites; a log failure never changes the launch's exit code |
 | `~/.claude/glm-peak-refusals.log` (override `CC_PEAK_LOG`) | `cc-router.js`, only on a peak refusal (exit 75) | `routing-counter.sh` peak block (`tail -n1`; a refusal < 600 s old excuses a Claude fallback) | `<ISO> entry=<name>` | no rotation, no cap (one line per refusal) |
-| `~/.claude/bajzi/sessions/review-<hash>` | `saver-guard.js` on exempt L2 Opus review | `routing-counter.sh` | Single-use exemption keyed by session and tool use id; consumed at PostToolUse. |
+| `<status dir>/review-<hash>` | `saver-guard.js` on exempt L2 Opus review | `routing-counter.sh` | Single-use exemption keyed by session and tool use id; consumed at PostToolUse or pruned after 7 days (§6.5). |
 | `~/.claude/bajzi/{glm,gpt}-limit.json` | `cc-router.js` only, on a failed launch with a matching quota response | provider state | Atomic `{until, reason, unknown}`; ISO UTC, window and unknown-reset flag. |
 | `~/.claude/bajzi/use`, `~/.claude/bajzi/top-projects` | Owner via hook or shell | provider state and project reviewer | Atomic first-line switch and repo list (§6.1). |
 

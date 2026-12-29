@@ -1941,6 +1941,21 @@ test('a link under runtime/briefs/ that points into the code (or nowhere yet) is
   }
 });
 
+test('wrappers cannot hide an owner option in the first argument, idle or at L2', () => {
+  for (const env of [{}, { CC_WORKER_MODE: 'glm' }]) {
+    const c = ctx(env);
+    for (const cmd of ['timeout 5 worker --use glm', 'nohup worker --use glm', 'time worker --top on',
+      'env -u X worker --use glm', 'cmd /c worker --use glm', 'timeout 5 node bin/cc-router.js --use glm',
+      'sudo -u user node --no-warnings "bin dir/cc-router.js" --top on', 'xargs ./worker.cmd --top',
+      'echo ok && setsid worker --use gpt', 'bash -c "nice worker --top on"']) isDeny(bash(c, cmd), cmd);
+    for (const cmd of ['git commit -m "allow worker --use glm"', "grep 'node bin/cc-router.js --top' notes",
+      `git commit -m "deny bash -c 'worker --use glm'"`, `grep 'example: cmd /c "worker --top"' notes`,
+      'worker --global --use glm', 'node bin/cc-router.js -p --top on', 'worker --use=glm',
+      'worker -top on', 'timeout 5 other-worker --use glm']) assert.strictEqual(bash(c, cmd), null, cmd);
+    isDeny(bash(c, 'x '.repeat(50000) + 'worker --top on'), 'long prefix');
+  }
+});
+
 test('owner commands require a command position and an actual option, even while idle', () => {
   for (const env of [{CC_WORKER_MODE:'claude'}, {}, {ANTHROPIC_BASE_URL:GLM_URL}, {CC_WORKER_MODE:'glm'}]) {
     const c = ctx(env);

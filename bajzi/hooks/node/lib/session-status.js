@@ -13,6 +13,8 @@ const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;                       // the same rule
 const NAME = /^[A-Za-z0-9_-]{1,128}(?:\.[a-z]+)+$/;
 // What prune may delete: the three record files, the `.tired` and `.hb` (saver-guard heartbeat) markers and a tmp file a killed writeJson left behind.
 const PRUNABLE = /^[A-Za-z0-9_-]{1,128}\.(?:tired|hb|event\.json|line\.json|artifacts\.jsonl)(?:\.\d+\.[0-9a-f]+\.tmp)?$/;
+// provider-use.reviewExemption writes a SHA-256 marker via a randomUUID temp file.
+const REVIEW_MARKER = /^review-[0-9a-f]{64}(?:\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp)?$/;
 
 function statusDir(env = process.env) {
   return env.BAJZI_STATUS_DIR || path.join(env.BAJZI_HOME || os.homedir(), '.claude', 'bajzi', 'sessions');
@@ -60,7 +62,7 @@ function prune(dir, maxAgeMs, nowMs) {
   let names;
   try { names = fs.readdirSync(dir); } catch { return 0; }
   for (const name of names) {
-    if (!PRUNABLE.test(name)) continue;
+    if (!PRUNABLE.test(name) && !REVIEW_MARKER.test(name)) continue;
     try {
       const p = path.join(dir, name);
       const st = fs.lstatSync(p);

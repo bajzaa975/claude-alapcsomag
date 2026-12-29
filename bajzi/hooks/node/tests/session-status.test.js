@@ -62,6 +62,26 @@ test('appendLine appends one JSON line per call; unsafe names and failures retur
   assert.equal(ss.appendLine(f, 's1.artifacts.jsonl', {}), false)
 })
 
+test('prune removes abandoned reviews after seven days but keeps fresh reviews and unrelated files', () => {
+  const { reviewExemption } = require('../lib/provider-use')
+  for (const env of [{}, { BAJZI_STATUS_DIR: tmp() }, { BAJZI_HOME: tmp() }]) {
+    const home = tmp(); const d = ss.statusDir({ BAJZI_HOME: home, ...env })
+    const old = { session_id: 's1', tool_use_id: 'old' }; const fresh = { ...old, tool_use_id: 'fresh' }
+    assert.ok(reviewExemption(home, old, true, env))
+    const marker = fs.readdirSync(d)[0]
+    const now = Date.now(); const t = (now - 8 * 86400e3) / 1000
+    const partial = `${marker}.${require('node:crypto').randomUUID()}.tmp`
+    const keep = ['review-notes', 'review-' + 'a'.repeat(63), `${marker}.tmp`, 's1.level', 's1.reviewer', 'autopilot-s1.json']
+    for (const n of [partial, ...keep]) fs.writeFileSync(path.join(d, n), '')
+    for (const n of [marker, partial, ...keep]) fs.utimesSync(path.join(d, n), t, t)
+    assert.ok(reviewExemption(home, fresh, true, env))
+    assert.equal(ss.prune(d, 7 * 86400e3, now), 2)
+    assert.equal(reviewExemption(home, old, false, env), false)
+    assert.ok(reviewExemption(home, fresh, false, env))
+    assert.deepEqual(fs.readdirSync(d).sort(), keep.sort())
+  }
+})
+
 test('prune touches only status-record names (never a foreign file) and never throws', () => {
   const d = tmp(); const now = Date.now(); const t = (now - 30 * 86400e3) / 1000
   const names = ['s1.event.json', 's1.line.json', 's1.artifacts.jsonl', 's1.event.json.123.abcdef012345.tmp', 's1.tired', 's1.hb', 'notes.txt', 'keep.json', 'sub']

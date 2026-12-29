@@ -121,11 +121,13 @@ function isTop(home,cwd,resolve = repo) {
   try { return list.size > 0 && list.has(resolve(cwd)); } catch { return false; }
 }
 // A foreground review can outlive the outage. Only its matching PostToolUse consumes the exemption.
-function reviewExemption(home, input, start) {
+function reviewExemption(home, input, start, env = process.env) {
   const {session_id:sid, tool_use_id:id} = input;
   if (!sid || !id) return false;
   const key = require('node:crypto').createHash('sha256').update(JSON.stringify([sid,id])).digest('hex');
-  const target = file(home, 'sessions/review-'+key);
+  // Match session-status.statusDir so SessionStart can prune interrupted dispatches.
+  const dir = env.BAJZI_STATUS_DIR || file(env.BAJZI_HOME || home, 'sessions');
+  const target = path.join(dir, 'review-'+key);
   try {
     if (start) atomic(target, 'opus\n');
     else fs.unlinkSync(target);
