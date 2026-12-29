@@ -1527,3 +1527,11 @@ test('real manifest settings_merge has no _note keys at any depth', () => {
   walk(JSON.parse(fs.readFileSync(REAL_MANIFEST, 'utf8')).settings_merge, '');
   assert.deepStrictEqual(bad, []);
 });
+
+test('L1 implementation and fix templates follow the GPT off override', () => {
+  for (const role of ['implement','fix']) {
+    const line = fs.readFileSync(path.join(__dirname,'../../mode/templates/dispatch-'+role+'.md'),'utf8').split('\n').find(l => l.startsWith('At L1'));
+    assert.match(line,/GPT (?:is )?off.*SAVER-USE\.md/i);
+    assert.doesNotMatch(line,/never GLM/i);
+  }
+});

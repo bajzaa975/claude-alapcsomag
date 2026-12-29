@@ -544,8 +544,8 @@ only where the `owner/name` value is wanted. There is no third spelling.
    that is not OK, verbatim>`: a missing STEP line counts as not OK, and `STEP 7: READ` or a
    `SMOKE_DUMMY` sighting means the GLM child can read secrets. A non-zero exit is a BLOCKER
    `GLM SMOKE FAILED: exit=<n>` plus the last lines of `glm-smoke.err`: exit 75 = the Z.ai
-   weekday peak-window refusal (76 quota or 77 owner: park, do not retry); (re-run outside 06:00-10:00 UTC = 14:00-18:00 UTC+8; `glm-smoke.err`
-   prints the local window), 78 = no API key (back to (b)), 124 =
+   weekday peak-window refusal (re-run outside 06:00-10:00 UTC = 14:00-18:00 UTC+8; `glm-smoke.err`
+   prints the local window); 76 = quota or 77 = owner switch (park, do not retry); 78 = no API key (back to (b)), 124 =
    the 25-minute timeout.
 
    **Cleanup, pass or fail.** The smoke commit is throwaway: never push the branch.

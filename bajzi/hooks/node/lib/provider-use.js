@@ -49,10 +49,13 @@ function parseReset(text, provider = 'glm') {
 const sane = (until, now) => until > now && until <= now + 8 * DAY;
 function quota(provider, line, now) {
   const code = /\[(\d+)\]\[/.exec(line)?.[1];
-  if (code && !['1308','1310'].includes(code)) return null;
+  // Z.ai numeric errors and GPT usage errors belong to different providers.
+  if (code && (provider !== 'glm' || !['1308','1310'].includes(code))) return null;
   const error = /API Error:|\b429\b|"(?:type|code)"\s*:\s*"usage_limit_reached"/i.test(line);
-  const glmReport = provider === 'glm' && code && (/^\s*\[13(?:08|10)\]\[/.test(line) || error);
-  if (!glmReport && !(error && /usage[ _-]limit[ _-](?:was )?(?:reached|exceeded)|(?:hit|reached|exceeded) (?:your |the )?.{0,32}(?:usage |quota )limit|(?:weekly|monthly) (?:usage )?limit/i.test(line))) return null;
+  if (code) {
+    if (!/^\s*\[13(?:08|10)\]\[/.test(line) && !error) return null;
+  } else if (!error || /"(?:type|code)"\s*:\s*"usage_limit_reached"/i.test(line) && provider !== 'gpt' ||
+      !/usage[ _-]limit[ _-](?:was )?(?:reached|exceeded)|(?:hit|reached|exceeded) (?:your |the )?.{0,32}(?:usage |quota )limit|(?:weekly|monthly) (?:usage )?limit/i.test(line)) return null;
   const reason = /monthly/i.test(line) ? 'monthly' : code === '1310' || /weekly|7[- ]day/i.test(line) ? '7d'
     : code === '1308' || /5[- ]hour/i.test(line) ? '5h' : 'limit';
   const reset = parseReset(line, provider);
@@ -76,7 +79,8 @@ function effective(home, now = Date.now(), skipPeak = false, reported = {}) {
   const outages = {glm:reported.glm || outage(home,'glm',now), gpt:reported.gpt || outage(home,'gpt',now)};
   const peak = !skipPeak && peakStatus(now).inPeak ? {reason:'peak',until:new Date(Math.floor(now/DAY)*DAY+36000000).toISOString()} : null;
   const off = {};
-  for (const p of providers) off[p] = choice !== 'both' && choice !== p ? {reason:'you'} : (p === 'glm' && peak) || outages[p];
+  for (const p of providers) off[p] = choice !== 'both' && choice !== p ? {reason:'you'} : outages[p];
+  if (peak && off.glm?.reason !== 'you' && (!off.glm || instant(peak.until) >= instant(off.glm.until))) off.glm = peak;
   const only = off.gpt ? (off.glm ? 'none' : 'glm') : off.glm ? 'gpt' : 'both';
   return {choice,outages,off,peak,only,now};
 }
@@ -101,17 +105,32 @@ function repo(cwd) {
   if (!cwd) return '';
   try {
     const common = execFileSync('git',['rev-parse','--path-format=absolute','--git-common-dir'],
-      {cwd,encoding:'utf8',timeout:500,stdio:['ignore','pipe','ignore']}).trimEnd();
+      {cwd,encoding:'utf8',timeout:3000,killSignal:'SIGKILL',windowsHide:true,env:{...process.env,LC_ALL:'C'},stdio:['ignore','pipe','pipe']}).trimEnd();
     return path.basename(common) === '.git' ? path.dirname(fs.realpathSync.native(common)) : '';
-  } catch { return ''; }
+  } catch (e) {
+    if (e.status === 128 && /not a git repository/i.test(e.stderr)) return '';
+    throw e;
+  }
 }
 function projects(home) {
   const entries = read(file(home,'top-projects')).split(/\r?\n/);
   return new Set(entries.filter(s=>path.isAbsolute(s) && !/[\x00-\x1f]/.test(s) && path.normalize(s) === s));
 }
-function isTop(home,cwd) {
+function isTop(home,cwd,resolve = repo) {
   const list = projects(home);
-  return list.size > 0 && list.has(repo(cwd));
+  try { return list.size > 0 && list.has(resolve(cwd)); } catch { return false; }
+}
+// A foreground review can outlive the outage. Only its matching PostToolUse consumes the exemption.
+function reviewExemption(home, input, start) {
+  const {session_id:sid, tool_use_id:id} = input;
+  if (!sid || !id) return false;
+  const key = require('node:crypto').createHash('sha256').update(JSON.stringify([sid,id])).digest('hex');
+  const target = file(home, 'sessions/review-'+key);
+  try {
+    if (start) atomic(target, 'opus\n');
+    else fs.unlinkSync(target);
+    return true;
+  } catch { return false; }   // measurement must never change a guard decision
 }
 function reviewer(home,cwd) {
   return 'bajzi:reviewer, model '+(isTop(home,cwd) ? 'opus, effort high' : 'sonnet, effort xhigh');
@@ -123,7 +142,8 @@ function command(name,args,home,cwd,now) {
     if (args.length && (args.length !== 1 || !['on','off'].includes(v))) return 'usage: /bajzi:top [on|off]';
     const set = projects(home);
     if (v) {
-      const root = repo(cwd);
+      let root;
+      try { root = repo(cwd); } catch { return 'refused: git failed to resolve the project repository.'; }
       if (!root || /[\r\n]/.test(root)) return 'refused: run this in the project repository.';
       if (v === 'on') set.add(root); else set.delete(root);
       atomic(file(home,'top-projects'),Array.from(set,s=>s+'\n').join(''));
@@ -155,4 +175,4 @@ if (require.main === module) {
   const clock = Date.parse(process.env.CC_ROUTER_NOW);
   process.stdout.write(session(os.homedir(),cwd,level,mdir,Number.isFinite(clock) ? clock : Date.now()));
 }
-module.exports = {peakStatus, parseReset, quota, record, effective, labels, localTime, command, reviewer, isTop, park};
+module.exports = {peakStatus, parseReset, quota, record, effective, labels, localTime, command, reviewer, isTop, repo, reviewExemption, park};

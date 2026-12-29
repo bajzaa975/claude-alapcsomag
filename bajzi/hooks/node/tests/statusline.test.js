@@ -78,7 +78,8 @@ test('GLM share is shown only at L2-L3, from a fresh cache', () => {
   assert.strictEqual(l0, 'L0');
 });
 
-test('GLM share: a cache refreshed from a zero-total worker run shows GLM 0% with no ! marker; the cache holds ts and pct only', () => {
+test('GLM share: a cache refreshed from a zero-total worker run shows GLM 0% with no ! marker; the cache holds ts and pct only', t => {
+  t.mock.method(Date, 'now', () => NIGHT);
   const home = tmpDir('bajzi-h-');
   const dir = tmpDir('bajzi-w-');
   const fake = path.join(dir, 'fake-worker.js');
@@ -86,8 +87,7 @@ test('GLM share: a cache refreshed from a zero-total worker run shows GLM 0% wit
   parts.refreshGlm(parts.glmCachePath(home), Object.assign({}, process.env, { BAJZI_WORKER_CMD: `"${process.execPath}" "${fake}"` }));
   assert.deepStrictEqual(Object.keys(JSON.parse(fs.readFileSync(parts.glmCachePath(home), 'utf8'))).sort(), ['pct', 'ts']);   // no target flag is cached
   const cwd = tmpDir('bajzi-nr-');
-  // real clock (the refreshed cache must be fresh); drop the peak part, which depends on the time of day
-  const r = () => strip(render({ workspace: { current_dir: cwd } }, { env: { CC_WORKER_MODE: 'glm' }, home, nowMs: Date.now() })).replace(/ · peak .*$/, '');
+  const r = () => strip(render({ workspace: { current_dir: cwd } }, { env: { CC_WORKER_MODE: 'glm' }, home, nowMs: NIGHT }));
   assert.strictEqual(r(), 'L2 (Opt.) · GPT on · GLM on \u00b7 GLM 0%');
   fs.writeFileSync(parts.glmCachePath(home), JSON.stringify({ ts: Date.now(), pct: 0, ['below' + '_target']: true }));   // written by an older version: the flag is ignored
   assert.strictEqual(r(), 'L2 (Opt.) · GPT on · GLM on \u00b7 GLM 0%');
@@ -699,4 +699,19 @@ test('effective window: capped at the model maximum', () => {
 test('effective window: insufficient usage omits denominator and record key', () => {
   for (const p of [9, undefined, null, NaN, Infinity]) checkWindow(windowInput(36000, p), null);
   for (const t of [undefined, 0]) checkWindow(windowInput(t, 42), null);
+});
+
+test('top project root lookup is cached for five seconds across renders', {skip:process.platform==='win32'}, t => {
+  const home = tmpDir('bajzi-h-'), cwd = tmpDir('bajzi-cwd-');
+  const dir = path.join(home,'.claude','bajzi');
+  fs.mkdirSync(dir,{recursive:true}); fs.mkdirSync(path.join(cwd,'.git'));
+  fs.writeFileSync(path.join(dir,'top-projects'),cwd+'\n');
+  fs.writeFileSync(path.join(dir,'git'), '#!/bin/sh\n[ "$1" = rev-parse ] || exit 1\nprintf x >> count\nprintf "%s/.git\\n" "$PWD"\n', {mode:0o755});
+  const prev = process.env.PATH;
+  t.after(() => { process.env.PATH = prev; });
+  process.env.PATH = dir+path.delimiter+prev;
+  for (const dt of [0,1000,5000]) {
+    assert.match(strip(render({cwd},{home,env:{CC_WORKER_MODE:'quality'},nowMs:NIGHT+dt})),/\btop\b/);
+    assert.strictEqual(fs.readFileSync(path.join(cwd,'count'),'utf8'), dt < 5000 ? 'x' : 'xx');
+  }
 });

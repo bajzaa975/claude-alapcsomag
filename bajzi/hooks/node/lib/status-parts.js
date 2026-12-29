@@ -78,6 +78,16 @@ function gitCachePath(cwd) {
   return path.join(os.tmpdir(), `bajzi-git-${key}.json`);
 }
 
+// Only cache the root for display. Re-read the owner list on every render.
+function cachedRoot(cwd, nowMs) {
+  const cache = gitCachePath(cwd) + '.root';
+  const c = readJson(cache);
+  if (typeof c?.ts === 'number' && nowMs >= c.ts && nowMs - c.ts < GIT_TTL_MS && typeof c.root === 'string') return c.root;
+  const root = require('./provider-use').repo(cwd);   // transient failures are not cached
+  writeJsonAtomic(cache, { ts: nowMs, root });
+  return root;
+}
+
 function gitInfo(cwd, nowMs = Date.now(), timeoutMs = GIT_TIMEOUT_MS) {
   const cache = gitCachePath(cwd);
   const c = readJson(cache);
@@ -274,4 +284,4 @@ function goalStatus({ transcriptPath, sessionId, nowMs, chunk = GOAL_CHUNK } = {
   } catch { return null; }
 }
 
-module.exports = { goalStatus, GOAL_CHUNK, gitInfo, gitCachePath, validGitInfo, parseGitStatus, handoffTask, openQueueCount, glmShare, refreshGlm, glmCachePath };
+module.exports = { goalStatus, GOAL_CHUNK, cachedRoot, gitInfo, gitCachePath, validGitInfo, parseGitStatus, handoffTask, openQueueCount, glmShare, refreshGlm, glmCachePath };

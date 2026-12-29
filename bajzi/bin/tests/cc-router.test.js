@@ -233,9 +233,12 @@ test('ccr code (GLM provider) is refused in the window', () => {
   assert.strictEqual(r.childEnv, null);
 });
 test('an unparsable CC_ROUTER_NOW falls back to the real clock instead of disabling the check', () => {
-  const inWindow = (h => h >= 6 && h < 10)(new Date().getUTCHours());
-  const r = run('glm', ['-p', 'x'], peakEnv('not-a-date'));
-  assert.strictEqual(r.code, inWindow ? 75 : 0, r.stderr);
+  const clock = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'router-clock-')), 'clock.cjs');
+  fs.writeFileSync(clock, 'global.Date = class extends Date { constructor(...a) { super(...(a.length ? a : [process.env.TEST_NOW])); } };');
+  for (const [TEST_NOW, expected] of [['2026-12-29T08:00:00Z',75], ['2026-12-29T12:00:00Z',0], ['2027-01-02T08:00:00Z',0]]) {
+    const r = run('glm', ['-p', 'x'], { ...peakEnv('not-a-date'), NODE_OPTIONS: `--require="${clock}"`, TEST_NOW });
+    assert.strictEqual(r.code, expected, r.stderr);
+  }
 });
 test('launched from inside Claude Code -> child gets CC_ROUTER_WORKER=1; from a plain shell -> not', () => {
   assert.strictEqual(run('glm', ['-p', 'x'], { CLAUDECODE: '1' }).childEnv.CC_ROUTER_WORKER, '1');
@@ -1648,5 +1651,18 @@ test('worker dispatches both balance jobs and prints the non-WSL install schedul
     assert.equal(r.code, 0, r.stderr);
     assert.equal(r.childArgv, null);
     assert.match(r.stdout, job === 'install' ? /CRON_TZ=Europe\/Budapest\n0 16 .*--balance-weekly\n0 1-23\/4 .*--balance-check/ : /set primary_host/);
+  }
+});
+
+test('quota reports require failure and the launched provider', () => {
+  const gpt = 'API Error: 429 {"type":"usage_limit_reached"}\n';
+  for (const [provider, text, code, expected] of [
+    ['gpt', gpt, 0, 0], ['glm', LIMIT_LINE, 0, 0], ['glm', '[1308][Usage limit reached]', 0, 0],
+    ['glm', gpt, 1, 1], ['gpt', LIMIT_LINE, 1, 1], ['gpt', gpt, 1, 76], ['glm', LIMIT_LINE, 1, 76],
+  ]) {
+    const r = run(provider, ['-p', 'run'], { ...noisyFake(text, '', code), GPT_ROUTER_KEY: 'test', CC_ROUTER_NOW: NOON });
+    assert.strictEqual(r.code, expected, r.stderr);
+    assert.strictEqual(r.stdout, text);
+    for (const p of ['glm', 'gpt']) assert.strictEqual(fs.existsSync(stateFile(r, p+'-limit.json')), expected === 76 && p === provider);
   }
 });

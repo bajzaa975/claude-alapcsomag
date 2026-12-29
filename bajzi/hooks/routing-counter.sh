@@ -8,7 +8,8 @@
 # Neither a GLM peak nor a fallback card excuses a Claude writer at L1.
 # L2/L3 (glm/tight): count haiku, sonnet and opus unless a GLM peak refusal
 # was logged in the last 10 minutes. Preserve the Sonnet reviewer exemption
-# on both levels (the card-approved review fallback is at L2 only).
+# on both levels. L2 Opus reviewers need a top project and a provider off
+# at dispatch, without a card; a recent refusal alone is not enough.
 # A GLM or GPT model id is a non-Claude provider: never a violation.
 #
 # NO MODEL on the dispatch = the model the AGENT DEFINITION pins. For
@@ -153,10 +154,8 @@ case "$model" in codex* | *gpt*) v="no" ;; esac
 
 tag="model"
 if [ "$level:$agent:$model" = glm:bajzi:reviewer:opus ]; then
-    if node -e 'const u=require(process.argv[1]), h=require("os").homedir(); process.exit(u.effective(h).only !== "both" && u.isTop(h,process.argv[2]) ? 0 : 1)' "$(dirname "$lib")/node/lib/provider-use.js" "$cwd" 2>/dev/null; then v="no"; fi
-fi
-
-if [ "$v" = "yes" ] && [[ "$level" = glm || "$level" = tight ]]; then
+    if node -e 'const u=require(process.argv[1]), input=JSON.parse(require("fs").readFileSync(0)); process.exit(u.reviewExemption(require("os").homedir(),input,false) ? 0 : 1)' "$hookdir/node/lib/provider-use.js" <<< "$input" 2>/dev/null; then v="no"; fi
+elif [ "$v" = "yes" ] && [[ "$level" = glm || "$level" = tight ]]; then
     peak="${CC_PEAK_LOG:-${HOME:-}/.claude/glm-peak-refusals.log}"
     if [ -f "$peak" ]; then
         last=$(tail -n 1 "$peak" 2>/dev/null | tr -d '\r' | cut -c1-19)

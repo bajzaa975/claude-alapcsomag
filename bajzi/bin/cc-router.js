@@ -597,9 +597,11 @@ function refusal(p, down) {
   const why = down.reason === 'peak' ? 'Z.ai peak window' : `${down.reason} quota`;
   return `${name} off: ${why} until ${down.unknown ? '? (check again in 30 minutes)' : down.until}`;
 }
+let gptOff = false;
 if (provider === 'gpt' || provider === 'glm') {
   const now = routerNow();
   const state = availability(now.getTime());
+  gptOff = provider === 'glm' && !!state.off.gpt;
   const down = state.off[provider];
   if (down && !PRINT) process.stderr.write(`[${entry}] warning: ${refusal(provider, down)}; interactive launch allowed.\n`);
   else if (down) {
@@ -609,7 +611,9 @@ if (provider === 'gpt' || provider === 'glm') {
       try { fs.mkdirSync(path.dirname(log), { recursive: true }); fs.appendFileSync(log, now.toISOString() + ' entry=' + entry + '\n'); } catch (_) {}
       if (state.only === 'gpt') extra = ' Run the task on the gpt launcher instead (gpt -p, same brief on stdin): GPT_MODEL=astra GPT_EFFORT=high for Tier 1 or critical work only, GPT_MODEL=astra GPT_EFFORT=low for writing, fixing and debugging (including work that would have run on glm_model, GLM-5.4), and reading, search and test runs follow the GLM PEAK row of the level table (L3 on a Claude main: GPT_MODEL=sol GPT_EFFORT=low; L2: Claude Haiku; L1 has no GLM). Never retry on GLM inside the window.';
     }
-    die(`${refusal(provider, down)}. ${guidance(state)}${extra}`, down.reason === 'you' ? 77 : down.reason === 'peak' ? 75 : 76);
+    const code = down.reason === 'you' ? 77 : down.reason === 'peak' ? 75 : 76;
+    appendLog(['entry=' + entry, 'provider=' + provider, 'headless', 'refused', 'exit=' + code]);
+    die(`${refusal(provider, down)}. ${guidance(state)}${extra}`, code);
   }
 }
 
@@ -820,7 +824,7 @@ function guardPermissions() {
 }
 if (provider !== 'claude') marker = guardPermissions();
 
-const logged = launchFields(provider, asked, [marker].concat(zaiTok).filter(Boolean));
+const logged = launchFields(provider, asked, [marker, gptOff && 'gpt=off'].concat(zaiTok).filter(Boolean));
 appendLog(logged);
 const exe = claudeExe(), startedAt = Date.now();
 // One line at the child's exit: the launch's fields plus exit=<code> dur_ms=<n>. Once; a log failure never changes the exit code.
@@ -831,13 +835,12 @@ const logExit = code => { if (!exitLogged) { exitLogged = true; appendLog(logged
 // The child's bytes reach our stdout/stderr unchanged and on the fly, while they are read as text.
 const tapped = PRINT && (provider === 'glm' || provider === 'gpt');
 // Keep stdout and stderr independent. Parse only complete lines (or the final unterminated tail).
-let limitSeen = false;
+let candidate = null;
 function inspect(line) {
-  if (limitSeen) return;
+  if (!candidate) candidate = use.quota(provider, line, routerNow().getTime());
+}
+function reportLimit(hit) {
   const now = routerNow().getTime();
-  const hit = use.quota(provider, line, now);
-  if (!hit) return;
-  limitSeen = true;
   try { use.record(os.homedir(), provider, hit); } catch { /* a bad state directory cannot swallow exit 76 */ }
   const state = availability(now, { [provider]:hit });
   process.stderr.write(`[${provider}] ${refusal(provider, hit)}. ${guidance(state)}\n`);
@@ -851,7 +854,11 @@ child.on('error', e => { logExit(127); die('cannot start ' + exe + ': ' + e.mess
 let own = null, status = null, pending = 0, closed = false;   // own: the child's own status once it ended
 const flush = () => { if (status !== null && (!tapped || closed) && !pending) process.exit(status); };
 const finish = () => {
-  status = limitSeen ? 76 : own;
+  status = own;
+  if (own !== 0 && candidate) {
+    reportLimit(candidate);
+    status = 76;
+  }
   logExit(status);
   flush();
 };

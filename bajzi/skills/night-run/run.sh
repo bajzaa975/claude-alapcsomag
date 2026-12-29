@@ -104,7 +104,7 @@
 # (with $NIGHT_DIR/state.txt kept as a symlink to the newest one), either as
 # "<id> <exit code>" for a story that ran, or "<id> <TOKEN> <time> <reason>"
 # for one that could not: BLOCKED-queue, BLOCKED-criteria, BLOCKED-needs,
-# BLOCKED-needs-unknown, BLOCKED-brief, BLOCKED-deadline, DEFERRED-needs,
+# BLOCKED-needs-unknown, BLOCKED-brief, BLOCKED-deadline, BLOCKED-provider (75/76/77), DEFERRED-needs,
 # BLOCKED-lock (BRANCH_LOCK_CMD failed or timed out, or the story worktree could
 # not be prepared), DEFERRED-locked with reason `holder=<text>` (someone else
 # holds the story branch's external lock, or the story's own leftover lock could not be released),

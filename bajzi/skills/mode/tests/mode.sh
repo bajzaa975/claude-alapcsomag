@@ -397,7 +397,7 @@ rm -f "$WM"
 run_hook_env() { # $1 = cwd, $2 = home, $3 = plugin root, then KEY=VALUE pairs
     local c="$1" h="$2" r="$3"; shift 3
     printf '{"cwd":"%s"}' "$c" | env -u ANTHROPIC_BASE_URL -u CC_ROUTER_WORKER -u CC_WORKER_MODE -u BAJZI_SPLIT -u BAJZI_SANDBOX \
-        HOME="$h" CLAUDE_PLUGIN_ROOT="$r" BAJZI_SAVER_LAUNCHER=bash "$@" bash "$HOOK_SH"
+        CC_ROUTER_NOW=2026-12-29T01:00:00Z HOME="$h" CLAUDE_PLUGIN_ROOT="$r" BAJZI_SAVER_LAUNCHER=bash "$@" bash "$HOOK_SH"
 }
 for f in SAVER-L1.md SAVER-L3.md SAVER-L3-CLAUDE.md GLM-SESSION.md GPT-SESSION.md GLM-WORKER.md; do ln -sf "$MODE_DIR/$f" "$FAKE_ROOT/skills/mode/$f"; done
 ZAI=ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic
@@ -815,6 +815,24 @@ for lvl in glm tight; do
     rm -f "$viol"; subag bajzi:reviewer sonnet | cnt_raw CC_WORKER_MODE=$lvl >/dev/null
     [ ! -s "$viol" ] && pass "12u bajzi:reviewer + sonnet at $lvl -> not logged (the review the level mandates)" || fail "12u $lvl" "$(cat "$viol" 2>&1)"
 done
+# L2 Opus is counted from this dispatch's pre-tool decision, not a later clock or switch.
+(
+    git -C "$FAKE_CWD" init -q
+    printf '%s\n' "$FAKE_CWD" > "$mk/top-projects"
+    for kind in expired normal unlisted; do
+        rm -f "$viol" "$mk/glm-limit.json"
+        [ "$kind" != unlisted ] || rm -f "$mk/top-projects"
+        [ "$kind" = normal ] || printf '%s\n' '{"reason":"5h","until":"2026-12-29T02:00:00Z"}' > "$mk/glm-limit.json"
+        payload=$(printf '{"session_id":"test","tool_use_id":"%s","tool_name":"Agent","tool_input":{"subagent_type":"bajzi:reviewer","model":"opus"},"cwd":"%s"}' "$kind" "$FAKE_CWD")
+        printf '%s' "$payload" | env -u ANTHROPIC_BASE_URL HOME="$FAKE_HOME" CC_WORKER_MODE=glm CLAUDE_PROJECT_DIR="$FAKE_CWD" \
+            node -e 'const d=require(process.argv[1]).check(JSON.parse(require("fs").readFileSync(0)),{now:new Date("2026-12-29T01:00:00Z")}); if (!!d !== (process.argv[2] === "unlisted")) process.exit(1)' "$BAJZI_DIR/hooks/node/saver-guard.js" "$kind" || exit 1
+        rm -f "$mk/glm-limit.json"
+        printf '%s' "$payload" | cnt_raw CC_WORKER_MODE=glm CLAUDE_PROJECT_DIR="$FAKE_CWD" >/dev/null
+        if grep -q 'level=glm model=opus' "$viol" 2>/dev/null; then [ "$kind" != expired ] || exit 1
+        else [ "$kind" = expired ] || exit 1; fi
+    done
+) && pass "12u L2 Opus counted at dispatch" || fail "12u L2 Opus counted at dispatch" "wrong exemption"
+rm -f "$mk/top-projects" "$mk/glm-limit.json" "$viol"
 # 12u1: the `sonnet[1m]` spelling is exempt too (the counter drops the brackets: it arrives as sonnet1m).
 for lvl in glm tight; do
     rm -f "$viol"; subag bajzi:reviewer 'sonnet[1m]' | cnt_raw CC_WORKER_MODE=$lvl >/dev/null

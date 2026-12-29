@@ -25,7 +25,7 @@ const CHANGE = {
   M5: { rule: 'M5', file: 'bajzi/hooks/node/saver-guard.js', knob: 'deny text', change: 'make that rule deny text actionable, or narrow the rule' },
   M6: { rule: 'M6', file: 'bajzi/hooks/node/saver-guard.js', knob: 'bulk() / pre-tool.js CHECKS row', change: 'the refusal-3 selftest case failed: the installed guard does not warn on a whole 400-line Read; check bulk() and the saver-guard row in pre-tool.js' },
   'M6+': { rule: 'M6', file: 'bajzi/hooks/node/saver-guard.js', knob: 'threshold / runner regex', change: 'warns too dense: tune the bulk() thresholds; top command words printed' },
-  M7: { rule: 'M7', file: 'bajzi/skills/mode/SAVER-L1.md', knob: 'delegation', change: 'missing GPT launch at L1 or GLM/GPT at L3: check provider health (M7b) and the delegation table' },
+  M7: { rule: 'M7', file: 'bajzi/skills/mode/SAVER-L1.md', knob: 'delegation', change: 'missing GPT (GLM if GPT off) at L1 or GLM/GPT at L3: check provider health (M7b) and the delegation table' },
 };
 
 // '24h' | '7d' | '12h' | any Date-parsable ISO string. Unparsable input = the 24h default.
@@ -156,17 +156,17 @@ function report({ since, projects, home, now, r3Probe } = {}) {
     warns.filter(w => w.kv.sid === loud[0]).map(w => w.raw), CHANGE['M6+']);
   else row('M6', 'OK', `refusal-3 warns=${warns.length} across ${live.size} live session(s)`);
 
-  // M7: an L1 heartbeat makes GPT mandatory for that UTC day, even on a mixed L1/L3 day.
+  // M7: L1 needs GPT or a GLM launch made while GPT was off, even on a mixed L1/L3 day.
   const day = e => e.ts.toISOString().slice(0, 10);
   const launches = rlog.filter(e => e.kv.exit === undefined);
-  const gptDays = new Set(launches.filter(e => e.kv.provider === 'gpt').map(day));
+  const l1Days = new Set(launches.filter(({kv}) => kv.provider === 'gpt' || (kv.provider === 'glm' && kv.gpt === 'off')).map(day));
   const glmDays = new Set(launches.filter(e => e.kv.provider === 'glm').map(day));
   const required = new Map();
   for (const e of hb) {
     if (L1.has(e.kv.level) || (e.kv.level === 'tight' && !required.has(day(e)))) required.set(day(e), e);
   }
-  const m7 = [...required].filter(([d, e]) => !gptDays.has(d) && (L1.has(e.kv.level) || !glmDays.has(d)));
-  row('M7', m7.length ? 'FAIL' : 'OK', `days missing a launch (L1: gpt, L3: glm/gpt): n=${m7.length} of ${required.size}`,
+  const m7 = [...required].filter(([d, e]) => !l1Days.has(d) && (L1.has(e.kv.level) || !glmDays.has(d)));
+  row('M7', m7.length ? 'FAIL' : 'OK', `days missing a launch (L1: gpt or glm with gpt off, L3: glm/gpt): n=${m7.length} of ${required.size}`,
     m7.map(([, e]) => e.raw));
 
   // M7b: launch exit health from the router log's exit lines (75 peak window, 76 quota, 77 owner switch).

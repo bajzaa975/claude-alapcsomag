@@ -379,3 +379,38 @@ test('cc-router: worker --routing-report and --routing-selftest run the script a
   const r3 = spawnSync(process.execPath, [ROUTER, '--routing-selftest'], { encoding: 'utf8', cwd: dir, env });
   assert.strictEqual(r3.status, 0, r3.stdout + r3.stderr);
 });
+
+test('M7 accepts a GLM launch made while GPT was off, not a day with no launch', () => {
+  const s = sandbox();
+  write(s, hb(9, 'quality', 'open'));
+  const dir = path.join(s.home, '.claude/bajzi');
+  fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, 'use'), 'glm');
+  const metric = () => run(s).lines.find(l => l.startsWith('M7 '));
+  assert.match(metric(), /^M7 FAIL/);
+  const r = spawnSync(process.execPath, [ROUTER, '-p', 'run'], {cwd:s.proj, encoding:'utf8', env:{
+    HOME:s.home, USERPROFILE:s.home, PATH:process.env.PATH, CC_ROUTER_ENTRY:'glm', CC_GLM_PEAK_OK:'1', CC_WORKER_MODE:'quality',
+    CC_CLAUDE_BIN:process.execPath, CC_CLAUDE_PREFIX_ARGS:JSON.stringify(['-e','process.exit(0)','--']), ZAI_API_KEY:'test',
+  }});
+  assert.strictEqual(r.status, 0, r.stderr);
+  const log = path.join(s.home, '.claude/cc-router.log');
+  fs.writeFileSync(log, fs.readFileSync(log, 'utf8').replace(/^\S+/gm, T(9)));
+  fs.unlinkSync(path.join(dir, 'use'));   // historical evidence must survive re-enabling GPT
+  assert.match(metric(), /^M7 OK/);
+});
+
+test('M7b counts three real owner refusals, never as M7 launches', () => {
+  const s = sandbox();
+  const dir = path.join(s.home, '.claude/bajzi');
+  fs.mkdirSync(dir); fs.writeFileSync(path.join(dir,'use'), 'glm');
+  write(s, hb(9, 'quality', 'open'));
+  for (let i=0; i<3; i++) {
+    const r = spawnSync(process.execPath, [ROUTER, '-p', 'run'], {cwd:s.proj, env:{HOME:s.home, USERPROFILE:s.home,
+      PATH:process.env.PATH, CC_ROUTER_ENTRY:'gpt', CC_CLAUDE_BIN:process.execPath}});
+    assert.strictEqual(r.status, 77);
+  }
+  const log = path.join(s.home, '.claude/cc-router.log');
+  fs.writeFileSync(log, fs.readFileSync(log, 'utf8').replace(/^\S+/gm, T(9)));
+  const lines = run(s).lines;
+  assert.ok(lines.some(l => /^M7b WARN .*exits75\/76\/77=3/.test(l)), lines.join('\n'));
+  assert.ok(lines.some(l => /^M7 FAIL/.test(l)));
+});

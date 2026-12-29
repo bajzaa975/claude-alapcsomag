@@ -2,7 +2,7 @@
 // saver-guard.js: a session on an Anthropic provider follows its saver table because the guard refuses what it forbids.
 // Refusals 1 and 2 are live from L1 up. L1 adds the explicit Opus reviewer and Haiku Explore/Plan
 // to the Fable critic and Haiku web-fetch permitted at L3 on Claude. Neither level allows Claude writers.
-// L2 keeps the read-only helpers (Explore/Plan and web-fetch on Haiku, bajzi:reviewer, bajzi:plan-critic) and the card-gated
+// L2 keeps the read-only helpers (Explore/Plan and web-fetch on Haiku, bajzi:reviewer, bajzi:plan-critic).
 // Even a valid legacy approval cannot open Claude writers.
 // Every check() call gets an injected env, home, tmpdir and clock: never process.env (the worker
 // shim exports BAJZI_SESSION_LEVEL) and never the real time. The status dir the heartbeat writes to comes from that
@@ -1938,5 +1938,15 @@ test('a link under runtime/briefs/ that points into the code (or nowhere yet) is
   fs.symlinkSync(path.join(c.cwd, 'src', 'x.js'), path.join(c.cwd, 'runtime', 'briefs', 'lx'));
   for (const name of ['lx', 'dangling']) {
     for (const cmd of [`echo x > runtime/briefs/${name}`, `cp a runtime/briefs/${name}`, `cat > runtime/briefs/${name} <<EOF\nx\nEOF`]) isDeny(bash(c, cmd), cmd);
+  }
+});
+
+test('owner commands require a command position and an actual option, even while idle', () => {
+  for (const env of [{CC_WORKER_MODE:'claude'}, {}, {ANTHROPIC_BASE_URL:GLM_URL}, {CC_WORKER_MODE:'glm'}]) {
+    const c = ctx(env);
+    for (const cmd of ['git add bajzi/bin/cc-router.js bajzi/skills/use/SKILL.md', 'docker exec worker top',
+      'echo worker --use glm', 'worker -p top', 'git add bin/cc-router.js use']) assert.strictEqual(bash(c, cmd), null, cmd);
+    for (const cmd of ['worker --use glm', 'worker use glm', 'node bin/cc-router.js --top on',
+      'cd repo && ./worker.cmd top off', 'env X=y worker --top on', 'bash -c "worker use glm"']) isDeny(bash(c, cmd), cmd);
   }
 });

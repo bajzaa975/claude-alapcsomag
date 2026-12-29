@@ -186,3 +186,34 @@ test('provider messages, not example output, identify long windows and invalid r
     assert.equal(o.reason,'7d'); assert.equal(o.unknown,true); assert.equal(Date.parse(o.until)-nowMs,1800000);
   }
 });
+
+test('overlapping GLM outages display the later reset on every surface', t => {
+  const {write,line,session,launch} = fixture(t);
+  const until = '2027-01-02T01:05:00Z';
+  write('glm-limit.json',JSON.stringify({reason:'7d',until}));
+  const local = require('../lib/provider-use').localTime(Date.parse(until),Date.parse(peak));
+  assert.ok(line('glm',peak).includes('GLM off 7d -> '+local));
+  assert.match(session('glm',{CC_ROUTER_NOW:peak}),/GLM off 7d -> Sat 02:05/);
+  const r = launch('glm',undefined,{CC_ROUTER_NOW:peak});
+  assert.equal(r.status,76); assert.ok(r.stderr.includes('7d quota until '+until));
+  write('glm-limit.json',JSON.stringify({reason:'5h',until:'2026-12-29T09:00:00Z'}));
+  assert.match(line('glm',peak),/GLM off peak/);
+  assert.equal(launch('glm',undefined,{CC_ROUTER_NOW:peak}).status,75);
+});
+
+test('slow git resolves top projects; failed git is reported and does not allow Opus', {skip:process.platform==='win32'}, t => {
+  const {cwd,dir,file,write,guard,hook} = fixture(t);
+  fs.mkdirSync(path.join(cwd,'.git'));
+  const prev = process.env.PATH;
+  t.after(() => { process.env.PATH = prev; });
+  process.env.PATH = dir+path.delimiter+prev;
+  const env = {PATH:process.env.PATH};
+  write('git','#!/bin/sh\nsleep 1\npwd | sed "s|$|/.git|"\n'); fs.chmodSync(file('git'),0o755);
+  write('use','glm');
+  assert.ok(hook('/bajzi:top on',env).reason.includes(cwd));
+  const reviewer = {subagent_type:'bajzi:reviewer',model:'opus'};
+  assert.equal(guard(reviewer),null);
+  write('git','#!/bin/sh\nexit 2\n');
+  assert.match(hook('/bajzi:top off',env).reason,/git failed/i);
+  assert.equal(guard(reviewer)?.kind,'deny');
+});

@@ -110,7 +110,7 @@ function render(input, opts = {}) {
     const use = require('./lib/provider-use');
     const state = use.effective(home, nowMs);
     out.push(...use.labels(state, level));
-    if (use.isTop(home, strOr(obj(inp.workspace).project_dir) || cwd)) out.push('top');
+    if (use.isTop(home, strOr(obj(inp.workspace).project_dir) || cwd, dir => parts.cachedRoot(dir, nowMs))) out.push('top');
   }
   const git = parts.gitInfo(cwd, nowMs);
   if (git) out.push(git.branch + (git.dirty ? '*' : ''));

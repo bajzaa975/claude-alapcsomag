@@ -24,7 +24,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { readInput, deny, runHook } = require('./lib/hook-io');
 const { resolveLevel, hostOf } = require('./lib/saver-level');
-const { peakStatus, effective, isTop } = require('./lib/provider-use');
+const { peakStatus, effective, isTop, reviewExemption } = require('./lib/provider-use');
 
 const RULE = 'saver-guard';
 const EDIT_TOOLS = /^(?:Edit|Write|MultiEdit|NotebookEdit)$/;
@@ -36,7 +36,8 @@ const HAIKU_MODEL = family('haiku');   // Explore/Plan and web-fetch: read-only,
 const FABLE_MODEL = family('fable');   // the plan critic at L1 and at L3 on a Claude main
 const WS = /[ \t\n\v\f\r]/g;
 const WORKER_LEVEL = /(?:^|[\s;&|(`'"/\\])(?:worker(?:\.cmd)?|cc-router(?:\.js)?)(?=[\s;&|)`'"]|$)[^;&|\n]*?(?<![\w-])(?:--?)?(?:level|set)(?![-\w])/i;
-const WORKER_OWNER = /(?:^|[\s;&|(`'"/\\])(?:worker(?:\.cmd)?|cc-router(?:\.js)?)(?=[\s;&|)`'"]|$)[^;&|\n]*?(?<![\w-])(?:--?)?(?:use|top)(?![-\w])/i;
+// Owner actions are the first argument of a command, not filenames or arguments to another program.
+const WORKER_OWNER = /(?:^|[;&|(`\n])[^\S\n]*(?:(?:env|command|exec|sudo|call|then|do|if|!|\w+=[^\s;&|]+)[ \t]+)*(?:(?:[^\s;&|]*[/\\])?worker(?:\.cmd)?|(?:(?:[^\s;&|]*[/\\])?node(?:\.exe)?[ \t]+(?:--?[\w=-]+[ \t]+)*)?(?:[^\s;&|]*[/\\])?cc-router(?:\.js)?)[ \t]+(?:--)?(?:use|top)(?=[\s;&|)`<>]|$)/i;
 const SEP = String.raw`(?:^|[\s;&|(])`;   // a command word starts the text or follows a space/separator
 // a shell/eval wrapper whose quoted argument is then run as a command
 const WRAP_ARG = new RegExp(String.raw`${SEP}(?:eval|(?:ba|z|da|k)?sh|pwsh|powershell|cmd)(?:\.exe)?(?:\s+[-/]\w+)*\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')`, 'gi');
@@ -572,6 +573,7 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
         || (level !== 2 && type === 'bajzi:plan-critic' && FABLE_MODEL.test(model))
         || (level === 2 && (restricted ? reviewer || (type === 'bajzi:plan-critic' && !family('opus').test(model)) : BAJZI_AGENTS.has(type)));
       if (passes) {   // an allowed dispatch is counted too: a session with allow lines and no deny is a leak only next to a deny loop, never alone
+        if (reviewer && model.toLowerCase() === 'opus') reviewExemption(home, input, true);
         logLine(proj, now, word, 'allow', { tool, rule: 'r1-agent', sid, agent: t, model });
         return null;
       }
@@ -582,7 +584,7 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
       // Quoted and heredoc text is data, unless a shell/eval wrapper may run it.
       // Second argument `destruct`: true only for an rm/mv/cp/ln/... argument, which removes or replaces a link instead of writing through it, so an unresolvable (dangling) path is no hit there.
       const bare = stripHeredoc(cmd);
-      if (WORKER_OWNER.test(inert(bare)) || [...bare.matchAll(WRAP_ARG)].some(m => WORKER_OWNER.test(m[1] ?? m[2])))
+      if (WORKER_OWNER.test(inert(bare)) || [...bare.matchAll(WRAP_ARG)].some(m => WORKER_OWNER.test(inert(m[1] ?? m[2]))))
         return blocked('Only the owner may run worker --use or --top.', 'level', 'blocked', agentKv());
       if (env.BAJZI_SANDBOX === '1' && shellWrites(cmd, () => true, p => protectedPath(p, 'providers')) === 2)
         return blocked(PROTECTED_REASON, 'protected', 'blocked', agentKv());

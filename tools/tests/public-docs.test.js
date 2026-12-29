@@ -263,3 +263,9 @@ test('the dev-process agents table names every agent in bajzi/agents/', () => {
     if (f.endsWith('.md')) assert.ok(new RegExp('^\\| ' + f.replace(/\.md$/, '') + ' \\|', 'm').test(table), `${f}: no row in the dev-process agents table`);
   }
 });
+
+test('docs never offer an approved L2 fallback or a Claude writer rung', () => {
+  for (const f of files.filter(f => f.startsWith('docs/'))) {
+    assert.doesNotMatch(read(f), /approved (?:L2|Claude writer) fallback|L2 (?:the )?card-approved Claude fallback|-> (?:Claude )?(?:Haiku|Sonnet|Opus) (?:writer|fixer)/i, f);
+  }
+});
