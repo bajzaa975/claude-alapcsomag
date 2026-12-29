@@ -2,6 +2,12 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.79.0
+- New: `/bajzi:level check` shows whether this session is really held to its saver level: the level, whether the guard is active, how much GPT, GLM and Claude worked, and what was refused. It ends with OK, LOOK (with the reason) or NOT ENFORCED. The hook answers from the logs, not the model.
+- New: The status line shows `L0 (NO GUARD)` when a session runs at level 0.
+- Changed: At L1-L3 the guard also refuses headless Claude launches and code written through inline Python or Node commands when it recognises them with certainty. Other suspicious commands run, but are logged as a warning and shown as LOOK.
+- Known limits: a script saved to a file and run later can still go unnoticed, and a harmless note can sometimes cause a LOOK. GPT and GLM launches made before this update show as `unknown`.
+
 ## 1.78.0
 - New: `/bajzi:use glm|gpt|both` chooses which provider takes new work on this machine; without an argument it shows the switch and any outage. Running tasks finish. Only the owner can use it.
 - New: When GLM or GPT reports that its quota is used up, new work goes to the other one until the reset and then switches back by itself. The GLM weekday peak hours are handled the same way.
