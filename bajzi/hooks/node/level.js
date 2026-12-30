@@ -31,6 +31,11 @@ function atomicWrite(target, text) {
   }
 }
 
+function removeLevel(file) {
+  try { fs.unlinkSync(file); return true; }
+  catch (e) { if (e.code === 'ENOENT') return false; throw e; }
+}
+
 function parseLevel(t) {
   const m = /^l?([0-3])$/.exec(t);
   if (m) return WORDS[Number(m[1])];
@@ -76,9 +81,10 @@ function handle(input, env, home, options) {
   const host = hostOf(env.ANTHROPIC_BASE_URL);
   const provider = host !== null && host !== 'anthropic.com' && !host.endsWith('.anthropic.com');   // resolveLevel forces tight there but keeps the src of the word
   const from = (r) => provider ? 'ANTHROPIC_BASE_URL (a non-Anthropic provider)' : r.src;
+  const current = (r) => `L${r.level} (${r.word}) from ${from(r)}.`;
   const tail = (scope) => {
     const r = eff();
-    let s = `Done: this session is now L${r.level} (${r.word}) from ${from(r)}.`;
+    let s = `Done: this session is now ${current(r)}`;
     const own = { session: 'session', repo: 'repo', global: 'machine' }[scope];
     if (scope && provider) s += ` Note: ANTHROPIC_BASE_URL (a non-Anthropic provider) still wins over the ${scope} scope: the level is always L3 there.`;
     else if (scope && r.src !== own) s += ` Note: ${r.src === 'env' ? 'CC_WORKER_MODE' : r.src === 'inherited' ? 'BAJZI_SESSION_LEVEL' : `the ${r.src} level`} still wins over the ${scope} scope.`;
@@ -93,8 +99,7 @@ function handle(input, env, home, options) {
   const scopeOf = (t) => { const s = t === undefined ? 'session' : t.replace(/^--/, ''); return SCOPES.includes(s) ? s : null; };
 
   if (args.length === 0) {
-    const r = eff();
-    return [`This session: L${r.level} (${r.word}) from ${from(r)}.`,
+    return [`This session: ${current(eff())}`,
       `session: ${files.session ? show(files.session, LEVELS, readModeFile) : '-'}`,
       `repo: ${files.repo ? show(files.repo, LEVELS, readModeFile) : '-'} (${files.repo || 'no project directory'})`,
       `global: ${show(files.global, LEVELS, readModeFile)} (~/.claude/worker-mode)`].join('\n');
@@ -104,9 +109,8 @@ function handle(input, env, home, options) {
     if (!scope) return USAGE;
     const bad = need(scope);
     if (bad) return bad;
-    const had = fs.existsSync(files[scope]);
-    fs.rmSync(files[scope], { force: true });
-    return `${tail(null)}\n${had ? `Removed the ${scope} level (${files[scope]}).` : `The ${scope} level is already unset.`}`;
+    if (!removeLevel(files[scope])) return `Nothing changed: the ${scope} level is already unset.\nThis session: ${current(eff())}`;
+    return `${tail(null)}\nRemoved the ${scope} level (${files[scope]}).`;
   }
   const word = parseLevel(args[0]);
   const scope = args.length <= 2 ? scopeOf(args[1]) : null;
@@ -115,8 +119,7 @@ function handle(input, env, home, options) {
   if (bad) return bad;
   atomicWrite(files[scope], word + '\n');
   let msg = `Wrote ${word} to ${files[scope]}.`;
-  if (scope === 'repo' && files.session) {
-    fs.rmSync(files.session, { force: true });
+  if (scope === 'repo' && files.session && removeLevel(files.session)) {
     msg += ' Removed this session\'s own level file so it no longer overrides the repo default.';
   }
   return `${tail(scope)}\n${msg}`;

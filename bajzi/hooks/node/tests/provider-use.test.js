@@ -61,6 +61,15 @@ test('owner commands: stop and report, validate, refuse unattended and protect f
   assert.match(hook('/bajzi:top bad').stopReason,/^Nothing changed: usage:/);
 });
 
+test('top on outside a git repo uses the hook and CLI refusal prefixes', t => {
+  const {hook,launch,file} = fixture(t);
+  assert.match(hook('/bajzi:top on').stopReason, /^Nothing changed: run this in the project repository\./);
+  const r = launch('worker',['--top','on']);
+  assert.equal(r.status,64);
+  assert.match(r.stderr, /^\[worker\] refused: run this in the project repository\./);
+  assert.equal(fs.existsSync(file('top-projects')),false);
+});
+
 test('77 precedes peak and quota; interactive warns but runs; other provider unaffected', t => {
   const {write,launch} = fixture(t);
   for (const [off,on] of [['gpt','glm'],['glm','gpt']]) {

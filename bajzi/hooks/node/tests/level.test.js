@@ -71,6 +71,12 @@ test('repo scope writes runtime/worker-mode and removes this session file', () =
   assert.equal(t.get(t.f.repo), 'tight\n'); assert.equal(t.get(t.f.session), null); assert.equal(t.get(t.f.global), null);
   assert.match(r.json.stopReason, /no longer overrides the repo default/); assert.match(r.json.stopReason, /L3 \(tight\) from repo/);
 });
+test('repo scope does not claim to remove a missing session file', () => {
+  const t = fx();
+  const r = t.run('/bajzi:level 2 repo');
+  assert.equal(t.get(t.f.repo), 'glm\n');
+  assert.doesNotMatch(r.json.stopReason, /Removed this session's own level file/);
+});
 test('global scope writes ~/.claude/worker-mode only; session file still wins and is named', () => {
   const t = fx(); t.put(t.f.session, 'claude\n'); t.put(t.f.repo, 'light\n');
   const r = t.run('/bajzi:level glm --global');
@@ -81,13 +87,19 @@ test('env CC_WORKER_MODE winning over a written scope is named', () => {
   const t = fx({ CC_WORKER_MODE: 'tight' }); const r = t.run('/bajzi:level 0');
   assert.match(r.json.stopReason, /from env\. Note: CC_WORKER_MODE still wins over the session scope\./);
 });
-test('unset per scope (default session); missing file = already unset', () => {
-  const t = fx(); for (const s of ['session', 'repo', 'global']) t.put(t.f[s], 'glm\n');
-  let r = t.run('/bajzi:level unset'); assert.equal(t.get(t.f.session), null); assert.notEqual(t.get(t.f.repo), null);
-  assert.match(r.json.stopReason, /Removed the session level/);
-  r = t.run('/bajzi:level unset'); assert.match(r.json.stopReason, /already unset/);
+test('unset per scope (default session) leads with the result, then the removed path', () => {
+  const t = fx(); for (const s of ['session', 'repo', 'global']) t.put(t.f[s], 'quality\n');
+  const r = t.run('/bajzi:level unset'); assert.equal(t.get(t.f.session), null); assert.notEqual(t.get(t.f.repo), null);
+  assert.equal(r.json.stopReason, `Done: this session is now L1 (quality) from repo.\nRemoved the session level (${t.f.session}).`);
   t.run('/bajzi:level unset repo'); assert.equal(t.get(t.f.repo), null); assert.notEqual(t.get(t.f.global), null);
   t.run('/bajzi:level UNSET --global'); assert.equal(t.get(t.f.global), null);
+});
+test('already unset leads with no change, then reports the current level', () => {
+  const t = fx();
+  for (const scope of ['session', 'repo', 'global']) {
+    const r = t.run('/bajzi:level unset' + (scope === 'session' ? '' : ` ${scope}`));
+    assert.equal(r.json.stopReason, `Nothing changed: the ${scope} level is already unset.\nThis session: L0 (claude) from none.`);
+  }
 });
 test('bad arguments -> usage, nothing written', () => {
   for (const a of ['5', 'fast', '2 nowhere', '2 repo extra', 'unset nowhere', 'unset repo x', 'repo']) {
