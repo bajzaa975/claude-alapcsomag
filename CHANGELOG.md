@@ -2,6 +2,10 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.79.1
+- Fixed: `/bajzi:level`, `/bajzi:use` and `/bajzi:top` ran but looked refused, and could put the typed command back into the input box. They now stop without a model turn, and the answer starts with the result (`Done: ...` or `Nothing changed: ...`).
+- Known limits: Claude Code still puts its own `Operation stopped by hook:` in front of the answer. The empty input box was measured on Linux, not on Windows.
+
 ## 1.79.0
 - New: `/bajzi:level check` shows whether this session is really held to its saver level: the level, whether the guard is active, how much GPT, GLM and Claude worked, and what was refused. It ends with OK, LOOK (with the reason) or NOT ENFORCED. The hook answers from the logs, not the model.
 - New: The status line shows `L0 (NO GUARD)` when a session runs at level 0.
