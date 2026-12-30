@@ -1,9 +1,9 @@
 'use strict';
-// level.js (UserPromptSubmit): the owner-only `/bajzi:level` command, spec §6.1. The typed line is
-// handled here and ALWAYS blocked ({"decision":"block","reason":<result>}): the skill never expands,
-// no model turn runs, so the model can neither run nor influence it. A session with no person at the
-// keyboard (CLAUDE_CODE_SESSION_ATTENDED=0 or an sdk entrypoint) is refused. Any other prompt: exit 0,
-// no output. Fail-open via runHook.
+// level.js (UserPromptSubmit): owner-only `/bajzi:level`, `/bajzi:use` and `/bajzi:top`, spec §6.1.
+// Attended commands stop before a model turn with an empty input box. Claude Code can keep the command
+// name/args and stop text for later turns, but not the skill body. Block is also sent for older clients.
+// Unattended sessions (CLAUDE_CODE_SESSION_ATTENDED=0 or an sdk entrypoint) get only a block refusal.
+// Any other prompt: exit 0, no output. Fail-open via runHook.
 // ponytail: an orchestrator that types into the pane counts as the owner; no way to tell them apart.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -14,7 +14,7 @@ const { readInput, runHook, writeAll } = require('./lib/hook-io');
 const MATCH = /^\s*\/bajzi:(level|use|top)(\s|$)/;
 const WORDS = ['claude', 'quality', 'glm', 'tight'];
 const SCOPES = ['session', 'repo', 'global'];
-const USAGE = 'usage: /bajzi:level [<0-3|L0-L3|claude|quality|light|glm|tight> [session|repo|global]] | /bajzi:level check | /bajzi:level unset [session|repo|global]';
+const USAGE = 'Nothing changed: usage: /bajzi:level [<0-3|L0-L3|claude|quality|light|glm|tight> [session|repo|global]] | /bajzi:level check | /bajzi:level unset [session|repo|global]';
 const NOSWITCH = ' The level does not switch the provider of a session that is already running: a GLM session starts with glm.';
 
 function atomicWrite(target, text) {
@@ -44,14 +44,20 @@ function show(file, LEVELS, readModeFile) {
   return w ? `L${Object.prototype.hasOwnProperty.call(LEVELS, w) ? LEVELS[w] : 0}` : '-';
 }
 
+function unattended(env) {
+  return env.CLAUDE_CODE_SESSION_ATTENDED === '0' || String(env.CLAUDE_CODE_ENTRYPOINT || '').startsWith('sdk');
+}
+
 function handle(input, env, home, options) {
   const { resolveLevel, hostOf, readModeFile, LEVELS } = require('./lib/saver-level');
   const ss = require('./lib/session-status');
   const [cmd, ...params] = input.prompt.trim().split(/\s+/);
-  if (env.CLAUDE_CODE_SESSION_ATTENDED === '0' || String(env.CLAUDE_CODE_ENTRYPOINT || '').startsWith('sdk')) {
+  if (unattended(env)) {
     return cmd + ' works only in an interactive session (the owner types it).';
   }
-  if (cmd !== '/bajzi:level') return require('./lib/provider-use').command(cmd.slice(7), params, home, input.cwd || env.CLAUDE_PROJECT_DIR, Date.now());
+  if (cmd !== '/bajzi:level') {
+    return require('./lib/provider-use').command(cmd.slice(7), params, home, input.cwd || env.CLAUDE_PROJECT_DIR, Date.now(), { promptReply: true });
+  }
   if (params.length === 1 && params[0].toLowerCase() === 'check') {
     try { return require('./level-check').report(input, env, home, options); }
     catch { return 'Session evidence unknown (partial).\nLOOK'; }
@@ -72,7 +78,7 @@ function handle(input, env, home, options) {
   const from = (r) => provider ? 'ANTHROPIC_BASE_URL (a non-Anthropic provider)' : r.src;
   const tail = (scope) => {
     const r = eff();
-    let s = `This session is now L${r.level} (${r.word}) from ${from(r)}.`;
+    let s = `Done: this session is now L${r.level} (${r.word}) from ${from(r)}.`;
     const own = { session: 'session', repo: 'repo', global: 'machine' }[scope];
     if (scope && provider) s += ` Note: ANTHROPIC_BASE_URL (a non-Anthropic provider) still wins over the ${scope} scope: the level is always L3 there.`;
     else if (scope && r.src !== own) s += ` Note: ${r.src === 'env' ? 'CC_WORKER_MODE' : r.src === 'inherited' ? 'BAJZI_SESSION_LEVEL' : `the ${r.src} level`} still wins over the ${scope} scope.`;
@@ -80,7 +86,7 @@ function handle(input, env, home, options) {
   };
   const need = (scope) => {
     if (files[scope]) return null;
-    return scope === 'session' ? 'refused: this session has no safe session id.' : 'refused: no working directory in the hook input.';
+    return scope === 'session' ? 'Nothing changed: this session has no safe session id.' : 'Nothing changed: no working directory in the hook input.';
   };
 
   const args = String(input.prompt).trim().split(/\s+/).slice(1).map(t => t.toLowerCase());
@@ -100,7 +106,7 @@ function handle(input, env, home, options) {
     if (bad) return bad;
     const had = fs.existsSync(files[scope]);
     fs.rmSync(files[scope], { force: true });
-    return `${had ? `Removed the ${scope} level (${files[scope]}).` : `The ${scope} level is already unset.`}\n${tail(null)}`;
+    return `${tail(null)}\n${had ? `Removed the ${scope} level (${files[scope]}).` : `The ${scope} level is already unset.`}`;
   }
   const word = parseLevel(args[0]);
   const scope = args.length <= 2 ? scopeOf(args[1]) : null;
@@ -111,9 +117,9 @@ function handle(input, env, home, options) {
   let msg = `Wrote ${word} to ${files[scope]}.`;
   if (scope === 'repo' && files.session) {
     fs.rmSync(files.session, { force: true });
-    msg += ' Removed this session\'s own level file, so this session follows the repo default now.';
+    msg += ' Removed this session\'s own level file so it no longer overrides the repo default.';
   }
-  return `${msg}\n${tail(scope)}`;
+  return `${tail(scope)}\n${msg}`;
 }
 
 if (require.main === module) runHook('level', () => {
@@ -121,7 +127,9 @@ if (require.main === module) runHook('level', () => {
   if (!input || typeof input.prompt !== 'string' || !MATCH.test(input.prompt)) return;
   let reason;
   try { reason = handle(input, process.env, os.homedir()); } catch (e) { reason = `Owner command failed: ${String(e.message).slice(0, 200)}`; }
-  writeAll(JSON.stringify({ decision: 'block', reason }));
+  writeAll(JSON.stringify(unattended(process.env)
+    ? { decision: 'block', reason }
+    : { decision: 'block', reason, continue: false, stopReason: reason }));
 });
 
 module.exports = { handle, MATCH };

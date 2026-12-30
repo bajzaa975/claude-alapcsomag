@@ -138,26 +138,33 @@ function reviewer(home,cwd) {
   return 'bajzi:reviewer, model '+(isTop(home,cwd) ? 'opus, effort high' : 'sonnet, effort xhigh');
 }
 const park = 'Both unavailable: park writing; ONE info card per episode; never a Claude writer.';
-function command(name,args,home,cwd,now) {
+function command(name,args,home,cwd,now,{ promptReply = false } = {}) {
   const v = args[0];
+  // The worker CLI still uses the usage/refused prefix to set its exit code.
+  const usage = text => (promptReply ? 'Nothing changed: usage: ' : 'usage: ')+text;
+  const refused = text => (promptReply ? 'Nothing changed: ' : 'refused: ')+text;
   if (name === 'top') {
-    if (args.length && (args.length !== 1 || !['on','off'].includes(v))) return 'usage: /bajzi:top [on|off]';
+    if (args.length && (args.length !== 1 || !['on','off'].includes(v))) return usage('/bajzi:top [on|off]');
     const set = projects(home);
+    let result = '';
     if (v) {
       let root;
-      try { root = repo(cwd); } catch { return 'refused: git failed to resolve the project repository.'; }
-      if (!root || /[\r\n]/.test(root)) return 'refused: run this in the project repository.';
+      try { root = repo(cwd); } catch { return refused('git failed to resolve the project repository.'); }
+      if (!root || /[\r\n]/.test(root)) return refused('run this in the project repository.');
       if (v === 'on') set.add(root); else set.delete(root);
-      atomic(file(home,'top-projects'),Array.from(set,s=>s+'\n').join(''));
+      const target = file(home,'top-projects');
+      atomic(target,Array.from(set,s=>s+'\n').join(''));
+      if (promptReply) result = `Done: this repo is ${v === 'on' ? 'now' : 'no longer'} a top project.\nWrote ${target}.\n`;
     }
-    return 'Top projects on this machine (L2 Opus reviewer):\n'+([...set].join('\n') || '(none)');
+    return result+'Top projects on this machine (L2 Opus reviewer):\n'+([...set].join('\n') || '(none)');
   }
-  if (args.length && (args.length !== 1 || !words.includes(v))) return 'usage: /bajzi:use [glm|gpt|both]. For both off use /bajzi:level 0.';
+  if (args.length && (args.length !== 1 || !words.includes(v))) return usage('/bajzi:use [glm|gpt|both]. For both off use /bajzi:level 0.');
   if (v) atomic(file(home,'use'),v+'\n');
   const s = effective(home,now);
   const route = {both:'L1: GPT writes. L2: both providers.',none:park,
     glm:'L1 and L2: GLM writes; L1 Opus reviews.',gpt:'L1 unchanged. L2: GPT writes; Haiku reads.'}[s.only];
-  return `Machine switch: ${s.choice}. Quota outages: ${providers.map(p=>label(p,s.outages[p],s.now)).join(', ')}.\n`+
+  const result = promptReply && v ? `Done: machine switch is now ${s.choice}.\nWrote ${v} to ${file(home,'use')}.\n` : `Machine switch: ${s.choice}. `;
+  return result+`Quota outages: ${providers.map(p=>label(p,s.outages[p],s.now)).join(', ')}.\n`+
     `Effective: ${labels(s).join(', ')}. ${route} ${s.only !== 'both' ? 'L2 review: '+reviewer(home,cwd)+'. ' : ''}`+
     'Running tasks finish. Undo: /bajzi:use both (does not clear outages).';
 }

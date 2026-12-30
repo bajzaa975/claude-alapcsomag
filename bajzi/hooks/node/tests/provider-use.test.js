@@ -35,25 +35,30 @@ function fixture(t) {
   return {home, cwd, dir, file, write, env, launch, hook, session, guard, line, router};
 }
 
-test('owner commands: block, report, validate, reject unattended and protect from model even at L0', t => {
+test('owner commands: stop and report, validate, refuse unattended and protect from model even at L0', t => {
   const {hook,launch,guard,file} = fixture(t);
   for (const cmd of ['use glm','top on']) {
     for (const extra of [{CLAUDE_CODE_SESSION_ATTENDED:'0'},{CLAUDE_CODE_ENTRYPOINT:'sdk-cli'}]) {
-      const r = hook('/bajzi:'+cmd,extra); assert.equal(r.decision,'block'); assert.match(r.reason,/interactive/);
+      const r = hook('/bajzi:'+cmd,extra); assert.deepEqual(r,{decision:'block',reason:'/bajzi:'+cmd.split(' ')[0]+' works only in an interactive session (the owner types it).'});
     }
     for (const command of ['worker --'+cmd,`bash -c "worker --${cmd}"`,`worker.cmd --${cmd}`])
       for (const mode of ['glm','claude']) assert.equal(guard({command},{CC_WORKER_MODE:mode})?.kind,'deny');
   }
   assert.ok(!fs.existsSync(file('use')));
-  assert.match(hook('/bajzi:use').reason,/switch: both/i);
+  for (const [cmd, report] of [['use', /^Machine switch: both\./], ['top', /^Top projects on this machine.*:\n\(none\)$/]]) {
+    const r = hook('/bajzi:'+cmd);
+    assert.equal(r.continue,false); assert.equal(r.decision,'block'); assert.equal(r.stopReason,r.reason);
+    assert.match(r.stopReason,report);
+  }
+  assert.ok(!fs.existsSync(file('use')) && !fs.existsSync(file('top-projects')));
   for (const word of ['glm','gpt','both']) {
-    const r = hook('/bajzi:use '+word,{CLAUDECODE:'1'}); assert.equal(r.decision,'block'); assert.match(r.reason,/running.*finish/i);
+    const r = hook('/bajzi:use '+word,{CLAUDECODE:'1'}); assert.equal(r.continue,false); assert.match(r.stopReason,new RegExp('^Done: machine switch is now '+word+'\\.')); assert.match(r.stopReason,/running.*finish/i);
     assert.equal(fs.readFileSync(file('use'),'utf8').trim(),word);
     assert.equal(launch('worker',['--use',word]).status,0);
   }
-  assert.match(hook('/bajzi:use none').reason,/bajzi:level 0/);
+  assert.match(hook('/bajzi:use none').stopReason,/^Nothing changed: usage: .*bajzi:level 0/);
   assert.equal(launch('worker',['--use','bad']).status,64);
-  assert.match(hook('/bajzi:top bad').reason,/usage/i);
+  assert.match(hook('/bajzi:top bad').stopReason,/^Nothing changed: usage:/);
 });
 
 test('77 precedes peak and quota; interactive warns but runs; other provider unaffected', t => {
@@ -77,7 +82,7 @@ test('quota trip and expiry on both launchers, overlapping owner switch and two 
     const again = launch(p); assert.equal(again.status,76); assert.equal(again.stdout,'');
     assert.equal(launch(p,undefined,{CC_ROUTER_NOW:'2026-12-29T01:04:12Z'}).status,0);
   }
-  assert.match(hook('/bajzi:use both').reason,/outage.*GLM/i);
+  assert.match(hook('/bajzi:use both').stopReason,/outage.*GLM/i);
   assert.match(launch('glm').stderr,/park.*ONE info card/);
   assert.match(session('glm'),/park.*ONE info card/);
   hook('/bajzi:use gpt'); assert.equal(launch('glm').status,77);
@@ -152,9 +157,9 @@ test('top list resolves main and linked worktrees and ignores bad lines', t => {
   const git = (...args) => execFileSync('git',args,{cwd,env,stdio:'ignore'});
   git('init','-q'); git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','--allow-empty','-qm','init');
   const wt = path.join(home,'linked'); git('worktree','add','--detach',wt);
-  write('use','gpt'); write('top-projects','wrong\n../bad\n'); assert.doesNotMatch(hook('/bajzi:top').reason,/wrong|bad/);
-  assert.match(hook('/bajzi:top on',{CLAUDECODE:'1'},wt).reason,/machine/i);
-  assert.ok(hook('/bajzi:top').reason.includes(cwd)); assert.match(line(),/top/i);
+  write('use','gpt'); write('top-projects','wrong\n../bad\n'); assert.doesNotMatch(hook('/bajzi:top').stopReason,/wrong|bad/);
+  assert.match(hook('/bajzi:top on',{CLAUDECODE:'1'},wt).stopReason,/^Done: this repo is now a top project\./);
+  assert.ok(hook('/bajzi:top').stopReason.includes(cwd)); assert.match(line(),/top/i);
   assert.match(session('glm'),/opus, effort high/);
   for (const model of ['opus','sonnet']) assert.equal(guard({subagent_type:'bajzi:reviewer',model},{},wt),null);
   assert.equal(guard({subagent_type:'general-purpose',model:'opus'})?.kind,'deny');
@@ -210,10 +215,10 @@ test('slow git resolves top projects; failed git is reported and does not allow 
   const env = {PATH:process.env.PATH};
   write('git','#!/bin/sh\nsleep 1\npwd | sed "s|$|/.git|"\n'); fs.chmodSync(file('git'),0o755);
   write('use','glm');
-  assert.ok(hook('/bajzi:top on',env).reason.includes(cwd));
+  assert.ok(hook('/bajzi:top on',env).stopReason.includes(cwd));
   const reviewer = {subagent_type:'bajzi:reviewer',model:'opus'};
   assert.equal(guard(reviewer),null);
   write('git','#!/bin/sh\nexit 2\n');
-  assert.match(hook('/bajzi:top off',env).reason,/git failed/i);
+  assert.match(hook('/bajzi:top off',env).stopReason,/git failed/i);
   assert.equal(guard(reviewer)?.kind,'deny');
 });
