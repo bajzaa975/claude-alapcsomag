@@ -112,9 +112,23 @@ emit() { # $1 = systemMessage (may be empty), $2 = additionalContext
 # the tests point at a fake root. Missing lib = stay silent, never fail.
 lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib-saver-level.sh"
 # shellcheck source=lib-saver-level.sh
-if ! . "$lib" 2>/dev/null || ! saver_resolve "$cwd" "$(saver_session_id "$input")"; then
+if ! . "$lib" 2>/dev/null || ! sid=$(saver_session_id "$input") || ! saver_resolve "$cwd" "$sid"; then
     printf '{}'
     exit 0
+fi
+# Prompt refresh reuses this renderer with the resolved snapshot. Its caller owns the marker.
+record_told() {
+    local dir tmp word="$SAVER_LEVEL"
+    dir="${BAJZI_STATUS_DIR:-${BAJZI_HOME:-${HOME:-}}/.claude/bajzi/sessions}"
+    case "$word" in quality|glm|tight) ;; *) word=claude ;; esac
+    mkdir -p -- "$dir" || return
+    tmp=$(mktemp "$dir/$sid.told.XXXXXXXX") || return
+    printf '%s %s\n' "$word" "$SAVER_GATE_OPEN" > "$tmp" && mv -f -- "$tmp" "$dir/$sid.told" || rm -f -- "$tmp"
+}
+if [ "${1:-}" = --render-only ]; then
+    SAVER_LEVEL="$2"
+elif saver_safe_id "$sid"; then
+    record_told 2>/dev/null || true
 fi
 nonanth="$SAVER_NON_ANTHROPIC"
 host="$SAVER_HOST"

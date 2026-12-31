@@ -184,6 +184,7 @@ test('pane source, canonical record, and permanent lapse on ordinary prompts and
   t.run('ordinary prompt');
   assert.ok(t.get(t.f.session));
   pane(null);
+  assert.match(t.run('ordinary prompt').json.hookSpecificOutput.additionalContext, /L3 .*from machine.*No saver routing/);
   assert.equal(t.run('ordinary prompt').stdout, '');
   assert.equal(t.get(t.f.session), null);
   assert.match(reason('/bajzi:level'), /pane: default/);

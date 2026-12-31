@@ -402,7 +402,7 @@ UserPromptSubmit           -> session-signal.js  (state working, first 120 chars
                                a typed `/bajzi:level` leaves the state unchanged)
   level.js                 -> handles `/bajzi:level`, `/bajzi:use` and `/bajzi:top` (`MATCH`, reused by session-signal.js);
                                stops attended prompts with the result and no model turn; block-only refusal
-                               when unattended; every other prompt: silent (§6.1)
+                               when unattended; other prompts refresh changed routing once (§6.1)
 SessionStart (compact)     -> tired.js  (<id>.tired present: the tired Rules as context; other sources delete it)
 Notification (matcher permission_prompt|idle_prompt|elicitation_dialog|agent_needs_input)
                            -> session-signal.js  (state needs_you; idle rule, §6.5)
@@ -526,6 +526,17 @@ the payload's `session_id`, read by `saver_session_id` from the first 4096 chara
 Claude Code writes it first, and bash's `${x#*pat}` is quadratic on a large `tool_response`), `saver-level.js:resolveLevel({sessionId, cwd})` (returns `src`: `env|session|pane|inherited|repo|machine|none`;
 the status line and the saver guard pass their cwd, the status line also its input's `session_id`), `cc-router.js:resolveMode` (uses
 `CLAUDE_CODE_SESSION_ID` and `process.cwd()`). **Day-run on/off (`~/.claude/bajzi-mode`) stays machine-wide**.
+
+**Live routing text.** On startup, resume, clear and compact, `day-run-mode.sh` atomically records
+`<status dir>/<session_id>.told` (SAFE_ID only): canonical word, space, gate `yes` or `no`, newline,
+even for silent starts. This is a best-effort delivery marker, not enforcement state. On attended
+(`CLAUDE_CODE_SESSION_ATTENDED=1`) Anthropic prompts except the three owner commands, `level.js`
+compares `enforcement()` with that marker. Equal means silence without bash. On change or missing
+marker it replaces earlier routing in UserPromptSubmit additionalContext with a level/source line
+and, only for an open gate, the same SessionStart context from `day-run-mode.sh --render-only`
+(3.5 s render timeout inside the 5 s hook; line alone on failure). L0 or closed gate explicitly
+turns saver routing off; missing marker plus closed L0 initializes silently. Marker errors are
+silent and suppress delivery to avoid repeated tables. Tests: `bajzi/hooks/node/tests/level-change-text.test.js`.
 
 **Live pane (`src: pane`).** Only `CLAUDE_CODE_SESSION_ATTENDED=1` reads the level from `ORCH_CTX_LIMITS_FILE`, on each resolution, including after `/clear`. It never opens the gate. Use an absolute path to a regular file of at most 4096 bytes. Remove ASCII whitespace, require outer `{` and `}`, and take the first match of `[{,]"level":(null|"([A-Za-z0-9]*)")[,}]` (not a JSON parse). Accept exactly `claude`, `quality`, `light` (canonical `quality`), `glm`, `tight`. Literal `null` means `default`: skip only `BAJZI_SESSION_LEVEL`. Otherwise treat the pane as absent, silently. This does not change the separate soft/hard threshold read. `/bajzi:level` lists `pane:`; the command, level check and `worker --status` name this source as the app's session setting.
 

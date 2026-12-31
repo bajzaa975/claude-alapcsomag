@@ -4,7 +4,7 @@
 // name/args and stop text for later turns, but not the skill body. Block is also sent for older clients.
 // Unattended sessions (CLAUDE_CODE_SESSION_ATTENDED=0 or an sdk entrypoint) get only a block refusal.
 // Before command matching, drop this session's override if the live pane setting has changed.
-// Any other prompt: exit 0, no output. Fail-open via runHook.
+// Other prompts refresh changed routing once. Fail-open via runHook.
 // ponytail: an orchestrator that types into the pane counts as the owner; no way to tell them apart.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -128,10 +128,49 @@ function handle(input, env, home, options) {
   return `${tail(scope)}\n${msg}`;
 }
 
+function refresh(input) {
+  const sid = input.session_id;
+  const ss = require('./lib/session-status');
+  if (typeof sid !== 'string' || !ss.SAFE_ID.test(sid)) return;
+  const cwd = input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  const { level, src, gate, anthropic } = require('./lib/saver-level').enforcement({ sessionId: sid, cwd });
+  if (!anthropic) return;
+  const word = WORDS[level];
+  const file = path.join(ss.statusDir(), sid + '.told');
+  const state = `${word} ${gate ? 'yes' : 'no'}\n`;
+  let previous;
+  try { previous = fs.readFileSync(file, 'utf8'); }
+  catch (e) { if (e.code !== 'ENOENT') return; }
+  if (previous === state) return;
+  if (previous === undefined && !level && !gate) return atomicWrite(file, state);
+  let additionalContext = `The saver level changed: now L${level} (${word}), from ${src}. This replaces every earlier saver-level and routing text in this conversation.`;
+  if (!level || !gate) additionalContext += ' No saver routing applies now.';
+  if (gate) {
+    try {
+      const script = path.join(__dirname, '..', 'day-run-mode.sh');
+      const result = require('node:child_process').execFileSync('bash', [script, '--render-only', word], {
+        input: JSON.stringify({ session_id: sid, cwd }), encoding: 'utf8', timeout: 3500,
+        killSignal: 'SIGKILL', stdio: ['pipe', 'pipe', 'ignore'],
+      });
+      const text = JSON.parse(result).hookSpecificOutput?.additionalContext;
+      if (text) additionalContext += '\n' + text;
+    } catch { /* The replacement line alone supersedes stale instructions. */ }
+  }
+  // Never send the full table repeatedly if the marker cannot be saved.
+  atomicWrite(file, state);
+  writeAll(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext } }));
+}
+
 if (require.main === module) runHook('level', () => {
   const input = readInput();
   if (input) require('./lib/saver-level').dropLapsed({ sessionId: input.session_id });
-  if (!input || typeof input.prompt !== 'string' || !MATCH.test(input.prompt)) return;
+  if (!input || typeof input.prompt !== 'string') return;
+  if (!MATCH.test(input.prompt)) {
+    if (process.env.CLAUDE_CODE_SESSION_ATTENDED === '1') {
+      try { refresh(input); } catch { /* fail open */ }
+    }
+    return;
+  }
   let reason;
   try { reason = handle(input, process.env, os.homedir()); } catch (e) { reason = `Owner command failed: ${String(e.message).slice(0, 200)}`; }
   writeAll(JSON.stringify(unattended(process.env)
