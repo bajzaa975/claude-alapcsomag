@@ -1,4 +1,6 @@
 'use strict';
+delete process.env.ORCH_CTX_LIMITS_FILE;
+delete process.env.CLAUDE_CODE_SESSION_ATTENDED;
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');

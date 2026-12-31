@@ -1,4 +1,5 @@
 'use strict';
+// At render start drop a lapsed session override, then resolve the attended pane live.
 // Claude Code statusLine command. Installed by /bajzi:setup to ~/.claude/bajzi/statusline.js
 // (+ lib/). Line: model (effort) · Lx · branch* · task · ◎ goal N evals Xm · <used>k / <effective window> · Limit: <n>k · 5h NN% · 7d NN% · GLM NN% · Qn · peak ...
 // Missing data = that field is omitted; never an error text. Side effects: writes the ctx
@@ -9,9 +10,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { readInput, runHook, writeAll, ctxLimits } = require('./lib/hook-io');
 // Libs other than hook-io load inside runHook (F4): a partial install still fails open.
-let enforcement, writeBridge, peakStatus, parts;
+let dropLapsed, enforcement, writeBridge, peakStatus, parts;
 function loadLibs() {
-  ({ enforcement } = require('./lib/saver-level'));
+  ({ dropLapsed, enforcement } = require('./lib/saver-level'));
   ({ writeBridge } = require('./lib/bridge'));
   ({ peakStatus } = require('./lib/peak'));
   parts = require('./lib/status-parts');
@@ -97,6 +98,7 @@ function render(input, opts = {}) {
   const inp = input && typeof input === 'object' ? input : {};
   const env = opts.env || process.env;
   const home = opts.home || os.homedir();
+  dropLapsed({ env, home, sessionId: inp.session_id });
   const nowMs = opts.nowMs === undefined ? Date.now() : opts.nowMs;
   const color = opts.color === undefined ? !env.NO_COLOR : opts.color;
   const cwd = cwdOf(inp);

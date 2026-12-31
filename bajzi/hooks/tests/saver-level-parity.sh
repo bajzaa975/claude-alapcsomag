@@ -2,10 +2,11 @@
 # Parity test: hooks/lib-saver-level.sh (saver_resolve -> SAVER_LEVEL) against the SHARED case
 # table hooks/tests/saver-level-cases.json. The node port (hooks/node/lib/saver-level.js) runs
 # the same table in hooks/node/tests/saver-level.test.js, so the two cannot drift.
-# node is used ONLY to read the table (base64 fields, '|' separated, "-" = null).
+# Live pane rows below also run the standalone router and the shell hooks.
 # Everything lives under one mktemp -d, removed on exit.
 
 set -uo pipefail
+unset ORCH_CTX_LIMITS_FILE CLAUDE_CODE_SESSION_ATTENDED
 unset ANTHROPIC_BASE_URL CC_WORKER_MODE BAJZI_SESSION_LEVEL CLAUDE_PROJECT_DIR CC_ROUTER_WORKER BAJZI_HOME BAJZI_STATUS_DIR CLAUDE_CODE_SESSION_ID
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -121,6 +122,97 @@ inherited-env-wins|-|tight|glm\n|-|-|A|tight|light
 inherited-unknown-word|-|-|glm\n|-|-|B|turbo|turbo
 ROWS
 unset ANTHROPIC_BASE_URL CC_WORKER_MODE BAJZI_SESSION_LEVEL
+
+# One running environment, changing only the listed fields. The dispatch guard consumes
+# the gate, not the word: capture SAVER_LEVEL at hook exit without changing its output.
+unset CC_WORKER_MODE_FILE CLAUDE_PLUGIN_ROOT BAJZI_SPLIT BAJZI_SANDBOX
+home="$TMP/live"
+mkdir -p "$home/.claude" "$home/cwd/runtime" "$home/status"
+export HOME="$home" USERPROFILE="$home" BAJZI_STATUS_DIR="$home/status" BAJZI_SESSION_LEVEL=glm
+export CC_ROUTER_ENTRY=worker CLAUDE_CODE_SESSION_ID=A CLAUDE_CODE_SESSION_ATTENDED=1
+cd "$home/cwd" || exit 1
+printf 'tight\n' > "$home/.claude/worker-mode"
+printf 'quality\n' > runtime/worker-mode
+file="$home/limits.json"
+export ORCH_CTX_LIMITS_FILE="$file"
+level="$home/status/A.level"
+while IFS='|' read -r name body expect; do
+    export ORCH_CTX_LIMITS_FILE="$file"
+    case "$name" in
+        clear) export CLAUDE_CODE_SESSION_ID=B ;;
+        override) export CLAUDE_CODE_SESSION_ID=A; printf 'claude\npane=glm\n' > "$level" ;;
+        legacy) printf 'claude\n' > "$level" ;;
+        canonical) printf 'claude\npane=quality\n' > "$level" ;;
+        default-record) printf 'claude\npane=default\n' > "$level" ;;
+        null-repo) rm -f "$level" ;;
+        null-machine) rm runtime/worker-mode ;;
+        missing) rm -f "$file" ;;
+        relative) export ORCH_CTX_LIMITS_FILE=../limits.json ;;
+        directory) export ORCH_CTX_LIMITS_FILE="$home" ;;
+        unattended) export CLAUDE_CODE_SESSION_ATTENDED=0 ;;
+        older) unset CLAUDE_CODE_SESSION_ATTENDED ;;
+        runner) export CLAUDE_CODE_SESSION_ATTENDED=1 CC_WORKER_MODE=quality ;;
+    esac
+    case "$body" in
+        keep) ;;
+        4096|4097) printf '%-*s' "$body" '{"level":"claude"}' > "$file" ;;
+        *) printf '%b' "$body" > "$file" ;;
+    esac
+    sid=$CLAUDE_CODE_SESSION_ID
+    if [ "$name" = drop ]; then
+        node -e 'require(process.argv[1]).dropLapsed({sessionId:"A"})' "$HOOKS_DIR/node/lib/saver-level.js"
+        [ ! -e "$level" ] || fail 'drop stale override'
+    fi
+    {
+        saver_resolve "$PWD" "$sid"
+        nw=$(node_level "$home" "$sid")
+        rw=$(node "$HOOKS_DIR/../bin/cc-router.js" --mode)
+    } 2> "$home/err"
+    if [ "$SAVER_LEVEL/$nw/$rw" = "$expect/$expect/$expect" ] && [ ! -s "$home/err" ]; then
+        pass "pane $name -> $expect (bash = node = router)"
+    else
+        fail "pane $name" "want $expect, got $SAVER_LEVEL/$nw/$rw or stderr"
+    fi
+    for hook in day-run-mode dispatch-guard routing-counter; do
+        printf '{"cwd":"%s","session_id":"%s","tool_name":"Agent","tool_input":{"description":"read","prompt":"read","subagent_type":"Explore"}}' "$PWD" "$sid" |
+            bash -c 'trap '\''printf "%s" "${SAVER_LEVEL:-}" >&3'\'' EXIT; source "$1"' _ "$HOOKS_DIR/$hook.sh" 3> "$home/word" > /dev/null 2> "$home/err" &&
+            [ "$(<"$home/word")" = "$expect" ] && [ ! -s "$home/err" ] || fail "$hook $name" "want $expect, got $(<"$home/word") or stderr"
+    done
+    if [ "$name" = changed ]; then [ -f "$level" ] || fail 'resolvers must not unlink'; fi
+done <<'PANE'
+initial|{"level":"glm"}|glm
+live|{"soft":1, "level": "claude"}|claude
+clear|keep|claude
+override|{"level":"glm"}|claude
+limits|{"hard":10,"level":"glm","soft":5}|claude
+unreadable|{"level":|claude
+changed|{"level":"tight"}|tight
+drop|keep|tight
+back|{"level":"glm"}|glm
+legacy|{"level":"tight"}|claude
+canonical|{"level":"light"}|claude
+default-record|{"level":null}|claude
+null-lapsed|{"level":"quality"}|quality
+null-repo|{"level":null}|quality
+null-machine|keep|tight
+missing|keep|glm
+no-key|{"hard":2}|glm
+truncated|{"level":"claude",|glm
+unknown|{"level":"other"}|glm
+wrong-case|{"level":"CLAUDE"}|glm
+numeric-string|{"level":"1"}|glm
+number|{"level":0}|glm
+object|{"level":{}}|glm
+directory|keep|glm
+relative|{"level":"claude"}|glm
+oversize|4097|glm
+boundary|4096|claude
+first|{"level":"bad","level":"tight"}|glm
+ascii|\t{\r\n"le vel"\v:\f"li ght" }|quality
+unattended|{"level":"claude"}|glm
+older|keep|glm
+runner|keep|quality
+PANE
 
 TOTAL=$((PASS + FAIL))
 echo "PASS $PASS/$TOTAL"

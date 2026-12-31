@@ -1,4 +1,6 @@
 'use strict';
+delete process.env.ORCH_CTX_LIMITS_FILE;
+delete process.env.CLAUDE_CODE_SESSION_ATTENDED;
 // SKILL.md PHASE A step 7 (user-level env deny check) and step 8 (saver-level / GLM preflight), plus the
 // two templates step 8 renders. Phrase assertions on whitespace-collapsed text, never a snapshot; the
 // step-7 script and the set-zai-key template are also EXECUTED, against decoy HOME dirs only.

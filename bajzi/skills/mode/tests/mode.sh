@@ -17,6 +17,7 @@
 # Everything lives under one mktemp -d, removed on exit by the trap.
 
 set -uo pipefail
+unset ORCH_CTX_LIMITS_FILE CLAUDE_CODE_SESSION_ATTENDED
 unset ANTHROPIC_BASE_URL CLAUDE_PROJECT_DIR CC_WORKER_MODE CC_ROUTER_WORKER BAJZI_SANDBOX BAJZI_UNAME BAJZI_SESSION_LEVEL BAJZI_SPLIT BAJZI_HOME BAJZI_STATUS_DIR BAJZI_SAVER_LAUNCHER ORCH_AMY_PROJECT   # the test process may itself run in a GLM/night-run/split/day-run/Amy-project session
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -7,7 +7,11 @@ trap 'rm -rf "$t"' EXIT
 # Start like a scrubbed night launcher, without day-run or worker-mode files.
 export HOME="$t/home" SAVER_GUARD="$NR_SKILL_DIR/../../hooks/node/saver-guard.js"
 mkdir -p "$HOME"
+unset ORCH_CTX_LIMITS_FILE CLAUDE_CODE_SESSION_ATTENDED
 unset CC_WORKER_MODE CC_WORKER_MODE_FILE CC_GPT_BUILDER BAJZI_SESSION_LEVEL CLAUDE_PROJECT_DIR ANTHROPIC_BASE_URL
+# Even an attended launch with a live pane at L0 must not lower the story runner's pin.
+export CLAUDE_CODE_SESSION_ATTENDED=1 ORCH_CTX_LIMITS_FILE="$t/limits.json"
+printf '%s\n' '{"level":"claude"}' > "$ORCH_CTX_LIMITS_FILE"
 nr_make_base "$t/base"
 mkdir -p "$t/base/runtime"
 cat >"$t/claude" <<'FAKE'

@@ -50,9 +50,9 @@
 #   (GLM-WORKER.md, GLM-SESSION.md, GPT-SESSION.md) is missing or empty, the
 #   hook emits a warning-only systemMessage and NEVER the day-run table, which
 #   would tell a non-Anthropic session its reviews are Claude reviews.
-#   3. level = CC_WORKER_MODE (night runner), else this session's level file,
-#      else BAJZI_SESSION_LEVEL (inherited from a parent session), else first
-#      line of $HOME/.claude/worker-mode (`worker` wrapper, a leading UTF-8 BOM
+#   3. level = CC_WORKER_MODE (night runner), else this session's non-lapsed level file,
+#      else the attended pane level (null skips inheritance), else BAJZI_SESSION_LEVEL,
+#      else <project>/runtime/worker-mode (repo default), else the first line of $HOME/.claude/worker-mode (`worker` wrapper, a leading UTF-8 BOM
 #      is dropped), else claude; same normalization as the mode read: claude -> none,
 #      quality (alias light) -> SAVER-L1.md, glm -> SAVER-RULES.md (L2),
 #      tight -> SAVER-L3.md citing SAVER-L3-CLAUDE.md on Claude (it dispatches every code write
@@ -67,7 +67,8 @@
 #
 # GATE. Anything is emitted only when day-run is on, OR CC_WORKER_MODE is set, OR
 # the provider is non-Anthropic. A bare install with none of the three prints {}.
-# The hook reads NOTHING besides the two mode files, $HOME/.claude/worker-mode,
+# The hook reads NOTHING besides the mode and worker-mode files (project and home),
+# ORCH_CTX_LIMITS_FILE when CLAUDE_CODE_SESSION_ATTENDED=1,
 # this session's level file <status dir>/<session_id>.level (BAJZI_STATUS_DIR /
 # BAJZI_HOME pick the dir; the id is the payload's session_id, lib-saver-level.sh),
 # the rules files above, those three env vars, CC_REVIEWER, BAJZI_SESSION_LEVEL, BAJZI_SANDBOX + uname -s (the

@@ -5,6 +5,7 @@ skill=$(cd "$(dirname "$0")/.." && pwd)
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
 export HOME=$t BAJZI_HOME=$t TZ=UTC BAJZI_SESSION_LEVEL=claude
+unset ORCH_CTX_LIMITS_FILE CLAUDE_CODE_SESSION_ATTENDED
 unset CC_WORKER_MODE ANTHROPIC_BASE_URL
 mkdir -p "$HOME/.claude/bajzi"
 printf '{"reviewer_models":["claude-haiku-4-5"]}\n' >"$HOME/.claude/bajzi/config.json"

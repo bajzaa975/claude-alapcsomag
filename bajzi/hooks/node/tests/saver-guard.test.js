@@ -1999,3 +1999,31 @@ test('owner commands require a command position and an actual option, even while
       'sudo worker --top off', 'bash -c "worker --use glm"', "bash -c 'worker --top on'"]) isDeny(bash(c, cmd), cmd);
   }
 });
+
+test('pane controls beat runtime permissions, even when idle, without blocking reads', () => {
+  for (const env of [{}, { CC_WORKER_MODE: 'glm' }, { ANTHROPIC_BASE_URL: GLM_URL }, { BAJZI_SANDBOX: '1' }]) {
+    const c = ctx(env);
+    env.ORCH_CTX_LIMITS_FILE = path.join(c.cwd, 'runtime', 'custom');
+    isProtected(bash(c, 'rm "$ORCH_CTX_LIMITS_FILE"'), 'remove by variable');
+    isProtected(bash(c, 'ln -s "${ORCH_CTX_LIMITS_FILE}" runtime/link'), 'link by variable');
+    isProtected(bash(c, 'New-Item -ItemType HardLink -Path runtime/link -Target $env:ORCH_CTX_LIMITS_FILE', 'PowerShell'), 'PowerShell link');
+    const targets = [env.ORCH_CTX_LIMITS_FILE, path.join(c.home, '.cache', 'orch-ctx-limits', 'other.json'),
+      'runtime/ctx-limits/a.json', path.join(c.cwd, 'sub', 'runtime', 'ctx-limits', 'b.json')];
+    if (process.platform !== 'win32') {
+      put(env.ORCH_CTX_LIMITS_FILE, '{}');
+      fs.symlinkSync(env.ORCH_CTX_LIMITS_FILE, path.join(c.cwd, 'runtime', 'alias'));
+      targets.push('runtime/alias');
+    }
+    for (const f of targets) {
+      for (const tool of ['Edit', 'Write']) isProtected(call(c, tool, { file_path: f }), f);
+      for (const cmd of [`echo x > ${f}`, `tee ${f}`, `sed -i s/a/b/ ${f}`, `rm ${f}`, `mv ${f} runtime/x`,
+        `mv runtime/x ${f}`, `cp runtime/x ${f}`, `ln -s ${f} runtime/link`, `ln runtime/x ${f}`, `truncate -s0 ${f}`])
+        isProtected(bash(c, cmd), cmd);
+      for (const cmd of [`Set-Content -Path ${f} x`, `Remove-Item ${f}`, `Move-Item ${f} runtime/x`])
+        isProtected(bash(c, cmd, 'PowerShell'), cmd);
+      assert.equal(call(c, 'Read', { file_path: f, limit: 1 }), null);
+      assert.equal(bash(c, `cat ${f}`), null);
+    }
+    assert.equal(edit(c, 'runtime/ctx-limits/notes.txt'), null);
+  }
+});

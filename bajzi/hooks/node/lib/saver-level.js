@@ -31,38 +31,74 @@ function hostOf(rawUrl) {
   return h;
 }
 
-function readModeFile(p) {
+// Keep byte-for-byte semantics with lib-saver-level.sh and the standalone cc-router.js.
+// '' = absent, 'default' = explicit null (skip the inherited level), otherwise a canonical word.
+function paneState(env) {
+  const file = env.ORCH_CTX_LIMITS_FILE;
+  if (env.CLAUDE_CODE_SESSION_ATTENDED !== '1' || typeof file !== 'string' || !path.isAbsolute(file)) return '';
+  try {
+    const st = fs.statSync(file);
+    if (!st.isFile() || st.size > 4096) return '';
+    const raw = fs.readFileSync(file, 'latin1');
+    if (raw.length > 4096) return '';
+    const text = raw.replace(/[ \t\n\v\f\r]/g, '');
+    if (!text.startsWith('{') || !text.endsWith('}')) return '';
+    const m = /[{,]"level":(null|"([A-Za-z0-9]*)")[,}]/.exec(text);
+    if (!m) return '';
+    if (m[1] === 'null') return 'default';
+    if (m[2] === 'light') return 'quality';
+    return ['claude', 'quality', 'glm', 'tight'].includes(m[2]) ? m[2] : '';
+  } catch { return ''; }
+}
+
+function lapsed(record, pane) {
+  const m = /^pane=(claude|quality|light|glm|tight|default)\r?$/.exec(record);
+  return !!(pane && m && (m[1] === 'light' ? 'quality' : m[1]) !== pane);
+}
+
+function readModeFile(p, pane = '') {
   try {
     if (!fs.statSync(p).isFile()) return '';
-    let line = fs.readFileSync(p);
-    const nl = line.indexOf(0x0a);
-    if (nl >= 0) line = line.subarray(0, nl);
-    if (line.length >= 3 && line[0] === 0xef && line[1] === 0xbb && line[2] === 0xbf) line = line.subarray(3);
-    return lowerAscii(line.toString('latin1').replace(WS, ''));
-  } catch {
-    return '';
-  }
+    const [line, record] = fs.readFileSync(p, 'latin1').split('\n', 2);
+    if (pane && lapsed(record, pane)) return '';
+    return lowerAscii(line.replace(/^\xef\xbb\xbf/, '').replace(WS, ''));
+  } catch { return ''; }
 }
 
 // Lazy and fail-open: a partial install without lib/session-status.js reads no session file (spec F4).
-function readSessionFile(env, home, sessionId) {
+function sessionFile(env, home, sessionId) {
   let ss;
   try { ss = require('./session-status'); } catch { return ''; }
   if (typeof sessionId !== 'string' || !ss.SAFE_ID.test(sessionId)) return '';
   const dir = ss.statusDir(Object.assign({}, env, { BAJZI_HOME: env.BAJZI_HOME || home }));
-  return readModeFile(path.join(dir, sessionId + '.level'));
+  return path.join(dir, sessionId + '.level');
 }
 
-// CC_WORKER_MODE > <status dir>/<sessionId>.level (a SAFE_ID id only) > BAJZI_SESSION_LEVEL > <project>/runtime/worker-mode (repo default; project = CLAUDE_PROJECT_DIR, else cwd; neither = skipped)
+// Cleanup belongs only to prompt submission and status rendering, never resolution.
+function dropLapsed({ env = process.env, home = os.homedir(), sessionId } = {}) {
+  try {
+    const file = sessionFile(env, home, sessionId);
+    if (!file || !fs.statSync(file).isFile()) return;
+    const stale = () => {
+      const pane = paneState(env);
+      return pane && lapsed(fs.readFileSync(file, 'latin1').split('\n', 2)[1], pane);
+    };
+    if (stale() && stale()) fs.unlinkSync(file);   // re-check both files in case of an intervening owner write
+  } catch { /* missing, replaced or inaccessible */ }
+}
+
+// CC_WORKER_MODE > <status dir>/<sessionId>.level (a SAFE_ID id only) > attended pane > BAJZI_SESSION_LEVEL > <project>/runtime/worker-mode (repo default; project = CLAUDE_PROJECT_DIR, else cwd; neither = skipped)
 // > <home>/.claude/worker-mode > claude. The status dir is session-status.js's, with `home` standing in for os.homedir() when BAJZI_HOME is unset.
-// src: env|session|inherited|repo|machine|none -- where the word came from (a non-Anthropic provider still forces tight, src unchanged).
+// src: env|session|pane|inherited|repo|machine|none -- where the word came from (a non-Anthropic provider still forces tight, src unchanged).
 function resolveLevel({ env = process.env, home = os.homedir(), sessionId, cwd } = {}) {
   const host = hostOf(env.ANTHROPIC_BASE_URL);
   const nonAnthropic = host !== null && !(host === 'anthropic.com' || host.endsWith('.anthropic.com'));
   let src = 'env';
   let word = lowerAscii(String(env.CC_WORKER_MODE || '').replace(WS, ''));
-  if (!word) { src = 'session'; word = readSessionFile(env, home, sessionId); }
-  if (!word) { src = 'inherited'; word = lowerAscii(String(env.BAJZI_SESSION_LEVEL || '').replace(WS, '')); }
+  const pane = word ? '' : paneState(env);
+  if (!word) { src = 'session'; word = readModeFile(sessionFile(env, home, sessionId), pane); }
+  if (!word && pane && pane !== 'default') { src = 'pane'; word = pane; }
+  if (!word && !pane) { src = 'inherited'; word = lowerAscii(String(env.BAJZI_SESSION_LEVEL || '').replace(WS, '')); }
   const proj = String(env.CLAUDE_PROJECT_DIR || '') || cwd;   // the repo default is anchored at the project root, never at a cd'd-into subfolder
   if (!word && typeof proj === 'string' && proj) { src = 'repo'; word = readModeFile(path.join(proj, 'runtime', 'worker-mode')); }
   if (!word) { src = 'machine'; word = readModeFile(path.join(home, '.claude', 'worker-mode')); }
@@ -100,4 +136,4 @@ function enforcement({ env = process.env, home = os.homedir(), sessionId, cwd } 
   return { ...r, anthropic, gate, active: !reason, reason };
 }
 
-module.exports = { enforcement, resolveLevel, hostOf, readModeFile, LEVELS };
+module.exports = { paneState, dropLapsed, enforcement, resolveLevel, hostOf, readModeFile, LEVELS };

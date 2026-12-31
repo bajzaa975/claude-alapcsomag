@@ -13,10 +13,10 @@
 // - L3 on Claude: only the Fable critic and a web-fetch on Haiku. No fallback writers at L1 or L3.
 // Notes in .md files and the data files the owner lists pass at every level (dataOk); a shell target and the destination
 // of a cp/mv may lie under <project>/runtime/ (review briefs, test output). The shell scan is skipped with
-// BAJZI_SANDBOX=1: a Linux `split` session, where the OS sandbox judges shell writes. `worker --level/--set` is denied
+// BAJZI_SANDBOX=1 except for provider and pane controls (also protected while idle): a Linux `split` session, where the OS sandbox judges shell writes. `worker --level/--set` is denied
 // always (the user types `! worker --level N`); `worker --fallback-ok` is no level change and passes. L0 is the
 // all-Claude override. Idle (non-Anthropic provider, closed gate, level 0) the guard still refuses a write to a
-// worker-mode file. Inside the Z.ai peak window a block stays a block; its log line says cause=peak. Every deny, every
+// worker-mode file or a pane limits file. Inside the Z.ai peak window a block stays a block; its log line says cause=peak. Every deny, every
 // Agent/Task dispatch that passes at L1-L3 and one heartbeat per session append a line to
 // <project>/runtime/routing-violations.log (project = CLAUDE_PROJECT_DIR, else cwd). Stdlib only; fails open.
 const fs = require('node:fs');
@@ -332,6 +332,9 @@ function shellWrites(cmd, allowed, protectedPath, unresolved = () => false, same
   for (const m of s.matchAll(PS_WRITE)) {
     const args = m[2].trim().split(/\s+/).filter(Boolean);
     if (/^New-Item$/i.test(m[1]) && /(?:^|\s)-(?:ItemType|Type)\s+Directory(?:\s|$)/i.test(m[2])) continue;
+    if (/^New-Item$/i.test(m[1]) && /(?:^|\s)-(?:ItemType|Type)\s+(?:SymbolicLink|HardLink|Junction)(?:\s|$)/i.test(m[2])) {
+      if (args.some(a => !a.startsWith('-') && protectedPath(a, true))) hit = 2;
+    }
     const named = args.findIndex(a => PS_PATH_OPT.test(a));
     const t = named >= 0 ? args[named + 1] : args[0];
     if (!t || t.startsWith('-')) hit = Math.max(hit, 1);   // no clear target: deny
@@ -442,6 +445,8 @@ function pathPolicy({ env, home, proj, cwd, tmpdir = os.tmpdir(), posixTmp = pro
   const sets = [lex, key].map(f => ({
     f,
     // The refusal 3 switch is a worker-mode file too: idle (L0, a non-Anthropic host) already refuses a write to it, so no session flips deny to warn.
+    paneFile: env.ORCH_CTX_LIMITS_FILE && f(abs(env.ORCH_CTX_LIMITS_FILE)),
+    paneDirs: [path.join(home, '.cache', 'orch-ctx-limits'), path.join(proj, 'runtime', 'ctx-limits'), path.join(cwd, 'runtime', 'ctx-limits')].map(f),
     providerFiles: controls.map(f),
     wfiles: [...controls, path.join(proj, 'runtime', 'worker-mode'), path.join(cwd, 'runtime', 'worker-mode'), env.CC_WORKER_MODE_FILE || '', path.join(claude, 'worker-mode'), path.join(claude, 'bajzi', 'saver-refusal3')].filter(Boolean).map(f),
     list: [...controls, path.join(claude, 'bajzi', 'saver-data-paths')].map(f),
@@ -452,6 +457,8 @@ function pathPolicy({ env, home, proj, cwd, tmpdir = os.tmpdir(), posixTmp = pro
     plugins: f(path.join(claude, 'plugins')),
   }));
   const protectedPath = (p, onlyWorker = false) => {
+    // A destructive command can name the app file through its exported variable.
+    if (env.ORCH_CTX_LIMITS_FILE && /^\$(?:ORCH_CTX_LIMITS_FILE|\{ORCH_CTX_LIMITS_FILE\}|env:ORCH_CTX_LIMITS_FILE)$/i.test(p)) return true;
     let fs3 = forms(abs(p));
     if (process.platform === 'win32') {   // name variants the OS resolves to the same file: trailing dots/spaces, `:stream`, 8.3 short names (only adds forms, so only adds denies)
       const r = path.resolve(abs(p));
@@ -469,10 +476,11 @@ function pathPolicy({ env, home, proj, cwd, tmpdir = os.tmpdir(), posixTmp = pro
       fs3 = [...fs3, ...forms(v), norm(nat)];
     }
     return sets.some(s => fs3.some(k => {
+      const dir = path.dirname(k);
+      if (k === s.paneFile || (k.endsWith('.json') && (s.paneDirs.includes(dir) || dir.endsWith('/runtime/ctx-limits')))) return true;
       if (onlyWorker === 'providers') return s.providerFiles.includes(k);
       if (onlyWorker === 'list') return s.list.includes(k);   // the data-file list as a remove/move/copy/link argument (active state only)
       if (onlyWorker) return s.wfiles.includes(k);
-      const dir = path.dirname(k);
       const base = path.basename(k);
       return s.files.includes(k) || k.startsWith(`${s.plugins}/`) ||
         (s.levelDirs.includes(dir) && base.endsWith('.level')) || (s.settingsDirs.includes(dir) && /^settings.*\.json$/.test(base));

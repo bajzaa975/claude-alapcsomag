@@ -3,6 +3,7 @@
 // Attended commands stop before a model turn with an empty input box. Claude Code can keep the command
 // name/args and stop text for later turns, but not the skill body. Block is also sent for older clients.
 // Unattended sessions (CLAUDE_CODE_SESSION_ATTENDED=0 or an sdk entrypoint) get only a block refusal.
+// Before command matching, drop this session's override if the live pane setting has changed.
 // Any other prompt: exit 0, no output. Fail-open via runHook.
 // ponytail: an orchestrator that types into the pane counts as the owner; no way to tell them apart.
 const fs = require('node:fs');
@@ -54,7 +55,7 @@ function unattended(env) {
 }
 
 function handle(input, env, home, options) {
-  const { resolveLevel, hostOf, readModeFile, LEVELS } = require('./lib/saver-level');
+  const { paneState, resolveLevel, hostOf, readModeFile, LEVELS } = require('./lib/saver-level');
   const ss = require('./lib/session-status');
   const [cmd, ...params] = input.prompt.trim().split(/\s+/);
   if (unattended(env)) {
@@ -77,17 +78,18 @@ function handle(input, env, home, options) {
     repo: proj ? path.join(proj, 'runtime', 'worker-mode') : null,
     global: path.join(home, '.claude', 'worker-mode'),
   };
+  const pane = paneState(env);
   const eff = () => resolveLevel({ env, home, sessionId: sid, cwd });
   const host = hostOf(env.ANTHROPIC_BASE_URL);
   const provider = host !== null && host !== 'anthropic.com' && !host.endsWith('.anthropic.com');   // resolveLevel forces tight there but keeps the src of the word
-  const from = (r) => provider ? 'ANTHROPIC_BASE_URL (a non-Anthropic provider)' : r.src;
+  const from = (r) => provider ? 'ANTHROPIC_BASE_URL (a non-Anthropic provider)' : r.src === 'pane' ? "the app's session setting" : r.src;
   const current = (r) => `L${r.level} (${r.word}) from ${from(r)}.`;
   const tail = (scope) => {
     const r = eff();
     let s = `Done: this session is now ${current(r)}`;
     const own = { session: 'session', repo: 'repo', global: 'machine' }[scope];
     if (scope && provider) s += ` Note: ANTHROPIC_BASE_URL (a non-Anthropic provider) still wins over the ${scope} scope: the level is always L3 there.`;
-    else if (scope && r.src !== own) s += ` Note: ${r.src === 'env' ? 'CC_WORKER_MODE' : r.src === 'inherited' ? 'BAJZI_SESSION_LEVEL' : `the ${r.src} level`} still wins over the ${scope} scope.`;
+    else if (scope && r.src !== own) s += ` Note: ${r.src === 'pane' ? from(r) : r.src === 'env' ? 'CC_WORKER_MODE' : r.src === 'inherited' ? 'BAJZI_SESSION_LEVEL' : `the ${r.src} level`} still wins over the ${scope} scope.`;
     return s + (r.level >= 2 ? NOSWITCH : '');
   };
   const need = (scope) => {
@@ -101,6 +103,7 @@ function handle(input, env, home, options) {
   if (args.length === 0) {
     return [`This session: ${current(eff())}`,
       `session: ${files.session ? show(files.session, LEVELS, readModeFile) : '-'}`,
+      `pane: ${!pane ? '-' : pane === 'default' ? 'default' : `L${LEVELS[pane]}`}`,
       `repo: ${files.repo ? show(files.repo, LEVELS, readModeFile) : '-'} (${files.repo || 'no project directory'})`,
       `global: ${show(files.global, LEVELS, readModeFile)} (~/.claude/worker-mode)`].join('\n');
   }
@@ -117,7 +120,7 @@ function handle(input, env, home, options) {
   if (!word || !scope) return USAGE;
   const bad = need(scope);
   if (bad) return bad;
-  atomicWrite(files[scope], word + '\n');
+  atomicWrite(files[scope], word + '\n' + (scope === 'session' && pane ? `pane=${pane}\n` : ''));
   let msg = `Wrote ${word} to ${files[scope]}.`;
   if (scope === 'repo' && files.session && removeLevel(files.session)) {
     msg += ' Removed this session\'s own level file so it no longer overrides the repo default.';
@@ -127,6 +130,7 @@ function handle(input, env, home, options) {
 
 if (require.main === module) runHook('level', () => {
   const input = readInput();
+  if (input) require('./lib/saver-level').dropLapsed({ sessionId: input.session_id });
   if (!input || typeof input.prompt !== 'string' || !MATCH.test(input.prompt)) return;
   let reason;
   try { reason = handle(input, process.env, os.homedir()); } catch (e) { reason = `Owner command failed: ${String(e.message).slice(0, 200)}`; }

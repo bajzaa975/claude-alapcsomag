@@ -49,7 +49,7 @@ function report(input, env, home, { budgetMs = 1800 } = {}) {
   const proj = env.CLAUDE_PROJECT_DIR || cwd;
   const safe = typeof sid === 'string' && SAFE_ID.test(sid);
   const state = enforcement({ env, home, sessionId: sid, cwd });
-  const source = state.anthropic ? (state.src === 'none' ? 'default' : state.src) : 'provider';
+  const source = state.anthropic ? (state.src === 'none' ? 'default' : state.src === 'pane' ? "the app's session setting" : state.src) : 'provider';
   const out = [`L${state.level} from ${source}. Enforcement ${state.active ? 'ACTIVE' : 'OFF: ' + state.reason}.${state.level ? '' : ' Use /bajzi:level 1.'}`,
     `Session ${safe ? sid : 'unknown'}; /clear starts a new count.`];
   let start = Infinity, edits = 0, workflows = 0, damaged = false;

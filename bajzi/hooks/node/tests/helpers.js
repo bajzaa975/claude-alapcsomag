@@ -1,4 +1,7 @@
 'use strict';
+// In-process checks also default to process.env. Only a fixture may opt into a pane.
+delete process.env.ORCH_CTX_LIMITS_FILE;
+delete process.env.CLAUDE_CODE_SESSION_ATTENDED;
 // Shared by the hook tests. NOT a test file (no .test.js suffix), so `node --test` skips it.
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -24,7 +27,7 @@ function runScript(script, stdin, extraEnv = {}, opts = {}) {
   const env = Object.assign({}, process.env, {
     HOME: home, USERPROFILE: home, TMPDIR: tmp, TMP: tmp, TEMP: tmp,
   });
-  for (const k of ['ANTHROPIC_BASE_URL', 'CC_WORKER_MODE', 'CLAUDE_PLUGIN_ROOT', 'CLAUDE_PROJECT_DIR', 'NO_COLOR', 'BAJZI_WORKER_CMD', 'ORCH_CTX_LIMITS_FILE']) delete env[k];
+  for (const k of ['ANTHROPIC_BASE_URL', 'CC_WORKER_MODE', 'CLAUDE_PLUGIN_ROOT', 'CLAUDE_PROJECT_DIR', 'NO_COLOR', 'BAJZI_WORKER_CMD', 'ORCH_CTX_LIMITS_FILE', 'CLAUDE_CODE_SESSION_ATTENDED', 'BAJZI_SESSION_LEVEL']) delete env[k];
   for (const [k, v] of Object.entries(extraEnv)) {
     if (v === undefined) delete env[k]; else env[k] = v;
   }

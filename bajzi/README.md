@@ -122,6 +122,7 @@ A token-efficient working method for Claude Code and Cowork.
 - **Tired mode** — `hooks/node/tired.js`, SessionStart. After a compaction, when `<id>.tired` exists,
   re-adds the `/bajzi:tired` rules once; on startup, clear and resume it deletes the marker. Fails open.
 - **Level command** — `hooks/node/level.js`, UserPromptSubmit. A typed `/bajzi:level …` line is handled there without a model turn: sets or unsets the saver level for this session, the repo (`<project>/runtime/worker-mode`, project = `CLAUDE_PROJECT_DIR`, else the cwd) or the machine; refused when no person is at the keyboard. Fails open.
+  In an attended app session the pane level is read live from `ORCH_CTX_LIMITS_FILE`, even after `/clear`. Order: `CC_WORKER_MODE`, session override, pane, inherited level, repo, machine, then `claude`. A pane reset (`null`) skips the inherited level. The pane never enables the guard by itself. A session override records the current pane setting when available and expires when that setting changes, not when only context limits change. `/bajzi:level` shows the pane setting.
 - **Owner questions rule** — `hooks/node/ask-owner.js`, SessionStart. Only when `ORCH_BUS_PANE` is set (a session
   in an external orchestrator's pane with an `ask_owner` tool), adds the rule that routes every owner question and
   manual owner step through that tool. Silent otherwise; fails open.

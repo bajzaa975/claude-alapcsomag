@@ -1,4 +1,6 @@
 'use strict';
+delete process.env.ORCH_CTX_LIMITS_FILE;
+delete process.env.CLAUDE_CODE_SESSION_ATTENDED;
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');
@@ -1760,5 +1762,40 @@ test('quota reports require failure and the launched provider', () => {
     assert.strictEqual(r.code, expected, r.stderr);
     assert.strictEqual(r.stdout, text);
     for (const p of ['glm', 'gpt']) assert.strictEqual(fs.existsSync(stateFile(r, p+'-limit.json')), expected === 76 && p === provider);
+  }
+});
+
+test('all launchers pass the live session choice, but only top-level launches keep the pane file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
+  const file = path.join(dir, 'limits.json');
+  const env = { ...GPTKEY, ...FULLENV, CLAUDE_CODE_SESSION_ID: 's', BAJZI_STATUS_DIR: dir,
+    ORCH_CTX_LIMITS_FILE: file, CLAUDE_CODE_SESSION_ATTENDED: '1', BAJZI_SESSION_LEVEL: 'glm' };
+  const put = level => fs.writeFileSync(file, JSON.stringify({ level }));
+  const status = () => run('worker', ['--status'], env).stdout;
+  put('light');
+  assert.match(status(), /L1 \(quality\).*the app's session setting/);
+  assert.equal(run('worker', ['--level', '0'], env).code, 0);
+  assert.equal(fs.readFileSync(path.join(dir, 's.level'), 'utf8'), 'claude\npane=quality\n');
+  for (const entry of ['worker', 'glm', 'gpt']) {
+    for (const nested of [false, true]) {
+      for (const [pane, expected] of [['quality', 'claude'], ['claude', 'claude'], ['glm', 'glm'], [null, undefined]]) {
+        put(pane);
+        const r = run(entry, ['-p', 'x'], { ...env, CLAUDECODE: nested ? '1' : '' });
+        assert.equal(r.code, 0, r.stderr);
+        assert.equal(r.childEnv.ORCH_CTX_LIMITS_FILE, nested ? undefined : file);
+        assert.equal(r.childEnv.BAJZI_SESSION_LEVEL, expected);
+        assert.equal(r.childEnv.CC_WORKER_MODE, undefined);
+      }
+    }
+  }
+  put(null);
+  assert.equal(run('worker', ['--level', '1'], env).code, 0);
+  assert.equal(fs.readFileSync(path.join(dir, 's.level'), 'utf8'), 'quality\npane=default\n');
+  fs.unlinkSync(path.join(dir, 's.level'));
+  put('claude');
+  for (const attended of ['', '0']) {
+    const r = run('glm', ['-p', 'x'], { ...env, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ATTENDED: attended });
+    assert.equal(r.childEnv.BAJZI_SESSION_LEVEL, 'glm');
+    assert.equal(r.childEnv.ORCH_CTX_LIMITS_FILE, undefined);
   }
 });

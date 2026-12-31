@@ -88,19 +88,47 @@ const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const STATUS_DIR = process.env.BAJZI_STATUS_DIR || path.join(process.env.BAJZI_HOME || os.homedir(), '.claude', 'bajzi', 'sessions');
 const SID = SAFE_ID.test(process.env.CLAUDE_CODE_SESSION_ID || '') ? process.env.CLAUDE_CODE_SESSION_ID : '';   // unsafe id = no session
 const SESSION_FILE = SID ? path.join(STATUS_DIR, SID + '.level') : '';
-// The hooks' read (lib-saver-level.sh): first line, one leading BOM dropped, every ASCII whitespace removed, lowercased.
-function readWord(p) {
-  try { return fs.readFileSync(p, 'utf8').split('\n')[0].replace(/^\uFEFF/, '').replace(/[ \t\n\v\f\r]/g, '').toLowerCase(); } catch (_) { return ''; }
+// Keep byte-for-byte semantics with lib-saver-level.sh and hooks/node/lib/saver-level.js.
+// '' = absent, 'default' = explicit null (skip the inherited level), otherwise a canonical word.
+function paneState(env) {
+  const file = env.ORCH_CTX_LIMITS_FILE;
+  if (env.CLAUDE_CODE_SESSION_ATTENDED !== '1' || typeof file !== 'string' || !path.isAbsolute(file)) return '';
+  try {
+    const st = fs.statSync(file);
+    if (!st.isFile() || st.size > 4096) return '';
+    const raw = fs.readFileSync(file, 'latin1');
+    if (raw.length > 4096) return '';
+    const text = raw.replace(/[ \t\n\v\f\r]/g, '');
+    if (!text.startsWith('{') || !text.endsWith('}')) return '';
+    const m = /[{,]"level":(null|"([A-Za-z0-9]*)")[,}]/.exec(text);
+    if (!m) return '';
+    if (m[1] === 'null') return 'default';
+    if (m[2] === 'light') return 'quality';
+    return ['claude', 'quality', 'glm', 'tight'].includes(m[2]) ? m[2] : '';
+  } catch { return ''; }
 }
-// CC_WORKER_MODE > the session level file > BAJZI_SESSION_LEVEL (inherited from a parent session) > <cwd>/runtime/worker-mode (repo default) > worker-mode > claude. An unknown word in a file or in BAJZI_SESSION_LEVEL reads as claude.
+
+function lapsed(record, pane) {
+  const m = /^pane=(claude|quality|light|glm|tight|default)\r?$/.exec(record);
+  return !!(pane && m && (m[1] === 'light' ? 'quality' : m[1]) !== pane);
+}
+
+const pane = paneState(process.env);
+// The hooks' read (lib-saver-level.sh): first line, one leading BOM dropped, every ASCII whitespace removed, lowercased.
+function readWord(p, state = '') {
+  try {
+    const [line, record] = fs.readFileSync(p, 'utf8').split('\n', 2);
+    if (state && lapsed(record, state)) return '';
+    return line.replace(/^\uFEFF/, '').replace(/[ \t\n\v\f\r]/g, '').toLowerCase();
+  } catch (_) { return ''; }
+}
+// CC_WORKER_MODE > the session level file > attended pane > BAJZI_SESSION_LEVEL (inherited from a parent session) > <cwd>/runtime/worker-mode (repo default) > worker-mode > claude. An unknown word in a file or in BAJZI_SESSION_LEVEL reads as claude.
 function canonicalMode(word) { return word === 'light' || word === '1' ? 'quality' : word; }
 function resolveMode() {
   const e = (process.env.CC_WORKER_MODE || '').trim().toLowerCase();
   if (e) { if (!MODES.includes(canonicalMode(e))) die('CC_WORKER_MODE must be one of: ' + MODES.concat('light').join(', '), 64); return { mode: canonicalMode(e), src: 'env CC_WORKER_MODE' }; }
-  const s = canonicalMode(SESSION_FILE ? readWord(SESSION_FILE) : '');
-  if (s) return { mode: MODES.includes(s) ? s : 'claude', src: 'session ' + SID };
-  const i = canonicalMode((process.env.BAJZI_SESSION_LEVEL || '').replace(/[ \t\n\v\f\r]/g, '').toLowerCase());
-  if (i) return { mode: MODES.includes(i) ? i : 'claude', src: 'session (inherited)' };
+  const local = sessionLevel();
+  if (local) return local;
   // ponytail: Bash children get no CLAUDE_PROJECT_DIR, so the repo default is read at process.cwd(); after a `cd` into a subfolder with its own runtime/worker-mode this differs from the hooks' project-root read. Pass the project dir in if Claude Code ever exports it.
   const rf = path.join(process.cwd(), 'runtime', 'worker-mode');
   const r = canonicalMode(readWord(rf));
@@ -108,6 +136,14 @@ function resolveMode() {
   const f = canonicalMode(readWord(MODE_FILE));
   if (f) return { mode: MODES.includes(f) ? f : 'claude', src: 'machine default ' + MODE_FILE };
   return { mode: 'claude', src: 'none' };
+}
+function sessionLevel() {
+  const s = canonicalMode(SESSION_FILE ? readWord(SESSION_FILE, pane) : '');
+  if (s) return { mode: MODES.includes(s) ? s : 'claude', src: 'session ' + SID };
+  if (pane) return pane === 'default' ? null : { mode: pane, src: 'pane' };
+  const i = canonicalMode((process.env.BAJZI_SESSION_LEVEL || '').replace(/[ \t\n\v\f\r]/g, '').toLowerCase());
+  if (i) return { mode: MODES.includes(i) ? i : 'claude', src: 'session (inherited)' };
+  return null;
 }
 function readMode() { return resolveMode().mode; }
 // --level/--set: the session file when inside a session, else (or with --global) worker-mode. Atomic: tmp + rename.
@@ -126,7 +162,7 @@ function atomicWrite(target, text) {
 }
 function writeLevel(name) {
   const target = args.includes('--global') || !SESSION_FILE ? MODE_FILE : SESSION_FILE;
-  atomicWrite(target, name + '\n');
+  atomicWrite(target, name + '\n' + (target === SESSION_FILE && pane ? `pane=${pane}\n` : ''));
   const n = LEVEL_OF[name];
   if (target === SESSION_FILE) console.log('worker mode = ' + name + '   level L' + n + ' for this session (' + SID + '); other sessions unchanged. Use --level N --global for the machine default.' + NOSWITCH);
   else console.log('worker mode = ' + name + '   level L' + n + ' (' + name + '), machine default (' + MODE_FILE + '); running sessions that set their own level keep it.' + NOSWITCH);
@@ -502,7 +538,8 @@ function workerAdmin() {
   if (a0 === 'status') {
     const m = models();
     const { mode: md, src } = resolveMode();
-    console.log('level           L' + LEVEL_OF[md] + ' (' + md + ')   (' + src + ')');
+    console.log('level           L' + LEVEL_OF[md] + ' (' + md + ')   (' + (src === 'pane' ? "the app's session setting" : src) + ')');
+    if (pane) console.log('pane            ' + pane + " (the app's session setting)");
     console.log('mode            ' + md);
     // What an interactive `worker` starts: L3 the gpt session (`--claude` picks the Claude main); L2 a Claude main session (GLM
     // writes through `glm -p`); L1 Fable medium; `worker -p` runs on GLM at L2/L3.
@@ -538,7 +575,8 @@ function claudeExe() {
 let PREFIX = [];   // test seam: prefix args for the fake claude; inert when unset; bad JSON or a non-array is ignored
 if (process.env.CC_CLAUDE_PREFIX_ARGS) { try { PREFIX = JSON.parse(process.env.CC_CLAUDE_PREFIX_ARGS); } catch (_) { PREFIX = []; } }
 if (!Array.isArray(PREFIX)) PREFIX = [];
-let provider, sessionMode = '', workerMode = '';   // sessionMode: the level a session file chose; the child has a new session id and would not find it
+let provider, workerMode = '';
+let sessionMode;   // worker resolves this while choosing its provider; other entries inherit it below
 if (entry === 'ccr') {
   const sub = (args[0] || '').toLowerCase();
   if (sub === 'code') { args = args.slice(1); provider = /^deepseek/i.test(modelArg(args)) ? 'deepseek' : 'glm'; }
@@ -567,7 +605,7 @@ else if (entry === 'split') {   // the main session stays on the Claude subscrip
   const amy = process.env.ORCH_AMY_PROJECT === '1' && !PRINT && rm.mode !== 'tight';
   gptMain = !PRINT && rm.mode === 'tight' && !claudeFlag;
   provider = gptMain ? 'gpt' : GLM_MODES.includes(rm.mode) && !main ? 'glm' : 'claude';
-  if (rm.src.startsWith('session')) sessionMode = rm.mode;
+  sessionMode = rm.src.startsWith('session') || rm.src === 'pane' ? rm.mode : '';
   // L2/L3 Claude main and L1: CC_WORKER_MODE opens the saver gate and pins the level for the session.
   const quality = !PRINT && rm.mode === 'quality';
   if (main || quality) workerMode = rm.mode;
@@ -657,6 +695,10 @@ if (provider === 'glm') {
     CLAUDE_CODE_SUBAGENT_MODEL: m, API_TIMEOUT_MS: '3000000', ENABLE_TOOL_SEARCH: 'false', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' });
   if (!asked) env.ANTHROPIC_MODEL = m;
 }   // provider === 'claude': plain Claude Code on the subscription; env already scrubbed of ANTHROPIC_*
+// All entries pass a session choice, not a live pointer to the parent's pane.
+if (insideClaude) delete env.ORCH_CTX_LIMITS_FILE;
+if (sessionMode === undefined && !process.env.CC_WORKER_MODE) sessionMode = sessionLevel()?.mode;
+if (pane === 'default') delete env.BAJZI_SESSION_LEVEL;
 if (sessionMode) env.BAJZI_SESSION_LEVEL = sessionMode;   // sets the level, never opens the saver gate
 if (workerMode) env.CC_WORKER_MODE = workerMode;   // an interactive worker launch at L1/L2/L3: opens the saver gate and pins the level for the session
 if (insideClaude) env.CC_ROUTER_WORKER = '1';   // B2: tells a Claude-spawned `glm -p` worker from a main session

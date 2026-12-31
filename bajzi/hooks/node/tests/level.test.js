@@ -129,8 +129,9 @@ test('status lists the effective level and all three scopes', () => {
   const lines = t.run('/bajzi:level').json.stopReason.split('\n');
   assert.equal(lines[0], 'This session: L1 (quality) from repo.');
   assert.equal(lines[1], 'session: -');
-  assert.equal(lines[2], `repo: L1 (${t.f.repo})`);
-  assert.equal(lines[3], 'global: L3 (~/.claude/worker-mode)');
+  assert.equal(lines[2], 'pane: -');
+  assert.equal(lines[3], `repo: L1 (${t.f.repo})`);
+  assert.equal(lines[4], 'global: L3 (~/.claude/worker-mode)');
 });
 test('no leftover tmp files after a write', () => {
   const t = fx(); t.run('/bajzi:level 2 repo'); t.run('/bajzi:level 2');
@@ -166,4 +167,33 @@ test('hooks.json registers level.js on UserPromptSubmit with timeout 5', () => {
   const h = JSON.parse(fs.readFileSync(path.join(NODE_DIR, '..', 'hooks.json'), 'utf8'));
   const e = h.hooks.UserPromptSubmit.flatMap(x => x.hooks).filter(c => c.command.endsWith('hooks/node/level.js"'));
   assert.equal(e.length, 1); assert.equal(e[0].timeout, 5);
+});
+
+test('pane source, canonical record, and permanent lapse on ordinary prompts and renders', () => {
+  const file = path.join(tmpDir('pane-'), 'limits.json');
+  const t = fx({ ORCH_CTX_LIMITS_FILE: file, BAJZI_SESSION_LEVEL: 'glm' });
+  const pane = level => t.put(file, JSON.stringify({ level }));
+  const reason = prompt => t.run(prompt).json.reason;
+  pane('light');
+  assert.match(reason('/bajzi:level'), /from the app's session setting\.[\s\S]*pane: L1/);
+  assert.match(reason('/bajzi:level check'), /L1 from the app's session setting/);
+  assert.match(reason('/bajzi:level 3 global'), /the app's session setting still wins/);
+  reason('/bajzi:level 0');
+  assert.equal(t.get(t.f.session), 'claude\npane=quality\n');
+  pane('quality');
+  t.run('ordinary prompt');
+  assert.ok(t.get(t.f.session));
+  pane(null);
+  assert.equal(t.run('ordinary prompt').stdout, '');
+  assert.equal(t.get(t.f.session), null);
+  assert.match(reason('/bajzi:level'), /pane: default/);
+  reason('/bajzi:level 0');
+  assert.equal(t.get(t.f.session), 'claude\npane=default\n');
+  pane('glm');
+  const r = runScript(path.join(NODE_DIR, 'statusline.js'), JSON.stringify({ session_id: 's1', cwd: t.cwd }), {
+    HOME: t.home, BAJZI_STATUS_DIR: t.status, ORCH_CTX_LIMITS_FILE: file, CLAUDE_CODE_SESSION_ATTENDED: '1' });
+  assert.equal(r.code, 0);
+  assert.equal(t.get(t.f.session), null);
+  pane(null);
+  assert.match(reason('/bajzi:level'), /L3 .*from machine/);
 });
