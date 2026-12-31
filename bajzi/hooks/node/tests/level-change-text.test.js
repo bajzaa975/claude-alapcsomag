@@ -84,6 +84,28 @@ test('B5 skip ineligible prompts and fail open', t => {
   assert.equal(f.prompt(), '');
 });
 
+test('read-only status folder suppresses both refresh and render on consecutive prompts', { skip: process.getuid?.() === 0 }, t => {
+  const f = fixture(t);
+  const dir = f.env.BAJZI_STATUS_DIR = path.join(f.cwd, 'status');
+  fs.mkdirSync(dir);
+  f.start();
+  assert.equal(fs.readFileSync(path.join(dir, 's.told'), 'utf8'), 'glm yes\n');
+  f.pane('claude');
+  const calls = path.join(f.cwd, 'renders');
+  fs.writeFileSync(calls, '');
+  fs.writeFileSync(path.join(f.cwd, 'bash'), `#!/bin/sh
+if [ "$2" = --render-only ]; then printf x >> "$HOME/renders"; fi
+exec /bin/bash "$@"
+`, { mode: 0o755 });
+  f.env.PATH = f.cwd + path.delimiter + f.env.PATH;
+  fs.chmodSync(dir, 0o555);
+  try {
+    assert.equal(f.prompt(), '');
+    assert.equal(f.prompt(), '');
+    assert.equal(fs.readFileSync(calls, 'utf8').length, 0);
+  } finally { fs.chmodSync(dir, 0o755); }
+});
+
 test('B6 gate closes once and silent starts also record state', t => {
   const f = fixture(t);
   f.start(); fs.writeFileSync(f.mode, 'normal');

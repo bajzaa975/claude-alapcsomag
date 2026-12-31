@@ -1765,6 +1765,21 @@ test('quota reports require failure and the launched provider', () => {
   }
 });
 
+test('interactive worker keeps its L2 pin and status explains a later pane override', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pin-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'limits.json');
+  const env = { ...FULLENV, ORCH_CTX_LIMITS_FILE: file, CLAUDE_CODE_SESSION_ATTENDED: '1' };
+  fs.writeFileSync(file, JSON.stringify({ level: 'glm' }));
+  const child = run('worker', [], env);
+  assert.equal(child.code, 0, child.stderr);
+  assert.equal(child.childEnv.CC_WORKER_MODE, 'glm');
+  fs.writeFileSync(file, JSON.stringify({ level: 'claude' }));
+  const status = run('worker', ['--status'], { ...env, CC_WORKER_MODE: child.childEnv.CC_WORKER_MODE }).stdout;
+  assert.match(status, /level\s+L2 \(glm\).*env CC_WORKER_MODE/);
+  assert.match(status, /pane\s+claude.*pinned by CC_WORKER_MODE=glm/);
+});
+
 test('all launchers pass the live session choice, but only top-level launches keep the pane file', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
   const file = path.join(dir, 'limits.json');

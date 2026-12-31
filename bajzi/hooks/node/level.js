@@ -142,7 +142,8 @@ function refresh(input) {
   try { previous = fs.readFileSync(file, 'utf8'); }
   catch (e) { if (e.code !== 'ENOENT') return; }
   if (previous === state) return;
-  if (previous === undefined && !level && !gate) return atomicWrite(file, state);
+  atomicWrite(file, state);
+  if (previous === undefined && !level && !gate) return;
   let additionalContext = `The saver level changed: now L${level} (${word}), from ${src}. This replaces every earlier saver-level and routing text in this conversation.`;
   if (!level || !gate) additionalContext += ' No saver routing applies now.';
   if (gate) {
@@ -156,8 +157,6 @@ function refresh(input) {
       if (text) additionalContext += '\n' + text;
     } catch { /* The replacement line alone supersedes stale instructions. */ }
   }
-  // Never send the full table repeatedly if the marker cannot be saved.
-  atomicWrite(file, state);
   writeAll(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext } }));
 }
 

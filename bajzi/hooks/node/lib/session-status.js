@@ -11,8 +11,8 @@ const crypto = require('node:crypto');
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;                       // the same rule as lib/bridge.js
 const NAME = /^[A-Za-z0-9_-]{1,128}(?:\.[a-z]+)+$/;
-// What prune may delete: the three record files, `.tired`, `.hb` (saver-guard heartbeat) and review markers, and their leftover tmp files.
-const PRUNABLE = /^[A-Za-z0-9_-]{1,128}\.(?:tired|hb|event\.json|line\.json|artifacts\.jsonl)(?:\.\d+\.[0-9a-f]+\.tmp)?$/;
+// What prune may delete: the three record files, `.tired`, `.told`, `.hb` (saver-guard heartbeat) and review markers, and their leftover tmp files.
+const PRUNABLE = /^[A-Za-z0-9_-]{1,128}\.(?:tired|told|hb|event\.json|line\.json|artifacts\.jsonl)(?:\.\d+\.[0-9a-f]+\.tmp)?$/;
 // provider-use.reviewExemption writes a SHA-256 marker via a randomUUID temp file.
 const REVIEW_MARKER = /^review-[0-9a-f]{64}(?:\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp)?$/;
 

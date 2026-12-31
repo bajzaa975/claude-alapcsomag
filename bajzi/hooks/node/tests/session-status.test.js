@@ -18,11 +18,11 @@ test('a failing write returns false and never throws', () => {
 })
 test('prune deletes only files older than the limit', () => {
   const d = tmp(); const now = Date.now()
-  for (const [n, age] of [['old.event.json', 8], ['new.event.json', 1]]) {
+  for (const [n, age] of [['old.event.json', 8], ['new.event.json', 1], ['old.told', 8], ['new.told', 1]]) {
     const f = path.join(d, n); fs.writeFileSync(f, '{}'); const t = (now - age * 86400e3) / 1000; fs.utimesSync(f, t, t)
   }
-  assert.equal(ss.prune(d, 7 * 86400e3, now), 1)
-  assert.deepEqual(fs.readdirSync(d), ['new.event.json'])
+  assert.equal(ss.prune(d, 7 * 86400e3, now), 2)
+  assert.deepEqual(fs.readdirSync(d).sort(), ['new.event.json', 'new.told'])
 })
 
 test('writeJson: the status dir is created on first write; unsafe names of every shape are refused', () => {

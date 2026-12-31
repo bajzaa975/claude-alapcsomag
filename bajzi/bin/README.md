@@ -41,8 +41,13 @@ Code session's Bash/PowerShell tool (`CLAUDE_CODE_SESSION_ID` set) write only
 `~/.claude/bajzi/sessions/<session id>.level` (`BAJZI_STATUS_DIR` overrides the dir), so other
 running sessions keep their level. To change the machine default, add `--global`, or run the
 command from a plain shell; sessions that set their own level keep it. Resolution, for launches
-and `--status`: `CC_WORKER_MODE` > the session file > `BAJZI_SESSION_LEVEL` (inherited by a launched child, never opens the saver gate) > `worker-mode` > `claude`; `--status` names
-the source.
+and `--status`: `CC_WORKER_MODE` > the session file > attended pane (`ORCH_CTX_LIMITS_FILE`
+when `CLAUDE_CODE_SESSION_ATTENDED=1`) > `BAJZI_SESSION_LEVEL` (inherited by a launched child,
+never opens the saver gate) > `<cwd>/runtime/worker-mode` > `~/.claude/worker-mode` > `claude`.
+A pane level of `null` skips the inherited level. `worker --status` shows the winning source,
+the pane setting when available, and any `CC_WORKER_MODE` pin overriding it. Interactive
+`worker` at L1/L2 and `split` at L2 set that pin for the session: later pane changes cannot
+replace it. The app starts panes directly, not through `worker`.
 
 ## Reviewer switch and launcher upgrades
 
@@ -98,8 +103,8 @@ resumes. Tests: `tests/set-zai-project-key.test.js`.
 
 ## Environment variables
 
-- `CC_WORKER_MODE` — force the worker mode for THIS shell, overriding the session level file
-  and `~/.claude/worker-mode` (one of `claude|quality|light|glm|tight`; anything else exits 64).
+- `CC_WORKER_MODE` — force the worker mode for THIS shell, overriding the session file, pane,
+  inherited level and defaults (one of `claude|quality|light|glm|tight`; anything else exits 64).
 - `CLAUDE_CODE_SESSION_ID` — exported by Claude Code to its tool processes; selects the
   session level file. An id outside `^[A-Za-z0-9_-]{1,128}$` counts as no session.
 - `GLM_ORCHESTRATOR_MODEL`, `GLM_MODEL`, `GLM_FAST_MODEL` — force the matching model for this

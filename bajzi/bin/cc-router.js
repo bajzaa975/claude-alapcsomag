@@ -539,7 +539,8 @@ function workerAdmin() {
     const m = models();
     const { mode: md, src } = resolveMode();
     console.log('level           L' + LEVEL_OF[md] + ' (' + md + ')   (' + (src === 'pane' ? "the app's session setting" : src) + ')');
-    if (pane) console.log('pane            ' + pane + " (the app's session setting)");
+    if (pane) console.log('pane            ' + pane + " (the app's session setting)" +
+      (src === 'env CC_WORKER_MODE' && pane !== md ? '; level pinned by CC_WORKER_MODE=' + md : ''));
     console.log('mode            ' + md);
     // What an interactive `worker` starts: L3 the gpt session (`--claude` picks the Claude main); L2 a Claude main session (GLM
     // writes through `glm -p`); L1 Fable medium; `worker -p` runs on GLM at L2/L3.
