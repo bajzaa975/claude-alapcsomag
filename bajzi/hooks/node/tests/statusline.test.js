@@ -157,7 +157,11 @@ test('refreshGlm timeout stops the worker under the shell', async t => {
   `);
   t.after(() => fs.rmSync(pidFile, { force: true }));
   const env = { ...process.env, BAJZI_WORKER_CMD: `"${process.execPath}" "${fake}" "${pidFile}"` };
+  const start = performance.now();
   await parts.refreshGlm(path.join(dir, 'glm-share.json'), env, 1000);
+  // A surviving worker holds the pipe open until its own 70 s exit.
+  const elapsed = performance.now() - start;
+  assert.ok(elapsed < 30000, `refresh took ${elapsed} ms after a 1 s timeout`);
   const pid = Number(fs.readFileSync(pidFile, 'utf8'));
   // Allow the OS to reap the worker after the shell exits.
   for (let i = 0; i < 50; i++) {
