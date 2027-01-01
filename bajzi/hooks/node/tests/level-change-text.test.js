@@ -84,7 +84,9 @@ test('B5 skip ineligible prompts and fail open', t => {
   assert.equal(f.prompt(), '');
 });
 
-test('read-only status folder suppresses both refresh and render on consecutive prompts', { skip: process.getuid?.() === 0 }, t => {
+test('read-only status folder suppresses both refresh and render on consecutive prompts', {
+  skip: process.platform === 'win32' ? 'chmod cannot make a directory read-only on Windows' : process.getuid?.() === 0
+}, t => {
   const f = fixture(t);
   const dir = f.env.BAJZI_STATUS_DIR = path.join(f.cwd, 'status');
   fs.mkdirSync(dir);

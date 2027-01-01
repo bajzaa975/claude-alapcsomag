@@ -541,7 +541,7 @@ silent and suppress both rendering and delivery. Tests: `bajzi/hooks/node/tests/
 
 **Live pane (`src: pane`).** Only `CLAUDE_CODE_SESSION_ATTENDED=1` reads the level from `ORCH_CTX_LIMITS_FILE`, on each resolution, including after `/clear`. It never opens the gate. Use an absolute path to a regular file of at most 4096 bytes. Remove ASCII whitespace, require outer `{` and `}`, and take the first match of `[{,]"level":(null|"([A-Za-z0-9]*)")[,}]` (not a JSON parse). Accept exactly `claude`, `quality`, `light` (canonical `quality`), `glm`, `tight`. Literal `null` means `default`: skip only `BAJZI_SESSION_LEVEL`. Otherwise treat the pane as absent, silently. This does not change the separate soft/hard threshold read. `/bajzi:level` lists `pane:`; the command, level check and `worker --status` name this source as the app's session setting.
 
-Interactive `worker` at L1/L2 and `split` at L2 pin `CC_WORKER_MODE` for the launched session.
+Interactive `worker` at L1/L2, `worker --claude` at L3, and `split` at L2 pin `CC_WORKER_MODE` for the launched session.
 This pin outranks later pane changes; `worker --status` names it alongside a conflicting pane
 setting. The app starts panes directly, not through `worker`.
 

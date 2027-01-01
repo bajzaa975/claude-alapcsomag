@@ -46,7 +46,7 @@ when `CLAUDE_CODE_SESSION_ATTENDED=1`) > `BAJZI_SESSION_LEVEL` (inherited by a l
 never opens the saver gate) > `<cwd>/runtime/worker-mode` > `~/.claude/worker-mode` > `claude`.
 A pane level of `null` skips the inherited level. `worker --status` shows the winning source,
 the pane setting when available, and any `CC_WORKER_MODE` pin overriding it. Interactive
-`worker` at L1/L2 and `split` at L2 set that pin for the session: later pane changes cannot
+`worker` at L1/L2, `worker --claude` at L3, and `split` at L2 set that pin for the session: later pane changes cannot
 replace it. The app starts panes directly, not through `worker`.
 
 ## Reviewer switch and launcher upgrades
