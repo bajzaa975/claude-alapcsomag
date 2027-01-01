@@ -2,6 +2,10 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.79.2
+- Fixed: the status line's GLM share refresh could leave its usage count running after the 60-second limit and start another one every minute. With a large transcript folder these piled up and slowed the machine. The whole count is now stopped at the limit, only one runs at a time, and after a failed count the next one waits 30 minutes.
+- Known limits: a usage count that needs more than 60 seconds still never finishes, so the GLM share keeps its last value, or stays empty if there was none. Counts left over from an older version are not stopped by the update.
+
 ## 1.79.1
 - Fixed: `/bajzi:level`, `/bajzi:use` and `/bajzi:top` ran but looked refused, and could put the typed command back into the input box. They now stop without a model turn, and the answer starts with the result (`Done: ...` or `Nothing changed: ...`).
 - Known limits: Claude Code still puts its own `Operation stopped by hook:` in front of the answer. The empty input box was measured on Linux, not on Windows.
