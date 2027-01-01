@@ -10,7 +10,7 @@ const root = path.resolve(__dirname, '../../..');
 function fixture(t) {
   const cwd = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'routing-'));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
-  const env = { PATH: process.env.PATH, HOME: cwd, BAJZI_STATUS_DIR: cwd, CLAUDE_PLUGIN_ROOT: root,
+  const env = { PATH: process.env.PATH, HOME: cwd, USERPROFILE: cwd, BAJZI_STATUS_DIR: cwd, CLAUDE_PLUGIN_ROOT: root,
     CLAUDE_CODE_SESSION_ATTENDED: '1', ORCH_CTX_LIMITS_FILE: path.join(cwd, 'limits'), BAJZI_SAVER_LAUNCHER: 'node' };
   const mode = path.join(cwd, 'runtime', 'bajzi-mode');
   fs.mkdirSync(path.dirname(mode));
