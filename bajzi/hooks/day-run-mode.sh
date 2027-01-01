@@ -296,7 +296,7 @@ fi
 if [ -z "$block" ]; then
     if [ -n "$warn" ]; then
         if [ "$dayrun" = "yes" ]; then emit "day-run mode active ($f).$warn" ""
-        elif [ -n "${mm:-}" ]; then emit "saver level mismatch:$warn worker --level 0 to turn saver off." ""
+        elif [ -n "${mm:-}" ]; then emit "saver level mismatch:$warn worker --level 0 for Claude models only." ""
         else emit "saver off:$warn" ""; fi
         exit 0
     fi
@@ -308,10 +308,10 @@ if [ "$dayrun" = "no" ]; then
     # provider check. Do NOT claim "day-run mode active" -- no day-run table is in context.
     src="CC_WORKER_MODE"
     [ "$nonanth" = "yes" ] && src="a non-Anthropic provider ($host)"
-    emit "saver $name (set by $src).$warn worker --level 0 to turn saver off." "$block"
+    emit "saver $name (set by $src).$warn worker --level 0 for Claude models only." "$block"
 elif [ -n "$saver_block" ]; then
     [ "$nonanth" = "yes" ] && name="$name, forced by a non-Anthropic provider ($host)"
-    emit "day-run mode active ($f), saver $name.$warn /bajzi:mode normal to turn day-run off; worker --level 0 to turn saver off." "$block"
+    emit "day-run mode active ($f), saver $name.$warn /bajzi:mode normal to turn day-run off; worker --level 0 for Claude models only." "$block"
 else
     emit "day-run mode active ($f).$warn /bajzi:mode normal to turn it off." "$block"
 fi
