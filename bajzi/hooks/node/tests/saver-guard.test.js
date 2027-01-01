@@ -300,7 +300,7 @@ test('T6: a legacy marker cannot authorize a writer agent at any saver level', (
         isDeny(withModel(c, t, model, tool), `${lvl} ${tool} ${t} ${model}`);
       }
     }
-    assert.strictEqual(withModel(ctx({ CC_WORKER_MODE: 'claude' }), 'general-purpose', 'opus', tool), null, 'L0: everything passes');
+    assert.strictEqual(withModel(ctx({ CC_WORKER_MODE: 'claude' }), 'general-purpose', 'opus', tool), null, 'L0: edits pass');
   }
 });
 
@@ -365,7 +365,7 @@ test('card-gated fallback: `worker --fallback-ok` is no level change: the guard 
   }
 });
 
-test('GLM-only coders T4: at L0 everything above is allowed (the all-Claude override)', () => {
+test('GLM-only coders T4: at L0 Claude writes are allowed (the all-Claude override)', () => {
   for (const gate of [{ CC_WORKER_MODE: 'claude' }, {}]) {
     const c = ctx(gate);
     if (!gate.CC_WORKER_MODE) { put(path.join(c.home, '.claude', 'worker-mode'), 'claude\n'); put(path.join(c.cwd, 'runtime', 'bajzi-mode'), 'day-run\n'); }
@@ -416,7 +416,7 @@ test('Saver T5: at L1, as at L2, a main-thread code write is refused (Edit, Writ
     assert.ok(rules.every(r => ['r2-edit', 'r2-shell'].includes(r)), rules.join(','));
     assert.ok(!/cause=allow/.test(logOf(c)), 'no dispatch here, so no allow line');
   }
-  assert.strictEqual(edit(ctx({ CC_WORKER_MODE: 'claude' }), 'src/x.js'), null, 'L0: everything passes');
+  assert.strictEqual(edit(ctx({ CC_WORKER_MODE: 'claude' }), 'src/x.js'), null, 'L0: edits pass');
   // Even the Fable critic can only write notes, not code.
   const from = { agent_id: 'a1', agent_type: 'bajzi:plan-critic' };
   isDeny(edit(ctx({ CC_WORKER_MODE: 'light' }), 'src/x.js', from), 'the plan critic writes no code');
@@ -1992,7 +1992,7 @@ test('owner commands require a command position and an actual option, even while
   for (const env of [{CC_WORKER_MODE:'claude'}, {}, {ANTHROPIC_BASE_URL:GLM_URL}, {CC_WORKER_MODE:'glm'}]) {
     const c = ctx(env);
     for (const cmd of ['git add bajzi/bin/cc-router.js bajzi/skills/use/SKILL.md', 'docker exec worker top',
-      'echo worker --use glm', 'worker -p top', 'git add bin/cc-router.js use', 'worker use glm',
+      'echo worker --use glm', ...(env.CC_WORKER_MODE === 'claude' ? [] : ['worker -p top']), 'git add bin/cc-router.js use', 'worker use glm',
       'cd repo && ./worker.cmd top off', 'bash -c "worker use glm"']) assert.strictEqual(bash(c, cmd), null, cmd);
     for (const cmd of ['worker --use glm', 'node bin/cc-router.js --top on', 'env X=y worker --top on',
       'cd x && worker --top on', 'node bin/cc-router.js --use glm', 'VAR=x worker --use glm',
@@ -2026,4 +2026,45 @@ test('pane controls beat runtime permissions, even when idle, without blocking r
     }
     assert.equal(edit(c, 'runtime/ctx-limits/notes.txt'), null);
   }
+});
+
+test('L0 Claude only: launch positions, not arguments or briefs', () => {
+  const c = ctx({ CC_WORKER_MODE: 'claude' });
+  for (const command of ['glm', 'gpt', 'ccr code', 'worker', 'worker -p', 'CC_WORKER_MODE=glm worker -p',
+    'gpt -p x', 'GPT_MODEL=astra GPT_EFFORT=low gpt -p < f', 'timeout 1200 glm -p x', 'cd x && glm -p y',
+    '/home/u/.local/bin/gpt -p x', 'glm.cmd -p x', 'bash -c "gpt -p x"', 'cat f | gpt -p', 'x=$(glm -p y)',
+    'gpt -p x &', 'nohup gpt -p x > log 2>&1 &', 'echo "$(glm -p)"', 'env sudo xargs -n 1 gpt',
+    'node bin/cc-router.js -p', 'CC_ROUTER_ENTRY=glm exec node /bin/cc-router.js --status',
+    'CC_ROUTER_ENTRY=ccr node cc-router.js code', 'claude -p x; gpt', 'worker --STATUS', 'worker -p top', 'node cc-router.js -p CC_ROUTER_ENTRY=split', '& "gpt.cmd" -p x']) {
+    for (const tool of ['Bash', 'PowerShell']) {
+      const d = call(c, tool, { command }, tool === 'Bash' ? {} : { agent_id: 'a1' });
+      isDeny(d, command);
+      assert.match(d.reason, /Level 0.*Claude models only.*bajzi:implementer.*bajzi:fixer.*bajzi:reviewer.*void.*\/bajzi:level/i);
+    }
+  }
+  assert.match(logOf(c), /rule=l0-claude-only/);
+  for (const cmd of ['worker --level 2', 'worker --set glm', 'bash -c "worker level 1"', 'node cc-router.js --set glm'])
+    assert.match(bash(c, cmd).reason, /only the owner may change the saver level/);
+  for (const cmd of ['grep gpt f', 'command -v glm', 'which gpt', 'git commit -m "gpt -p fix"', 'echo "glm -p"',
+    "cat <<'EOF'\nglm -p x\nEOF", 'cat gpt.txt', 'ls glm/', 'node --test tests/gpt.test.js', 'git log --grep glm',
+    'split', 'ccr status', 'CC_ROUTER_ENTRY=split node cc-router.js', 'node cc-router.js --status', 'glm --version',
+    'gpt --help', 'gpt --version', 'worker --usage', 'worker --status', 'worker --mode', 'worker log', 'worker --set-model x',
+    'worker --use', 'worker --top', 'claude -p x']) assert.equal(bash(c, cmd), null, cmd);
+  assert.equal(withModel(c, 'bajzi:reviewer', 'opus'), null);
+});
+
+test('L0 Claude only: session wins, gate and provider matter', () => {
+  const c = ctx();
+  assert.equal(bash(c, 'glm'), null);
+  assert.equal(bash(c, 'worker --level 1'), null);
+  put(path.join(c.cwd, 'runtime/bajzi-mode'), 'day-run');
+  for (const [session, machine] of [['claude', 'glm'], ['unknown', 'glm'], ['glm', 'claude']]) {
+    put(path.join(c.home, '.claude/bajzi/sessions/s1.level'), session);
+    put(path.join(c.home, '.claude/worker-mode'), machine);
+    const state = require('../lib/saver-level').enforcement({ ...c.opts, sessionId: 's1', cwd: c.cwd });
+    assert.equal(state.claudeOnly, session !== 'glm');
+    assert.equal(state.active, session === 'glm');
+    assert.equal(!!bash(c, 'gpt -p x'), state.claudeOnly);
+  }
+  assert.equal(bash(ctx({ CC_WORKER_MODE: 'claude', ANTHROPIC_BASE_URL: GLM_URL }), 'glm'), null);
 });

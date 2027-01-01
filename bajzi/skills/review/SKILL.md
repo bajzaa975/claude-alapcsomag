@@ -15,7 +15,7 @@ the skill has no other round. At L1: bajzi:reviewer Agent with model opus, effor
    (the slice had its two rounds); print the message, do nothing else. Exit 2 -> print, STOP.
 2. Dispatch per dispatch.md: class `review` (round 1) or `rereview` (round 2). The review effort follows the saver level (the `level`
    line of `worker --status`): at L1 use the bajzi:reviewer Agent with model opus, effort medium (Tier 2/3) or high (Tier 1/unknown), both rounds; no fallback; at L2 and L3 review by writer family
-   (dispatch.md `## External reviewer`, rule 0); at L0 `worker --reviewer` selects the route subject to rule 3 (Sonnet high for the writing provider or `glm` with explicit `tier: 1`). `FC effort "<slice-id>" <round>` reports the base effort only; the reviewer route overrides it. A guard deny ->
+   (dispatch.md `## External reviewer`, rule 0); at L0 use a fresh `bajzi:reviewer` Agent each round, no fallback card. Opus writer -> model `sonnet`, effort high; Sonnet or unknown writer -> model `opus`, effort medium for Tier 2/3 or high for Tier 1/unknown. `FC effort "<slice-id>" <round>` reports the base effort only; the reviewer route overrides it. A guard deny ->
    print the reason and its rule id, STOP (dispatch.md step 3). Decide per round; the saved file is the same on both paths.
 3. Save the reviewer's final message verbatim to `runtime/findings/<slice-id>-r<round>.md`
    (the reviewer has no write path), then `FC validate <that file>`.

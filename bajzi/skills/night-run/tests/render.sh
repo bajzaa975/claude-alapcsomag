@@ -205,6 +205,10 @@ for level in glm tight claude; do
   BAJZI_SESSION_LEVEL=$level render
   if grep -q '^STORY_EFFORT=' "$NIGHT_DIR/config.env" || grep -Fq 'Bash(gpt *)' "$settings"; then exit 1; fi
 done
+if grep -Fq 'Bash(glm *)' "$settings" || grep -Eq 'glm -p|gpt -p' "$BRIEF"; then exit 1; fi
+grep -Fq 'Opus writer' "$BRIEF"
+grep -Fq 'bajzi:reviewer' "$BRIEF"
+ok 'L0 Claude-only permissions and review by writer'
 grep -qx 'WATCH_TRIAGE=1' "$NIGHT_DIR/config.env"
 grep -qx 'MODEL="haiku"' "$NIGHT_DIR/config.env"
 [[ $(grep -c '^WATCH_MAX_RESTARTS="6"' "$NIGHT_DIR/config.env") == 1 ]]

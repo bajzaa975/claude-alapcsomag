@@ -179,7 +179,8 @@ if [ "$GOT" = "$WANT" ]; then ok "a tick cwd == BASE (repo-relative denies ancho
 yes "a only the standalone id changes on stdin" "$FD/stdin" 'Use sonnet for docs/claude-opus-5-5'
 yes "a saved prompt is unchanged" "$ND/SUPERVISE-PROMPT.md" 'Use claude-3-5-sonnet-20241022[1m] for docs/claude-opus-5-5'
 yes "a the rendered prompt reached the tick on stdin" "$FD/stdin" "Supervise prompt for the test."
-for v in ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_DEFAULT_OPUS_MODEL CC_WORKER_MODE CLAUDECODE; do
+yes "L0 supervisor pin" "$FD/env" "CC_WORKER_MODE=claude"
+for v in ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_DEFAULT_OPUS_MODEL CLAUDECODE; do
   if grep -q "^$v=" "$FD/env" 2>/dev/null; then bad "a provider env $v reached the tick"
   elif [ -s "$FD/env" ]; then ok "a provider env $v scrubbed"; else bad "a fake recorded no env"; fi
 done

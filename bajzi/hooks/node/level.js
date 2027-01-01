@@ -145,7 +145,7 @@ function refresh(input) {
   atomicWrite(file, state);
   if (previous === undefined && !level && !gate) return;
   let additionalContext = `The saver level changed: now L${level} (${word}), from ${src}. This replaces every earlier saver-level and routing text in this conversation.`;
-  if (!level || !gate) additionalContext += ' No saver routing applies now.';
+  if (!gate) additionalContext += ' No saver routing applies now.';
   if (gate) {
     try {
       const script = path.join(__dirname, '..', 'day-run-mode.sh');

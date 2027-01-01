@@ -14,8 +14,8 @@ argument you pass to it or to git (`"<slice-id>"`); `FC` refuses slice ids and c
    **Every brief carries one line `RESULT_FILE: runtime/results/<slice>-<class>-r<round>.md`** (the context guard refuses an app-pane Agent prompt without it; `runtime/results/` is gitignored). `FC brief` adds it to every reviewer brief (class `review`, `rereview`, `drain-review`, and `calibrate` per run: `runtime/results/debt-calibrate-<UTC stamp>-<suffix>.md`, so two calibrations never overwrite each other; dispatch-guard R1 accepts exactly that one token in a calibrate brief); add it by hand, just above the pacing sentence, to implement (round 1) and fixer briefs (class `fix` / `drain-fix`, round = the round being fixed). The round keeps round 2 from overwriting round 1.
 2. **Dispatch** with the Agent tool: `subagent_type: bajzi:<agent>`, `prompt` = the brief file's
    text verbatim, `description` = the row's description below (the dispatch guard classifies on it), `effort` = the
-   routing row's effort (implement and fix medium, high for a risk-bearing slice (`FC effort "<slice-id>" fix` decides the fixer's: high for Tier 1 or unknown, else medium); the sprint review (= the whole-branch review) xhigh, its round-2 re-review high; `FC effort "<slice-id>" <round>` decides it: Tier 2/3 reviews run at medium, Tier 1 or unknown at xhigh/high).
-   By saver level: at L1 use the bajzi:reviewer Agent with model opus, effort medium (Tier 2/3) or high (Tier 1/unknown), both rounds; no fallback; at L2 and L3 review by writer family (External reviewer below).
+   routing row's effort (implement and fix medium, high for a risk-bearing slice (`FC effort "<slice-id>" fix` decides the fixer's: high for Tier 1 or unknown, else medium)); `FC effort` gives only the base for reviews (Tier 2/3 medium); the level route overrides it.
+   By saver level: at L0 use a fresh Claude reviewer per rules 2-3 below; at L1 use the bajzi:reviewer Agent with model opus, effort medium (Tier 2/3) or high (Tier 1/unknown), both rounds; no fallback; at L2 and L3 review by writer family (External reviewer below).
 3. **Log**: run `FC log` after every dispatch EXCEPT a refusal whose reason starts
    `dispatch-guard R<n>:` (the hook already logged it): `allow`, or `deny` for a harness or user
    refusal. With the dispatch guard's gate open an `allow` writes nothing (the hook's own line covers it).
@@ -24,7 +24,7 @@ argument you pass to it or to git (`"<slice-id>"`); `FC` refuses slice ids and c
    **Denied** (the reason starts `dispatch-guard R<n>:`) -> print the reason with its rule id and
    STOP the skill. Never retry with a trimmed or reworded brief; the owner decides.
    **Exception, `saver-guard:`**: a refusal whose reason starts `saver-guard:` is NOT a stop (L1, L2
-   and L3 on a Claude session refuse every writer agent). At L1 use `SAVER-L1.md` directly: GPT unless unavailable (see SAVER-USE.md). Any other `gpt -p` failure (non-zero exit, empty output) -> one fresh retry on the same rung, then park. At L2/L3 use the level table and the writer-family rule for fixes. For the GLM path: write the agent's own
+   and L3 on a Claude session refuse every writer agent). At L0 use the Claude Agent path only; never retry a refused launcher. At L1 use `SAVER-L1.md` directly: GPT unless unavailable (see SAVER-USE.md). Any other `gpt -p` failure (non-zero exit, empty output) -> one fresh retry on the same rung, then park. At L2/L3 use the level table and the writer-family rule for fixes. For the GLM path: write the agent's own
    `${CLAUDE_PLUGIN_ROOT}/agents/<agent>.md` body without its frontmatter, a line `---`, then the brief
    file verbatim, to ONE file `runtime/briefs/<slice>-<class>.glm.txt` (a real-programming Tier 2/3 slice, the Rung below: that file starts with the line `Do the work yourself, never start helper agents.`). From the repo root run
    `glm -p --permission-mode bypassPermissions --settings "${CLAUDE_PLUGIN_ROOT}/lib/worker-deny.settings.json" < runtime/briefs/<slice>-<class>.glm.txt` with the Bash tool,
@@ -36,7 +36,7 @@ argument you pass to it or to git (`"<slice-id>"`); `FC` refuses slice ids and c
    fallback worker cannot run Bash; with the file the launch is approved and its `git push` deny blocks a push. No per-command `--allowedTools`: test commands vary.) Save its stdout as the agent's final message where the table says, then
    `FC log <class> glm:<agent> runtime/briefs/<slice>-<class>.glm.txt allow`.
    Exit 75 (weekday GLM peak), 76 (provider quota) or 77 (owner switch) means down: no retry, no approval card. Read the router refusal; the effective `skills/mode/SAVER-USE.md` section overrides every conflicting rung including fixes. L1 GPT off -> GLM; L2 GLM off -> GPT and reading Haiku, GPT off -> GLM. At L3 follow the main session's down-provider rules. Before takeover wait for the old writer to stop, inspect `git status`, then continue or reset only its files. Never two writers. Neither available: park writing with ONE info card per episode, never a Claude writer. Outside review, any other
-   non-zero exit -> at L2-L3 one fresh `glm` retry first; a second failed `glm` run parks the task (no Claude fallback); at L0 print it and STOP. Tier 1 slices take this path too: `bajzi:implementer-risk`
+   non-zero exit -> at L2-L3 one fresh `glm` retry first; a second failed `glm` run parks the task (no Claude fallback). Tier 1 slices take this path too: `bajzi:implementer-risk`
    is refused like every writer agent. Unless SAVER-USE.md applies, for fixes the writer-family rule under External reviewer takes precedence over all rungs, including peak fallbacks. Rung: a mechanical (Tier 2/3) slice (docs, rename, config, a located one-file fix, small wiring, test-only edits), implement or fix, runs with `--model haiku`
    (the flash model); on GLM, Tier 1 and its fixes run without it (`glm_model`).
    A real-programming (Tier 2/3) slice (new behaviour, multi-file logic, a non-trivial fix), implement or fix, starts on GPT, not on `glm` (the difficulty split of the level tables): from the repo root run
@@ -66,15 +66,15 @@ argument you pass to it or to git (`"<slice-id>"`); `FC` refuses slice ids and c
 
 ## External reviewer
 
-Used only by `/bajzi:review` (class `review` or `rereview`), decided per round, in this order. The
-"normal Agent reviewer" below is `bajzi:reviewer` with model `sonnet`: never Opus except at L1 or L2 top projects and never entry [0] of the reviewer allow-list (the main-session launch default). Its effort is `high`. There is no Claude reviewer at L3 (rule 0 runs the external path there); at L2 see the L2 availability rule below (`SAVER-RULES.md`).
+Used only by `/bajzi:review` (class `review` or `rereview`), decided per round, in this order.
+`worker --reviewer` has no effect at any level. The allow-list launch default does not choose the reviewer.
 
 **Checker != writer**: at L2/L3 route by the writer, not the orchestrator or the switch. Fixes stay in the writer family: a fix never crosses into the reviewer's family. For combined implement/fix rows skip other-family writers on fixes. A Tier 1 or risk-bearing fix uses the writer's GPT model high or G54 high for GLM code, then park unless SAVER-USE.md routes a takeover.
 
 0. If the level (`worker --status`) is L2 or L3, review every tier on the external path in this session; ignore the switch. GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high. Explicit Tier 1 overrides flash. Treat mixed or unknown authorship as GPT-written; when both families wrote identifiable parts send each range to the other family. Use rules 4–6.
 1. The session level (the `level` line of `worker --status`) is L1 -> bajzi:reviewer Agent with model opus, effort medium (Tier 2/3) or high (Tier 1/unknown), both rounds; no fallback; never the external path, regardless of switch.
-2. L0 only: read `worker --reviewer`. Missing worker or `opus` -> the normal Agent reviewer (Sonnet).
-3. Switch `glm` or `gpt`: if that provider wrote the code, or the switch is `glm` for an explicit `tier: 1` slice, use the normal bajzi:reviewer Agent (sonnet high). Otherwise use the external path on that provider. For GPT use sol medium (astra high for G54 or explicit Tier 1).
+2. L0: Claude only, never external. Sonnet or unknown writer -> model `opus`, effort `medium` for Tier 2/3 or `high` for Tier 1/unknown. Opus writer -> model `sonnet`, effort `high`.
+3. At L0 use a fresh `bajzi:reviewer` Agent each round with that explicit model and effort; no fallback card. Rules 4–6 are only for L2/L3.
 4. Write the `${CLAUDE_PLUGIN_ROOT}/agents/reviewer.md` body without frontmatter, a line `---`, the brief verbatim and a last line `In the findings header write reviewer: <provider>.` to `runtime/briefs/<slice>-<class>.<provider>.txt`. Use the actual provider each time. Run from the repo root with `run_in_background`.
 5. GLM-5.4 (G54, `glm_model`): `CC_REVIEWER=1 timeout 1200 glm -p --permission-mode bypassPermissions --settings "${CLAUDE_PLUGIN_ROOT}/lib/reviewer-deny.settings.json" --strict-mcp-config --effort xhigh < runtime/briefs/<slice>-<class>.glm.txt`. For the GLM-session self-check only replace `xhigh` with `max`.
 6. GPT (`<m>` and `<e>` from the route: `sol`/`medium` or `astra`/`high`): `CC_REVIEWER=1 GPT_MODEL=<m> GPT_EFFORT=<e> timeout 1200 gpt -p --permission-mode bypassPermissions --settings "${CLAUDE_PLUGIN_ROOT}/lib/reviewer-deny.settings.json" --strict-mcp-config < runtime/briefs/<slice>-<class>.gpt.txt`.
@@ -87,7 +87,6 @@ For either command, save stdout verbatim where the table says, then `FC log <cla
 - **L3 Claude main**: GPT-written, GLM down -> Tier 2/3 the other GPT model as last-fallback self-check (sol medium or astra high), then park; Tier 1 stays BUILT until GLM is back. GLM-written, GPT down -> park.
 - **GLM session**: GLM-written, GPT down -> GLM-5.4 max as last-fallback self-check, then park. GPT-written, GLM down -> park.
 - **GPT session**: GPT-written, GLM down -> park as BUILT until GLM is back. GLM-written -> rule 0, park if GPT is down.
-- **L0**: failed external launch -> same round, no card, bajzi:reviewer Agent with model `sonnet`, effort `high` (never Opus) and report `external reviewer <provider> failed (<reason>), Sonnet reviewed this round`.
 
 The deny file refuses every write and shell tool, web fetch, web search, Agent and Task, and reading the provider key files (`~/.claude/cc-router.env`, `~/.claude/zai-keys/**`), and `--strict-mcp-config` loads no MCP servers: the external reviewer only reads.
 

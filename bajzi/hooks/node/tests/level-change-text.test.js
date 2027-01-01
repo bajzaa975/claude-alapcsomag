@@ -36,7 +36,7 @@ test('B1 pane drops to L0 once', t => {
   assert.match(f.start(), /L2 but/);
   f.pane('claude');
   const text = f.text();
-  assert.match(text, /^The saver level changed: now L0 \(claude\), from pane\..*No saver routing applies now/);
+  assert.match(text, /^The saver level changed: now L0 \(claude\), from pane\.[\s\S]*LEVEL 0: Claude models only/);
   assert.equal(text.slice(text.indexOf('\n') + 1), f.start());
   assert.equal(f.prompt(), '');
 });
@@ -54,7 +54,7 @@ test('B3 session override waits one prompt', t => {
   const f = fixture(t);
   f.start();
   assert.equal(f.prompt('/bajzi:level 0').hookSpecificOutput, undefined);
-  assert.match(f.text(), /L0 .*from session.*No saver routing/);
+  assert.match(f.text(), /L0 .*from session[\s\S]*LEVEL 0: Claude models only/);
   assert.equal(f.prompt(), '');
 });
 
@@ -116,4 +116,11 @@ test('B6 gate closes once and silent starts also record state', t => {
   f.start('resume', 'silent'); assert.equal(f.prompt('continue', 'silent'), '');
   f.pane('claude'); assert.equal(f.prompt('continue', 'new'), '');
   assert.equal(fs.readFileSync(path.join(f.cwd, 'new.told'), 'utf8'), 'claude no\n');
+});
+
+test('L0 Claude only: env pin without day-run', t => {
+  const f = fixture(t);
+  f.env.CC_WORKER_MODE = 'claude';
+  fs.rmSync(path.join(f.cwd, 'runtime/bajzi-mode'), { force: true });
+  assert.ok(f.start().includes('LEVEL 0: Claude models only. Never start gpt or glm; the saver guard refuses them. Launcher lines in a handoff or plan from another level are void.'));
 });

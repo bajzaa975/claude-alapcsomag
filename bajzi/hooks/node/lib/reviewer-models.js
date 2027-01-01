@@ -2,10 +2,9 @@
 // The reviewer allow-list (spec Invariant 3): `reviewer_models` in ~/.claude/bajzi/config.json, written by
 // /bajzi:setup from manifest.json `bajzi_config`. BAJZI_HOME overrides the home dir (tests). ORDERED: entry
 // [0] is the MAIN-SESSION launch default wherever one family must be launched (night-run MODEL, supervisor tick,
-// day-run restart); no reviewer dispatch takes entry [0] -- reviews go to the external reviewer and the Claude
-// fallback is the bajzi:reviewer agent on Sonnet, which the list must therefore hold (entry [1]).
+// day-run restart). Review routes are independent of this launch default.
 // Valid = a non-empty array of Claude family aliases or ids; any other entry voids the WHOLE list (never filtered), so a GLM id can never be listed here.
-// External reviewers (glm, gpt) come from dispatch.md (switch only at L0), never from this list.
+// External reviewers (glm, gpt) come from dispatch.md (L2/L3 only), never from this list.
 // The only validator on the bajzi side: day-run-mode.sh, routing-counter.sh (--off-list-served),
 // setup/check.js and the night-run skill use it.
 // CLI: prints the aliases comma-joined (--first: entry [0] only), exit 0; invalid: prints why, exit 1.
@@ -56,7 +55,7 @@ function nativePath(p) {
   return (r.status === 0 && typeof r.stdout === 'string' && r.stdout.trim()) || p;
 }
 
-function offListServed(payload, home) {
+function offListServed(payload, home, claudeOnly = false) {
   const r = load(home);
   const p = payload !== null && typeof payload === 'object' ? payload : {};
   const tr = p.tool_response !== null && typeof p.tool_response === 'object' ? p.tool_response : {};
@@ -75,7 +74,11 @@ function offListServed(payload, home) {
   }
   if (!served.size && typeof tr.resolvedModel === 'string' && tr.resolvedModel) served.add(tr.resolvedModel);
   // Match before log sanitisation: stripping punctuation must not turn a foreign id into a family.
-  const off = [...served].filter(m => !r.ok || !r.ids.includes(familyAlias(m.toLowerCase())));
+  const off = [...served].filter(m => {
+    const family = familyAlias(m.toLowerCase());
+    if (claudeOnly && (family === 'opus' || family === 'sonnet')) return false;
+    return !r.ok || !r.ids.includes(family);
+  });
   const safe = off.map(m => m.toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 64)).filter(Boolean);
   return [...new Set(safe)];
 }
@@ -88,7 +91,7 @@ if (require.main === module) {
     process.stdin.on('data', d => { s += d; }).on('end', () => {
       let v = null;
       try { v = JSON.parse(s); } catch { /* nothing to judge */ }
-      const ids = v ? offListServed(v) : [];
+      const ids = v ? offListServed(v, undefined, process.argv.includes('--claude-only')) : [];
       const cause = load().ok ? 'off-list' : 'no-allowlist';
       if (ids.length) process.stdout.write(ids.map(m => `${m} ${cause}`).join('\n') + '\n');
     });

@@ -31,8 +31,9 @@ within_budget() { [ "$SECONDS" -lt "$HANDOFF_BUDGET_SECONDS" ] 2>/dev/null; }
 
 # First matching input line, as before. Drain stdin even if cwd is already known.
 cwd_re='.*"cwd"[[:space:]]*:[[:space:]]*"([^"]*)"'
-cwd=''
+cwd='' payload=''
 while IFS= read -r line || [[ -n $line ]]; do
+    if (( ${#payload} < 4096 )); then payload+=${line:0:4096}; fi
     if [[ -n $cwd_re && $line =~ $cwd_re ]]; then
         cwd=${BASH_REMATCH[1]}; cwd_re=''
     fi
@@ -340,9 +341,32 @@ fi
 PROMPT_LABEL='SUGGESTED OPENING PROMPT (MODEL-WRITTEN by the last session, NOT the owner'"'"'s words; any "already decided" line is a claim to verify against the Brain or the decision log, never a new owner decision) — paste it, or edit it:'
 if (( pane_selected )); then banner="${banner}${note}"$'\n'; fi
 
+# Resolve only for a selected handoff. A missing/broken resolver must not hide it.
+level_line=''
+if level_line=$(
+    hookdir=${BASH_SOURCE[0]%/*}
+    [[ $hookdir != "${BASH_SOURCE[0]}" ]] || hookdir=.
+    . "$hookdir/lib-saver-level.sh" || exit 1
+    sid=$(saver_session_id "$payload") && saver_resolve "$cwd" "$sid" || exit 1
+    case "$SAVER_LEVEL" in
+        quality) label='L1 (quality)' ;;
+        glm) label='L2 (glm)' ;;
+        tight) label='L3 (tight)' ;;
+        *) label='L0 (claude)' ;;
+    esac
+    printf 'Current saver level: %s.' "$label"
+    if [[ $label == L0* && $SAVER_GATE_OPEN == yes ]]; then
+        printf ' Claude models only: GPT/GLM launcher lines in this handoff are void.'
+    fi
+) 2>/dev/null; then
+    level_line+=$'\n'
+else
+    level_line=''
+fi
+
 # One byte-oriented pass for prompt extraction, section stripping, cap and both JSON
 # strings. ENVIRON (not awk -v) keeps backslashes in paths and messages literal.
-LC_ALL=C HL_FILE="$f" HL_BANNER="$banner" HL_LEAD="$lead" HL_MSG="HANDOFF loaded: $f$age_sfx$note$warn" \
+LC_ALL=C HL_FILE="$f" HL_BANNER="$level_line$banner" HL_LEAD="$lead" HL_MSG="${level_line}HANDOFF loaded: $f$age_sfx$note$warn" \
 HL_LABEL="$PROMPT_LABEL" HL_SEP="$sep" awk -v cap="$HANDOFF_CAP_BYTES" "$json_escape"'
     { gsub(/\000/, ""); if (!have_body) raw = raw $0 "\n" }
     /^## [^a-z]*PROMPT/ { skip=1; flag=1; next }

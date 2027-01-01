@@ -103,7 +103,7 @@ summaries, 4 first-round fixes, 5 implementing.
 
 | Level | GLM flash rung (`glm_fast_model`) | GLM rung (`glm_model`) | Stays on Claude |
 |---|---|---|---|
-| **L0 Claude** | - | - | everything |
+| **L0 Claude** | - | - | Claude only, including builds, fixes, reviews and nights. With the gate open the guard refuses GPT/GLM launches. |
 | **L1 Quality** | - | - | Fable main, effort medium (never writes code or runs checks); Haiku low for reads and checks, Fable plan critic; bajzi:reviewer Agent with model opus, effort medium (Tier 2/3) or high (Tier 1/unknown), both rounds; no fallback. GPT writes: sol low for simple changes, sol medium for long documents, astra low for real programming, high for risk or Tier 1. |
 | **L2 Optimized** (shown `L2 (Opt.)`) | locate, checks, long files, mechanical changes and fixes | Tier 1 / risk-bearing write fallback, debugging + documents > 100 lines; Tier 1 or risk-bearing fixes by writer family: GPT-written: the writer's GPT model high; GLM-written: G54 high | the main agent (Opus, effort medium; never writes code, never checks); reviews by writer family; with a provider off use the project Claude reviewer, no Claude writer |
 | **L3 Tight** | locate, tests/lint/build, long-file summaries, implement/fix of a mechanical slice (real programming -> GPT astra low) | a Tier 1 / risk-bearing slice, debugging, documents > 100 lines | no Claude rung: the default main is the GPT session (GPT astra, effort medium; `GPT-SESSION.md`); a manual Claude main (`worker --claude`: Sonnet, effort high; never writes code, never checks) runs the L3 Claude-main table unchanged (`SAVER-L3.md`); reviews by writer family; no Claude fallback column, no card |

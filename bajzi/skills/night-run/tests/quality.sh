@@ -21,6 +21,7 @@ set -eu
 prompt=$2
 shift 2
 printf '%s\n' "$*" >>"$CALLS"
+printf '%s\n' "${CC_WORKER_MODE:-}" >>"$CALLS.modes"
 [[ ${BAJZI_NIGHT_STORY:-} == 1 ]] || exit 0
 case "$prompt" in
   *'Story: Q1 '*) id=Q1 ;;
@@ -47,7 +48,7 @@ for (const [tool_name, tool_input, rule] of [
 }
 JS
 else
-  [[ ! -v CC_WORKER_MODE ]] || exit 2
+  [[ ${CC_WORKER_MODE:-} == claude && $prompt != *'gpt -p'* && $prompt == *'bajzi:reviewer'* ]] || exit 2
 fi
 printf '%s\n' "$id" >>"$CALLS.ids"
 if [[ $* == *'--model fable'* || ${LIMIT:-} == repeated ]]; then
@@ -72,7 +73,8 @@ run(){
 }
 run default
 [[ $(wc -l <"$CALLS.ids") == 2 ]] && ! grep -q -- '--effort' "$CALLS" || exit 1
-ok 'L0 has no effort override'
+! grep -vx claude "$CALLS.modes" || exit 1
+ok 'L0 pins Claude for stories and report without effort override'
 run legacy MODEL=claude-opus-5-5
 [[ $(grep -cE -- '--model opus( |$)' "$CALLS") == 3 ]] # both stories and narrative
 grep -q 'RUN start .* model=opus ' "$t/legacy/logs/runner.log"

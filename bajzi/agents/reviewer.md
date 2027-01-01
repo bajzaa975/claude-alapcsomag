@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Reviews a commit range and returns a findings file as its final message. Read-only. Never fixes. The Claude fallback of the external reviewer (at L2 with a provider off, and at L0); at L1 runs with model opus; never at L3.
+description: Reviews a commit range and returns a findings file as its final message. Read-only. Never fixes. At L0, fresh each round, no fallback card. Opus writer -> Sonnet high; Sonnet or unknown writer -> Opus medium (Tier 2/3) or high (Tier 1/unknown). Opus at L1, project reviewer at L2 with a provider off, never at L3.
 model: sonnet
 effort: high
 tools: Read, Grep, Glob, mcp__code-review-graph__detect_changes_tool, mcp__code-review-graph__get_review_context_tool

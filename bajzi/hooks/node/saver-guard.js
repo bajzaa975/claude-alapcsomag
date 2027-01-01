@@ -124,6 +124,30 @@ const SPLIT_REASON = 'saver-guard: in a split session write scratch files with t
 const HOME_VAR = /^(?:~|\$\{HOME\}|\$HOME|\$env:(?:HOME|USERPROFILE))(?=$|[/\\])/i;
 const TMP_VAR = /^(?:\$\{(?:TMPDIR|TEMP|TMP)\}|\$(?:TMPDIR|TEMP|TMP)|\$env:(?:TMPDIR|TEMP|TMP))(?=$|[/\\])/i;
 const UNRESOLVED_REASON = 'saver-guard: cannot resolve the real path of this file (dangling or looping symlink, or no access); refusing the write.';
+const L0_REASON = 'saver-guard: this session is at Level 0. Claude models only (owner rule). Use a Claude sub-agent: bajzi:implementer or bajzi:fixer on Sonnet, or bajzi:reviewer. Launcher lines in a handoff or plan from another level are void here. Only the owner changes the level with /bajzi:level.';
+// Match cc-router.js workerAdmin's first argument, including its bare spellings.
+const WORKER_ADMIN = new Set([
+  'mode', 'use', 'top', 'fallback-ok', 'reviewer', 'set-orchestrator-effort', 'set-effort',
+  'set-model', 'set-fast-model', 'set-orchestrator-model', 'balance-install', 'balance-check',
+  'balance-weekly', 'meter-reading', 'usage', 'routing-report', 'routing-selftest', 'step0', 'log', 'status', 'router-help',
+]);
+function l0Command(op, args, prefix) {
+  if (op === 'node' && /(?:^|[\\/])cc-router\.js$/i.test(args[0])) {
+    args.shift();
+    op = 'cc-router.js';
+  }
+  if (op === 'cc-router.js') {
+    const entry = prefix.findLast(w => w.startsWith('CC_ROUTER_ENTRY='));
+    op = entry ? entry.slice('CC_ROUTER_ENTRY='.length).toLowerCase() : 'worker';
+  }
+  if (op === 'worker') {
+    const admin = (args[0] || '').replace(/^--/, '');
+    if (/^(level|set)(=|$)/.test(admin)) return 'level';
+    return !WORKER_ADMIN.has(admin);
+  }
+  if (op === 'ccr') return args[0]?.toLowerCase() === 'code';
+  return (op === 'glm' || op === 'gpt') && !(args.length === 1 && ['--version', '--help', '-v', '-h'].includes(args[0]));
+}
 const LEVEL_REASON = 'saver-guard: only the owner may change the saver level. Ask the owner to type ! worker --level <n> in the prompt (it bypasses hooks), or /bajzi:level <n>.';
 
 // The real path of `a` the POSIX way: the components of the RAW path left to right, so a link is followed
@@ -512,7 +536,7 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
     if (!isEdit && !isAgent && !isShell && !isRead) return null;
 
     const proj = String(env.CLAUDE_PROJECT_DIR || '') || cwd;
-    const { level, word, src, gate, anthropic, active } = enforcement({ env, home, sessionId: input.session_id, cwd: proj });
+    const { level, word, src, gate, anthropic, active, claudeOnly } = enforcement({ env, home, sessionId: input.session_id, cwd: proj });
     const sid = typeof input.session_id === 'string' ? input.session_id : '';
     seen = { proj, word, tool, sid };
     // Idle (non-Anthropic provider, gate closed, level 0): refuses a write to a worker-mode file (a `claude` planted there while the guard sleeps
@@ -592,6 +616,11 @@ function check(input, { env = process.env, home = os.homedir(), now = new Date()
         return blocked('Only the owner may change these settings via /bajzi:use or /bajzi:top.', 'level', 'blocked', agentKv());
       if (env.BAJZI_SANDBOX === '1' && shellWrites(cmd, () => true, p => protectedPath(p, 'providers')) === 2)
         return blocked(PROTECTED_REASON, 'protected', 'blocked', agentKv());
+      if (claudeOnly) {
+        const hit = require('./inline').findCommand(cmd, l0Command);
+        if (hit === 'level') return blocked(LEVEL_REASON, 'level', 'blocked', agentKv());
+        if (hit) return blocked(L0_REASON, 'l0-claude-only', 'blocked', agentKv());
+      }
       if (idle) return env.BAJZI_SANDBOX !== '1' && shellWrites(cmd, () => true, (p, destruct) => protectedPath(p, true) || rawDevice(p) || (!destruct && unresolved(p))) === 2 ? blocked(PROTECTED_REASON, 'protected', 'blocked', agentKv()) : null;
       if (WORKER_LEVEL.test(inert(bare)) || [...bare.matchAll(WRAP_ARG)].some(m => WORKER_LEVEL.test(m[1] ?? m[2]))) return blocked(LEVEL_REASON, 'level', 'blocked', agentKv());   // never relaxes, not even in peak
       // Preserve the original shell decision, even if the separate inline scan fails open.

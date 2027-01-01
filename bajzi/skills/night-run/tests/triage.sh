@@ -55,6 +55,7 @@ FAKE_SLEEP_TENTHS=0; FAKE_INIT_LINE=""; FAKE_ERR=""; FAKE_EXIT=""; FAKE_IGNORE_T
 . "$FAKE_DIR/fake.env"
 [ -n "$FAKE_IGNORE_TERM" ] && trap '' TERM
 printf '%s\n' "$@" >"$FAKE_DIR/argv"
+printf '%s\n' "${CC_WORKER_MODE:-}" >"$FAKE_DIR/mode"
 pwd -P >"$FAKE_DIR/cwd"
 printf '%s\n' "$$" >"$FAKE_DIR/pid"
 cat >"$FAKE_DIR/stdin"
@@ -133,6 +134,7 @@ run_case
 A=$FD/argv
 if [ -f "$A" ]; then ok "a fake claude ran"; else bad "a fake claude never ran"; fi
 if grep -qxF -- -p "$A" 2>/dev/null; then ok "a argv has -p"; else bad "a argv has no -p"; fi
+yes "L0 triage pin" "$FD/mode" "claude"
 pair "a argv --model sonnet" "$A" --model sonnet
 pair "a argv --permission-mode bypassPermissions" "$A" --permission-mode bypassPermissions
 pair "a argv --settings <BASE>/.claude/settings.local.json" "$A" --settings "$B/.claude/settings.local.json"

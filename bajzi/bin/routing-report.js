@@ -198,7 +198,8 @@ const SELFTEST = [
   { name: 'L2 Explore on sonnet denied', mode: 'glm', want: 'deny', calls: [{ tool_name: 'Agent', tool_input: { subagent_type: 'Explore', model: 'sonnet' } }] },
   { name: 'L1 Edit of a .js denied', mode: 'light', want: 'deny', calls: [{ tool_name: 'Edit', tool_input: { file_path: '<proj>/app.js', old_string: 'a', new_string: 'b' } }] },
   { name: 'L1 whole Read of a 400-line file warned', mode: 'light', want: 'warn', calls: [{ tool_name: 'Read', tool_input: { file_path: '<proj>/big.js' } }] },
-  { name: 'L0 everything allowed', mode: '', want: 'allow', calls: [
+  { name: 'L0 external launch denied', mode: 'claude', want: 'deny', calls: [{ tool_name: 'Bash', tool_input: { command: 'gpt -p x' } }] },
+  { name: 'L0 Claude helpers and edits allowed', mode: 'claude', want: 'allow', calls: [
     { tool_name: 'Agent', tool_input: { subagent_type: 'Explore' } },
     { tool_name: 'Edit', tool_input: { file_path: '<proj>/app.js', old_string: 'a', new_string: 'b' } }] },
 ];

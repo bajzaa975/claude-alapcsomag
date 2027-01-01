@@ -690,16 +690,16 @@ test('worker deny-list: valid, deny-only, blocks push and the env files; every b
   assert.doesNotMatch(peak, /L2\/L3/);
 });
 
-// Quality review takes precedence over the reviewer switch.
+// Review routes come from the level, not the legacy switch.
 // Both rounds use Opus; a switch cannot open an external fallback.
-test('L1 uses only the Opus Agent reviewer before switch rules', () => {
+test('L1 uses only the Opus Agent reviewer', () => {
   const BAJZI = path.join(__dirname, '..', '..', '..');
   const dispatch = fs.readFileSync(path.join(BAJZI, 'skills/lib/dispatch.md'), 'utf8');
   const section = dispatch.split(/^## External reviewer$/m)[1].split(/^## /m)[0];
   const rules = [...section.matchAll(/^([1-9])\. (.*)$/gm)].map((m) => m[2]);
   assert.match(rules[0], /is L1 -> bajzi:reviewer Agent with model opus, effort medium \(Tier 2\/3\) or high \(Tier 1\/unknown\), both rounds; no fallback; never the external path/);
-  const switchRule = rules.findIndex((r) => /`worker --reviewer`/.test(r));
-  assert.ok(switchRule > 0, 'the switch rules must follow the L1 rule');
+  assert.doesNotMatch(rules.join(" "), /read `worker --reviewer`/);
+  assert.match(section, /`worker --reviewer` has no effect/);
 
   assert.doesNotMatch(section, /run at L2 only/);
   const l1 = fs.readFileSync(path.join(BAJZI, 'skills/mode/SAVER-L1.md'), 'utf8');
@@ -708,7 +708,7 @@ test('L1 uses only the Opus Agent reviewer before switch rules', () => {
   const template = fs.readFileSync(path.join(BAJZI, 'skills/mode/templates/dispatch-review.md'), 'utf8');
   assert.doesNotMatch(template, /allow-list \[0\]/);
   assert.match(template, /At L1: bajzi:reviewer Agent with model opus.*no fallback.*At L3: the review runs on the external path/);
-  assert.match(template, /bajzi:reviewer on sonnet, effort high/);
+  assert.match(template, /Opus writer.*sonnet high.*otherwise opus/);
 });
 
 const MODE = (f) => fs.readFileSync(path.join(__dirname, '..', '..', '..', 'skills/mode', f), 'utf8');
@@ -919,9 +919,16 @@ test('D1 Tier 1 and risk-bearing fixes follow the writer family in both skills, 
   }
 });
 
-test('R3 L0 never sends a provider its own code or explicit Tier 1 to GLM', () => {
+test('L0 implement and fix never retry through a launcher', () => {
+  for (const role of ['implement', 'fix']) {
+    assert.match(MODE(`../${role}/SKILL.md`), /at L0 use only the Claude agent/i);
+    assert.match(MODE(`templates/dispatch-${role}.md`), /At L0 override.*Sonnet.*never GPT or GLM/);
+  }
+});
+
+test('R3 L0 always uses a fresh Claude reviewer', () => {
   const rule = rowOf(MODE('../lib/dispatch.md').split('## External reviewer')[1], /^3\. /);
-  assert.match(rule, /`glm` or `gpt`.*provider wrote the code.*`glm`.*explicit `tier: 1`.*bajzi:reviewer.*sonnet.*high.*[Oo]therwise.*external/);
+  assert.match(rule, /fresh.*bajzi:reviewer.*each round.*no fallback card/);
 });
 
 test('R3 dispatch.md: L1 Opus, L3 external, checker != writer, L2 project reviewer', () => {
@@ -936,15 +943,15 @@ test('R3 dispatch.md: L1 Opus, L3 external, checker != writer, L2 project review
   const rules = [...section.matchAll(/^([1-9])\. (.*)$/gm)].map((m) => m[2]);
   assert.strictEqual(rules.length, 6, 'rules 1-6 follow rule 0');
   assert.match(rules[0], /is L1 -> bajzi:reviewer Agent with model opus, effort medium \(Tier 2\/3\) or high \(Tier 1\/unknown\), both rounds; no fallback; never the external path/);
-  assert.match(section, /L0 only.*`worker --reviewer`.*`opus`.*normal Agent reviewer/);
-  assert.match(rules[2], /`glm` or `gpt`.*external path on that provider/);
+  assert.match(rules[1], /L0.*Sonnet or unknown writer.*opus.*medium.*high/);
+  assert.match(rules[1], /Opus writer.*sonnet.*high/);
   assert.match(section, /one fresh retry.*second invalid format/);
   assert.match(section, /L2.*either provider is off, skip external review and self-checks/);
   assert.match(section, /no card: model `opus`, effort `high` for a top project; model `sonnet`, effort `xhigh` otherwise/);
   assert.match(section, /L3 Claude main.*other GPT model.*Tier 1 stays BUILT until GLM is back.*GPT down -> park/);
   assert.match(section, /GLM session.*GLM-5.4 max.*self-check/);
   assert.match(section, /GPT session.*BUILT until GLM is back/);
-  assert.match(section, /L0.*no card.*sonnet.*high/);
+  assert.doesNotMatch(section, /L0.*failed external launch/);
 });
 
 // R4 (1.63.0): the L2 text is a table: task -> GLM rung, effort -> Claude fallback after the owner's card approval. GLM first,
@@ -1001,7 +1008,7 @@ test('the exit-75 message routes Tier 1, writing and reading as the GLM PEAK row
   assert.ok(read && msg.includes(`L3 on a Claude main: GPT_MODEL=${read[1]} GPT_EFFORT=${read[2]}; L2: Claude ${val(l2, /flash rows -> Claude (Haiku|Sonnet) \(reading\)/)}; L1 has no GLM`), msg);
 });
 
-// R5: the reviewer route overrides `FC effort`: L1 by tier, L2/L3 by writer family, L0 by switch and exclusions.
+// R5: the reviewer route overrides `FC effort`: L1 by tier, L2/L3 by writer family, L0 by writer model.
 test('R5 review effort: L1 by tier, L2/L3 by writer', () => {
   const norm = (s) => s.replace(/\s+/g, ' ');
   const dispatch = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'skills/lib/dispatch.md'), 'utf8');
@@ -1013,7 +1020,7 @@ test('R5 review effort: L1 by tier, L2/L3 by writer', () => {
   const same = /at L2 and L3 review by writer family/;
   for (const t of [step2, step2dispatch]) assert.match(norm(t), same);
   // Step 2 names all four levels; FC effort supplies the base only.
-  assert.match(norm(step2), /at L0 `worker --reviewer`.*the reviewer route overrides it/);
+  assert.match(norm(step2), /at L0.*fresh.*bajzi:reviewer.*Opus writer.*sonnet.*the reviewer route overrides it/);
   assert.match(rule1, /both rounds; no fallback; never the external path, regardless of switch/);
   assert.match(norm(step2dispatch), /at L2 and L3 review by writer family/);
   assert.match(l1, /review -> bajzi:reviewer Agent with model opus, effort medium for an all-Tier-2\/3 slice, high for Tier 1 or unknown, both rounds; no fallback reviewer/);
@@ -1074,29 +1081,29 @@ test('reviewer deny-list and external reviewer path: deny-only file, resolution 
   assert.ok(dispatch.includes(`CC_REVIEWER=1 GPT_MODEL=<m> GPT_EFFORT=<e> timeout 1200 gpt -p ${flags} < runtime/briefs/`));
   assert.match(dispatch, /In the findings header write reviewer: <provider>\./);
   assert.match(dispatch, /second invalid format, or a launch the permission layer refuses/);
-  assert.match(dispatch, /bajzi:reviewer Agent with model `sonnet`, effort `high` \(never Opus\)/);
-  assert.match(dispatch, /external reviewer <provider> failed \(<reason>\), Sonnet reviewed this round/);
+  assert.match(dispatch, /L0.*never external/);
+  assert.doesNotMatch(dispatch, /Sonnet reviewed this round/);
   assert.doesNotMatch(dispatch, /Opus reviewed this round/);
   assert.match(dispatch, /GLM flash -> GPT sol medium/);
   const review = fs.readFileSync(path.join(BAJZI, 'skills/review/SKILL.md'), 'utf8');
   assert.match(review, /External reviewer/);
-  assert.match(review, /worker --reviewer/);
+  assert.match(review, /at L0.*bajzi:reviewer/);
   assert.match(review, /on the external path follow dispatch.md Fallback/);
   assert.doesNotMatch(review, /step 3 are the same on both paths/);
   assert.match(fs.readFileSync(path.join(BAJZI, 'hooks/day-run-mode.sh'), 'utf8'), /by writer family: GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high/);
   assert.match(fs.readFileSync(path.join(BAJZI, '../docs/workflow-budget.md'), 'utf8'), /never the provider that wrote the code/);
   assert.match(fs.readFileSync(path.join(BAJZI, 'skills/mode/DAY-RUN-RULES.md'), 'utf8'), /never the writer/);
-  // GLM-only coders: no reviewer dispatch takes allow-list entry [0] (Opus, the main-session launch default)
-  assert.match(dispatch, /never Opus except at L1 or L2 top projects and never entry \[0\] of the reviewer allow-list/);
-  assert.match(dispatch, /the normal Agent reviewer \(Sonnet\)/);
+  // L0 follows writer identity, not the launch list.
+  assert.doesNotMatch(dispatch, /never Opus except|never entry \[0\]/);
+  assert.match(dispatch, /Opus writer.*sonnet/);
   assert.doesNotMatch(dispatch, /the normal Agent reviewer \(Opus\)|which the guard\s+allows/);
   assert.match(fs.readFileSync(path.join(BAJZI, 'agents/reviewer.md'), 'utf8'), /^model: sonnet$/m);
-  assert.match(fs.readFileSync(path.join(BAJZI, 'hooks/day-run-mode.sh'), 'utf8'), /never a reviewer\): \$rv/);
+  assert.doesNotMatch(fs.readFileSync(path.join(BAJZI, 'hooks/day-run-mode.sh'), 'utf8'), /never a reviewer\): \$rv/);
   assert.doesNotMatch(fs.readFileSync(path.join(BAJZI, 'hooks/day-run-mode.sh'), 'utf8'), /launch the first|REVIEWER = Opus/);
   const spec = fs.readFileSync(path.join(BAJZI, '..', 'docs/bajzi-package-spec.md'), 'utf8');
   const s612 = spec.slice(spec.indexOf('**Skills (the review/fix loop).**'), spec.indexOf('**Skills (the review/fix loop).**') + 6000);
   assert.match(s612, /external provider/);
-  assert.match(s612, /reviewer switch `worker --reviewer`/);
+  assert.match(s612, /`worker --reviewer` has no effect/);
   // L3 checks by writer family; L2 keeps the fallback card.
   assert.match(spec, /may instead run the review on an external provider.*L2 and L3.*writer family/);
   assert.match(spec, /DESIGN line\*\* \(since 1\.63\.0\)[\s\S]{0,500}- `ORCH_AMY_PROJECT=1` \(an Amy project\): `DESIGN: Amy project -- never design on your own initiative and never/);

@@ -1017,7 +1017,7 @@ test('stale reviewer values fall through quietly; unrelated legacy config surviv
   fs.writeFileSync(conf, JSON.stringify({ ...old, reviewer: 'kimi' }));
   const go = (...args) => c.go(['--reviewer', ...args], 'worker', env);
   function expect(value) {
-    const r = go(); assert.strictEqual(r.code, 0); assert.strictEqual(r.stderr, ''); assert.strictEqual(r.stdout, value + '\n');
+    const r = go(); assert.strictEqual(r.code, 0); assert.match(r.stderr, /no effect.*L0 always reviews with Claude/); assert.strictEqual(r.stdout, value + '\n');
   }
   expect('opus');
   fs.writeFileSync(path.join(c.home, 'legacy.reviewer'), 'kimi\n');
@@ -1056,6 +1056,7 @@ test('reviewer: bad value -> usage exit 64; session file vs --global conf; no va
   assert.strictEqual(go(['--reviewer']).stdout, 'opus\n');
   const sid = { CLAUDE_CODE_SESSION_ID: 'sess-r' }, sf = path.join(c.home, 'sessions', 'sess-r.reviewer');
   const w = go(['--reviewer', 'gpt'], Object.assign({ BAJZI_STATUS_DIR: path.join(c.home, 'sessions') }, sid));
+  assert.match(w.stderr, /no effect.*L0 always reviews with Claude/);
   assert.strictEqual(w.code, 0, w.stderr); assert.strictEqual(fs.readFileSync(sf, 'utf8'), 'gpt\n'); assert.ok(!fs.existsSync(conf));
   const g = go(['--reviewer', 'glm', '--global'], Object.assign({ BAJZI_STATUS_DIR: path.join(c.home, 'sessions') }, sid));
   assert.strictEqual(g.code, 0, g.stderr); assert.strictEqual(readJson(conf).reviewer, 'glm'); assert.strictEqual(fs.readFileSync(sf, 'utf8'), 'gpt\n');
@@ -1075,7 +1076,7 @@ test('reviewer: bad value -> usage exit 64; session file vs --global conf; no va
   assert.strictEqual(go(['--reviewer'], s2).stdout, 'gpt\n');    // no session: the conf
 });
 test('--status shows the default reviewer', () => {
-  assert.match(permCtx().go(['--status'], 'worker').stdout, /^reviewer +opus \(default\)$/m);
+  assert.match(permCtx().go(['--status'], 'worker').stdout, /^reviewer +opus \(default; no effect; L0 always reviews with Claude\)$/m);
 });
 
 // --- gpt: provider (the local ccr-gpt router), no tapped output, no error log ---

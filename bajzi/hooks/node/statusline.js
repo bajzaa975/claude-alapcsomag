@@ -106,8 +106,8 @@ function render(input, opts = {}) {
   const model = inp.model && typeof inp.model.display_name === 'string' ? inp.model.display_name.trim() : '';
   const effort = (strOr(obj(inp.effort).level) || '').trim();
   if (model) out.push(effort ? `${model} (${effort})` : model);
-  const { level, active, anthropic } = enforcement({ env, home, sessionId: inp.session_id, cwd: strOr(obj(inp.workspace).project_dir) || cwd });   // the repo default sits at the project root; this session's level, spec §6.1
-  if (anthropic && !active) {
+  const { level, active, claudeOnly, anthropic } = enforcement({ env, home, sessionId: inp.session_id, cwd: strOr(obj(inp.workspace).project_dir) || cwd });   // the repo default sits at the project root; this session's level, spec §6.1
+  if (anthropic && !active && !claudeOnly) {
     const warning = level ? `L${level} (GUARD OFF)` : 'L0 (NO GUARD)';
     out.push(color ? C.yellow + warning + C.reset : warning);
   } else out.push(level === 1 ? 'L1 (Qual.)' : level === 2 ? 'L2 (Opt.)' : 'L' + level);

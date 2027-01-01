@@ -96,17 +96,21 @@ test('live rules/prompt files name no version-named model (reviewer prose goes t
   assert.deepStrictEqual(hits, []);
 });
 
-// F5: the review dispatch template's model line names the reviewer dispatch.md resolves (the
-// external reviewer, else the Agent reviewer on sonnet), never allow-list entry [0] (the
-// main-session launch default, which no reviewer takes).
 test('dispatch-review.md names the dispatch.md reviewer, never allow-list [0]', () => {
   const f = path.join(__dirname, '..', '..', '..', 'skills', 'mode', 'templates', 'dispatch-review.md');
   const first = fs.readFileSync(f, 'utf8').split(/\r?\n/)[0];
   assert.match(first, /^model: REVIEWER \(/);
-  assert.match(first, /per dispatch\.md `## External reviewer`: by writer family at L2-L3; at L1 Opus; at L0 per switch; Claude fallback bajzi:reviewer on sonnet, effort high/);
-  assert.match(first, /bajzi:reviewer on sonnet, effort high/);
-  assert.doesNotMatch(first, /allow-list/);
-  assert.doesNotMatch(first.replace('at L1 Opus', ''), /\b(?:opus|fable|haiku)\b/i);
+  assert.match(first, /by writer family at L2-L3; at L1 Opus; at L0 bajzi:reviewer/);
+  assert.match(first, /Opus writer.*sonnet high.*otherwise opus/);
+  assert.doesNotMatch(first, /allow-list|switch/);
+});
+
+test('L0 exempts mandated Claude reviewer families before log sanitisation', () => {
+  const h = home({ reviewer_models: ['haiku'] });
+  const off = resolvedModel => offListServed({ tool_response: { resolvedModel } }, h, true);
+  assert.deepStrictEqual(off('claude-3-5-sonnet-20241022'), []);
+  assert.deepStrictEqual(off('opus'), []);
+  assert.deepStrictEqual(off('!claude-opus-5'), ['claude-opus-5']);
 });
 
 test('offListServed matches families, not versions, substrings or sanitised lookalikes', () => {

@@ -176,7 +176,7 @@ Keep section 2 routing even if the runner switches from Fable to Opus.
 | locate code, explore layout   | Haiku        | paths plus <= 10 lines, no file contents   |
 | implement a slice, TDD        | Sonnet       | files changed, test counts, <= 15 lines    |
 | run a test suite              | Haiku        | pass/fail counts, failing test names only  |
-| review a diff                 | `{{REVIEWER_MODEL}}`, always | the section 4 verdict, <= 20 lines |
+| review a diff                 | Agent `bajzi:reviewer` per 4.1 | the section 4 verdict, <= 20 lines |
 | fix review findings           | Sonnet       | what changed, <= 10 lines                  |
 | write a document > 100 lines  | Sonnet       | the path plus <= 5 lines                   |
   ```
@@ -589,15 +589,14 @@ that produces PRs and one that produces CORRECT PRs.
   high for Tier 1 or unknown, on both rounds. No fallback reviewer.
 <!-- OTHERWISE -->
 | implementer | Sonnet (`bajzi:implementer`) | the story, the code           |
-| reviewer    | **`{{REVIEWER_MODEL}}`, ALWAYS** | the diff, and the criteria it reads itself |
+| reviewer    | Agent `bajzi:reviewer` | the diff, and the criteria it reads itself |
 | fixer       | Sonnet (`bajzi:fixer`)       | the findings, the code        |
 
-- The reviewer is **always `{{REVIEWER_MODEL}}`** (the reviewer allow-list's first entry),
-  even when `{{MODEL}}` is the same model.
+- Claude models only. Dispatch `bajzi:reviewer` on both rounds: Opus writer -> model sonnet,
+  effort high; Sonnet or unknown writer -> model opus, effort medium for Tier 2/3,
+  high for Tier 1 or unknown. No fallback card.
 <!-- END QUALITY -->
-  Independence means a separate context that never saw the implementer's
-  reasoning — not a different model name. Pass the model explicitly on every
-  reviewer dispatch; do not rely on inheriting it.
+  Pass the model explicitly on every reviewer dispatch; do not rely on inheriting it.
 - **The reviewer is a FRESH agent every round.** It receives the previous
   round's findings only as a CHECKLIST TO VERIFY AS FIXED, never as a conclusion
   to trust, and never as a summary of what was done.
@@ -630,14 +629,14 @@ that produces PRs and one that produces CORRECT PRs.
 ### 4.2 The loop
 
 1. The implementer finishes a slice and its tests pass locally.
-2. You dispatch a FRESH `{{REVIEWER_MODEL}}` reviewer with exactly: the story id, the path of
+2. You dispatch a FRESH `bajzi:reviewer` per section 4.1 with exactly: the story id, the path of
    THIS brief so it can read its own criteria, the base ref
    `origin/{{BASE_BRANCH}}`, the worktree path, and the previous round's
    findings if any. Tell it to read the diff AND the criteria itself, for
    example:
 
    ```
-   model: {{REVIEWER_MODEL}} — independent review, round <n>.
+   model: <model from 4.1> — independent review, round <n>.
    Worktree: "{{NIGHT_DIR}}/wt/<id>". Read the diff yourself:
      /usr/bin/git -C "{{NIGHT_DIR}}/wt/<id>" diff origin/{{BASE_BRANCH}}...HEAD
    Acceptance criteria: read them YOURSELF from the queue table in section 8
@@ -683,7 +682,7 @@ that produces PRs and one that produces CORRECT PRs.
 
 ### 4.3 Green means two separate things
 
-- **review-green** — an independent Opus reviewer returned zero blocking
+- **review-green** — an independent reviewer returned zero blocking
   findings, with evidence.
 - **CI-green** — `{{REQUIRED_CHECK}}` passed on a `pull_request`-event run
   (section 5).
@@ -928,8 +927,7 @@ report session and the 30-minute supervisor carry them out.
 <!-- OTHERWISE -->
 - **You, the orchestrator**, run on `{{MODEL}}`. The runner set this; do not
   attempt to change it.
-- **The reviewer is ALWAYS `{{REVIEWER_MODEL}}`**, on every round, regardless of `{{MODEL}}`
-  (section 4.1). Pass the model explicitly.
+- **Choose the reviewer by writer model** each round (section 4.1). Pass the model explicitly.
 - **Every other sub-agent's model is your choice**, per the table in section 2:
   {{DELEGATION_MODELS}} Spend
   model capability where judgment is needed and not elsewhere.

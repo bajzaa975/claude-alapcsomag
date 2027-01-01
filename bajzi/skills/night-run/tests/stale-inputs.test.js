@@ -451,7 +451,7 @@ test('L0 variant extracted by the documented rule reproduces the Claude-tier tex
     '| locate code, explore layout   | Haiku        | paths plus <= 10 lines, no file contents   |',
     '| implement a slice, TDD        | Sonnet       | files changed, test counts, <= 15 lines    |',
     '| run a test suite              | Haiku        | pass/fail counts, failing test names only  |',
-    '| review a diff                 | `{{REVIEWER_MODEL}}`, always | the section 4 verdict, <= 20 lines |',
+    '| review a diff                 | Agent `bajzi:reviewer` per 4.1 | the section 4 verdict, <= 20 lines |',
     '| fix review findings           | Sonnet       | what changed, <= 10 lines                  |',
     '| write a document > 100 lines  | Sonnet       | the path plus <= 5 lines                   |',
     '',

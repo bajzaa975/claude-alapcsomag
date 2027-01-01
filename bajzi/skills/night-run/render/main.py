@@ -267,6 +267,8 @@ def render_settings(stage, c, md, denies, addon, variant):
                 if variant != 'L1':
                     continue
                 rule = rule[len('<quality-allow: '):-1]
+            if variant == 'L0' and rule == 'Bash(glm *)':
+                continue
             if variant == 'L1' and rule in ('Bash(glm *)', 'Bash(worker --usage*)', 'Bash(worker --status*)'):
                 continue
             if rule.startswith('<local-only-allow: '):

@@ -18,7 +18,7 @@ Use the `bajzi:fixer` brief for every fix; you never fix the findings yourself. 
 2. `FC slice "<slice-id>"` for `files:`, `test:` and `acceptance:` (skips the plan check once the slice has a valid round-1 findings file for that slice); `FC effort "<slice-id>" fix` for the dispatch effort (high or medium). Remember `base` = the left side of the r1
    file's `range:` line (a full SHA).
 3. Dispatch per dispatch.md, class `fix`, brief = the fixer brief on the `.fixer.md` file. A guard
-   deny -> print the reason and its rule id, STOP; except `saver-guard:` (dispatch.md step 3: run it on GLM or GPT; never fix the findings yourself). Save the final message to
+   deny -> print the reason and its rule id, STOP; except `saver-guard:` (dispatch.md step 3: at L0 use only the Claude agent; at L1-L3 use the routed writer; never fix the findings yourself). Save the final message to
    `runtime/findings/<slice-id>-r1.report.md`.
 3a. `FC report-check runtime/findings/<slice-id>-r1.report.md`. Exit 2 (no `CAVEAT:` line) -> re-dispatch once and save
    again; still exit 2 -> append `CAVEAT: fixer report had no CAVEAT line` to the report and go on. Never stops the run.

@@ -298,12 +298,30 @@ test('megabyte inline input is bounded', { timeout: 3000 }, t => {
   assert.equal(bash(`python <<PY\n#${'x'.repeat(1024 * 1024)}\nopen('src/a','w')\nPY`)?.kind, 'deny');
 });
 
+test('Claude only checks count denied launchers and flag starts, not Claude work', t => {
+  const { put, router, tx, cwd, bash, env, report } = fixture(t);
+  env.CC_WORKER_MODE = 'claude';
+  put(tx, '');
+  const launch = provider => `2026-01-01T00:00:00Z provider=${provider} headless parent=s1 cwd=${cwd}`;
+  put(router, launch('claude'));
+  assert.equal(bash('gpt -p x').kind, 'deny');
+  assert.match(report(), /Guard refused: .*l0-claude-only/);
+  assert.doesNotMatch(report(), /headless Claude used/);
+  put(router, launch('gpt'));
+  assert.match(report(), /LOOK: GPT or GLM started/);
+});
+
 test('status and check agree on L0, closed gate, active and foreign host', t => {
   const { home, cwd, put, env, report } = fixture(t);
   delete env.CC_WORKER_MODE;
   const line = () => render({ cwd }, { env, home, color: true });
   assert.match(line(), /\x1b\[33mL0 \(NO GUARD\)\x1b\[0m/);
   assert.match(report(), /OFF.*level 0.*\/bajzi:level 1[\s\S]*NOT ENFORCED: level 0$/);
+  env.CC_WORKER_MODE = 'claude';
+  assert.match(line(), /^L0(?: ·|$)/);
+  assert.match(report(), /Claude only is enforced/);
+  assert.doesNotMatch(report(), /NOT ENFORCED|OFF:/);
+  delete env.CC_WORKER_MODE;
   put(path.join(cwd, 'runtime/worker-mode'), 'quality');
   assert.match(line(), /L1 \(GUARD OFF\)/);
   assert.match(report(), /L1.*repo.*OFF.*gate closed/);

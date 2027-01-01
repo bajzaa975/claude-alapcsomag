@@ -134,7 +134,8 @@ saver_resolve() { # $1 = cwd, $2 = session id (optional)
     SAVER_HOST=""
     SAVER_NON_ANTHROPIC="no"
     SAVER_GPT="no"
-    _url=$(printf '%s' "${ANTHROPIC_BASE_URL:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+    _url=""
+    [ -n "${ANTHROPIC_BASE_URL:-}" ] && _url=$(printf '%s' "${ANTHROPIC_BASE_URL:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
     if [ -n "$_url" ]; then
         SAVER_HOST="${_url#*://}"                # scheme
         SAVER_HOST="${SAVER_HOST%%[/?#\\]*}"     # path, query, fragment; `\` = `/` to Node
@@ -151,7 +152,8 @@ saver_resolve() { # $1 = cwd, $2 = session id (optional)
             127.0.0.1 | 127.0.0.1:* | localhost | localhost:* | '[::1]' | '[::1]':* | ::1 | ::1:*) SAVER_GPT="yes" ;;
         esac
     fi
-    SAVER_ENV_LEVEL=$(printf '%s' "${CC_WORKER_MODE:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+    SAVER_ENV_LEVEL=""
+    [ -n "${CC_WORKER_MODE:-}" ] && SAVER_ENV_LEVEL=$(printf '%s' "${CC_WORKER_MODE:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
 
     SAVER_DAYRUN_FILE=""
     if [ -f "$_cwd/runtime/bajzi-mode" ]; then
@@ -178,7 +180,7 @@ saver_resolve() { # $1 = cwd, $2 = session id (optional)
     fi
     # BAJZI_SESSION_LEVEL: a level inherited from a parent session; like a level file it never opens the gate.
     [ -z "$SAVER_LEVEL" ] && [ "$_pane" != default ] && SAVER_LEVEL="$_pane"
-    [ -z "$SAVER_LEVEL" ] && [ -z "$_pane" ] && SAVER_LEVEL=$(printf '%s' "${BAJZI_SESSION_LEVEL:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+    [ -z "$SAVER_LEVEL" ] && [ -z "$_pane" ] && [ -n "${BAJZI_SESSION_LEVEL:-}" ] && SAVER_LEVEL=$(printf '%s' "${BAJZI_SESSION_LEVEL:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
     # The repo default is anchored at the project root (CLAUDE_PROJECT_DIR, else <cwd>), never at a cd'd-into subfolder.
     _proj="${CLAUDE_PROJECT_DIR:-$_cwd}"
     [ -z "$SAVER_LEVEL" ] && [ -n "$_proj" ] && SAVER_LEVEL=$(saver_read_word "$_proj/runtime/worker-mode")

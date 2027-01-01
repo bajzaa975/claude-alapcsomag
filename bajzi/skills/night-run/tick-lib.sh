@@ -127,6 +127,10 @@ tick_scan(){ # want raw pidfile < the tick's stream-json on stdin
 tick_launch(){ # dir timeout want raw prompt claude-args...
   local dir=$1 to=$2 want=$3 raw=$4 prompt=$5 rc
   shift 5
+  local -a launch_env=("${TICK_ENV[@]}")
+  if [[ ${CLAUDE_BIN:-claude} != glm && ${STORY_EFFORT:-} != medium ]]; then
+    launch_env+=(CC_WORKER_MODE=claude)
+  fi
   # The middle element records ITS pid, then execs timeout under it: that is the pid tick_scan
   # kills, and timeout passes the signal on to claude (--kill-after: KILL if ignored).
   # No pid file, no claude. A failed cd launches nothing, so the scan finds no init record:
@@ -138,7 +142,7 @@ $prompt"
   fi
   printf '%s' "$prompt" \
     | { printf '%s\n' "$BASHPID" >"${raw%.jsonl}.pid" || { echo "cannot write ${raw%.jsonl}.pid - claude not launched" >&2; exit 1; }
-        cd "$dir" && exec ${TICK_ENV[@]+"${TICK_ENV[@]}"} timeout --kill-after=3 "$to" claude -p "$@" \
+        cd "$dir" && exec "${launch_env[@]}" timeout --kill-after=3 "$to" claude -p "$@" \
           --output-format stream-json --verbose; } 2>"${raw%.jsonl}.err" \
     | tick_scan "$want" "$raw" "${raw%.jsonl}.pid"
   rc=("${PIPESTATUS[@]}")

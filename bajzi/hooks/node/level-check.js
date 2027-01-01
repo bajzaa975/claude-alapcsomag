@@ -36,7 +36,7 @@ function lines(file, expired, each) {
 }
 
 const readers = /^(Explore|Plan|web-fetch|bajzi:reviewer|bajzi:plan-critic)$/i;
-const ruleNames = new Set(['r1-agent', 'r2-edit', 'r2-shell', 'r2-claude-p', 'r2-inline', 'r3-bulk', 'protected', 'level', 'split', 'unresolved', 'gpt-builder']);
+const ruleNames = new Set(['l0-claude-only', 'r1-agent', 'r2-edit', 'r2-shell', 'r2-claude-p', 'r2-inline', 'r3-bulk', 'protected', 'level', 'split', 'unresolved', 'gpt-builder']);
 const modelName = s => typeof s === 'string' && /^(?:claude-)?(?:haiku|opus|sonnet|fable)(?:-[0-9.-]+)?(?:\[1m\])?$/i.test(s) ? s : 'unknown';
 const agentName = s => readers.test(s) || /^(?:general-purpose|claude-code-guide|(?:bajzi:)?(?:implementer|implementer-risk|fixer))$/i.test(s) ? s : 'other';
 const add = (m, k) => m.set(k, (m.get(k) || 0) + 1);
@@ -50,7 +50,7 @@ function report(input, env, home, { budgetMs = 1800 } = {}) {
   const safe = typeof sid === 'string' && SAFE_ID.test(sid);
   const state = enforcement({ env, home, sessionId: sid, cwd });
   const source = state.anthropic ? (state.src === 'none' ? 'default' : state.src === 'pane' ? "the app's session setting" : state.src) : 'provider';
-  const out = [`L${state.level} from ${source}. Enforcement ${state.active ? 'ACTIVE' : 'OFF: ' + state.reason}.${state.level ? '' : ' Use /bajzi:level 1.'}`,
+  const out = [`L${state.level} from ${source}. ${state.claudeOnly ? 'Claude only is enforced.' : `Enforcement ${state.active ? 'ACTIVE' : 'OFF: ' + state.reason}.${state.level ? '' : ' Use /bajzi:level 1.'}`}`,
     `Session ${safe ? sid : 'unknown'}; /clear starts a new count.`];
   let start = Infinity, edits = 0, workflows = 0, damaged = false;
   const agents = [], served = new Map();
@@ -180,15 +180,19 @@ function report(input, env, home, { budgetMs = 1800 } = {}) {
   if (!guardOK) missingEvidence.push('guard log');
   if (timedOut) missingEvidence.push('time limit reached');
   const reasons = [];
-  if (writers.size) reasons.push(`Claude helpers wrote code (${[...writers].join(', ')})`);
-  if (workflowDirs) reasons.push('Workflow helpers could not be verified as readers');
-  if (edits) reasons.push(`${edits} direct code edit${edits === 1 ? '' : 's'}`);
-  if (workers.claude.some(Boolean)) reasons.push('headless Claude used');
+  if (state.claudeOnly) {
+    if (workers.gpt[0] || workers.glm[0]) reasons.push('GPT or GLM started during this session');
+  } else {
+    if (writers.size) reasons.push(`Claude helpers wrote code (${[...writers].join(', ')})`);
+    if (workflowDirs) reasons.push('Workflow helpers could not be verified as readers');
+    if (edits) reasons.push(`${edits} direct code edit${edits === 1 ? '' : 's'}`);
+    if (workers.claude.some(Boolean)) reasons.push('headless Claude used');
+  }
   const scripts = (warnings.get('r2-inline') || 0) + (warnings.get('r2-claude-p') || 0);
   if (scripts) reasons.push(`${scripts} script command${scripts === 1 ? '' : 's'} could not be verified`);
   if (errors) reasons.push(`${errors} guard error${errors === 1 ? '' : 's'}`);
   if (missingEvidence.length) reasons.push(`some evidence is missing (${missingEvidence.join(', ')})`);
-  out.push(!state.active ? `NOT ENFORCED: ${state.reason}` : reasons.length ? `LOOK: ${reasons.join('; ')}` : 'OK');
+  out.push(!state.active && !state.claudeOnly ? `NOT ENFORCED: ${state.reason}` : reasons.length ? `LOOK: ${reasons.join('; ')}` : 'OK');
   return out.join('\n');
 }
 module.exports = { report };

@@ -269,6 +269,7 @@ test('selftest: the canned payloads pass against the repo pre-tool.js', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-self-'));
   const r = spawnSync(process.execPath, [REPORT, '--selftest'], { encoding: 'utf8', cwd: dir });
   assert.strictEqual(r.status, 0, r.stdout + '\n' + r.stderr);
+  assert.match(r.stdout, /^PASS L0 external launch denied/m);
   assert.strictEqual((r.stdout.match(/^PASS /gm) || []).length, SELFTEST.length, r.stdout);
 });
 

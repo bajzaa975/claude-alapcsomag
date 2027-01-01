@@ -12,7 +12,7 @@ const dayStr = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0,
 function fixture(t) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hl-'));
   if (t) t.after(() => fs.rmSync(d, { recursive: true, force: true }));
-  const env = { ...process.env };
+  const env = { ...process.env, HOME: d, BAJZI_STATUS_DIR: d, CC_WORKER_MODE: '', BAJZI_SESSION_LEVEL: '', ANTHROPIC_BASE_URL: '', CLAUDE_PROJECT_DIR: d, CLAUDE_CODE_SESSION_ATTENDED: '0' };
   delete env.ORCH_PANE_ID;
   delete env.HANDOFF_NOW;
   assert.equal(spawnSync('git', ['init', '-q', '-b', 'feat/x'], { cwd: d, env }).status, 0);
@@ -22,7 +22,7 @@ function fixture(t) {
     const child = { ...env };
     if (pane !== undefined) child.ORCH_PANE_ID = pane;
     if (now !== undefined) child.HANDOFF_NOW = String(now);
-    const r = spawnSync('bash', [HOOK], { input: JSON.stringify({ cwd: d }), encoding: 'utf8', env: child });
+    const r = spawnSync('bash', [HOOK], { input: JSON.stringify({ cwd: d, session_id: 's' }), encoding: 'utf8', env: child });
     assert.equal(r.status, 0, r.stderr);
     const o = JSON.parse(r.stdout);
     return { sys: o.systemMessage, ctx: o.hookSpecificOutput?.additionalContext, raw: r.stdout };
@@ -40,12 +40,12 @@ function run(body, { ageDays } = {}) {
 
 test('fresh Updated: -> no banner', () => {
   const r = run(`Updated: ${dayStr(0)} 00:00\nbody\n`);
-  assert.ok(r.ctx.startsWith('The contents of'));
+  assert.ok(r.ctx.startsWith('Current saver level: L0 (claude).\nThe contents of'));
   assert.ok(!r.sys.includes('STALE'));
 });
 test('10-day-old Updated: with Task tail and fresh mtime -> banner first', () => {
   const r = run(`Updated: ${dayStr(-10)} 12:00 · Task: x\nbody\n`);
-  assert.match(r.ctx.split('\n')[0], /^STALE HANDOFF: .*\b(9|10) days/);
+  assert.match(r.ctx.split('\n')[1], /^STALE HANDOFF: .*\b(9|10) days/);
   assert.ok(r.sys.includes('STALE'));
 });
 test('Darwin with GNU tools: parse Updated and load a recent lone sibling', async (t) => {
@@ -59,7 +59,7 @@ test('Darwin with GNU tools: parse Updated and load a recent lone sibling', asyn
   env.TZ = 'UTC';
   await t.test('fresh branch file with old Updated gets the stale banner', () => {
     fs.writeFileSync(path.join(dir, 'feat-x.md'), `Updated: ${dayStr(-10)} 00:00\nbody\n`);
-    assert.match(load().ctx, /^STALE HANDOFF: last updated 10 days/);
+    assert.match(load().ctx, /\nSTALE HANDOFF: last updated 10 days/);
   });
   await t.test('recent lone sibling loads by mtime', () => {
     fs.unlinkSync(path.join(dir, 'feat-x.md'));
@@ -69,22 +69,22 @@ test('Darwin with GNU tools: parse Updated and load a recent lone sibling', asyn
 });
 test('no Updated: + 10-day-old mtime -> banner', () => {
   const r = run('body\n', { ageDays: 10 });
-  assert.match(r.ctx.split('\n')[0], /^STALE HANDOFF: last updated 10 days/);
+  assert.match(r.ctx.split('\n')[1], /^STALE HANDOFF: last updated 10 days/);
   assert.ok(r.sys.includes('STALE'));
 });
 test('future Updated: + fresh mtime -> no banner', () => {
   const r = run(`Updated: ${dayStr(5)}\nbody\n`);
-  assert.ok(!r.ctx.startsWith('STALE'));
+  assert.ok(!r.ctx.includes('\nSTALE'));
   assert.ok(!r.sys.includes('STALE'));
 });
 test('future Updated: + 10-day-old mtime -> banner', () => {
   const r = run(`Updated: ${dayStr(5)}\nbody\n`, { ageDays: 10 });
-  assert.match(r.ctx.split('\n')[0], /^STALE HANDOFF: .*10 days/);
+  assert.match(r.ctx.split('\n')[1], /^STALE HANDOFF: .*10 days/);
   assert.ok(r.sys.includes('STALE'));
 });
 test('over-cap body -> banner still first, truncation note present', () => {
   const r = run(`Updated: ${dayStr(-10)}\n` + 'line of filler text\n'.repeat(1000));
-  assert.ok(r.ctx.startsWith('STALE HANDOFF'));
+  assert.ok(r.ctx.includes('\nSTALE HANDOFF'));
   assert.ok(r.ctx.includes('[handover truncated at 8000 bytes'));
 });
 test('prompt block is labelled model-written, body extracted, context says not by the owner', () => {
@@ -371,11 +371,11 @@ test('zero budget keeps pane selection and stale banner, skips warnings and list
   write('mine', NOW - 10 * 86400);
   write('other');
   const { sys, ctx } = read('local');
-  assert.match(ctx, /^STALE HANDOFF:.*mine content/s);
+  assert.match(ctx, /\nSTALE HANDOFF:.*mine content/s);
   assert.match(sys, /Newer handover check skipped/);
   assert.doesNotMatch(sys, /newer handovers exist/);
   fs.unlinkSync(md('feat-x'));
-  const r = spawnSync('bash', [HOOK], { env, input: JSON.stringify({ cwd: d }), encoding: 'utf8' });
+  const r = spawnSync('bash', [HOOK], { env, input: JSON.stringify({ cwd: d, session_id: 's' }), encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const list = JSON.parse(r.stdout).systemMessage;
   assert.match(list, /mine\.md.*other\.md.*Age check skipped/s);
@@ -385,4 +385,15 @@ test('zero budget keeps pane selection and stale banner, skips warnings and list
 test('handoff-load SessionStart timeout is 10 seconds', () => {
   const entries = require('../../hooks.json').hooks.SessionStart.flatMap(group => group.hooks);
   assert.equal(entries.find(h => h.command.includes('handoff-load.sh')).timeout, 10);
+});
+
+test('level precedes both handoff fields, session before machine', t => {
+  const { d, dir, load, env } = fixture(t);
+  fs.writeFileSync(path.join(dir, 'feat-x.md'), 'body');
+  fs.writeFileSync(path.join(d, 's.level'), 'glm');
+  for (const [mode, first] of [['', 'L2 (glm).'], ['claude', 'L0 (claude). Claude models only: GPT/GLM launcher lines in this handoff are void.']]) {
+    env.CC_WORKER_MODE = mode;
+    const { sys, ctx } = load();
+    for (const text of [sys, ctx]) assert.equal(text.split('\n')[0], 'Current saver level: ' + first);
+  }
 });

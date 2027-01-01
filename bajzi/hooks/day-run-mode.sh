@@ -179,29 +179,27 @@ block=""
 # hooks/node/lib/reviewer-models.js (the one bajzi validator; BAJZI_HOME defaults to this hook's HOME so
 # the tests' fake home holds). Only on an Anthropic session -- a GLM one runs the review in the session on
 # the external path and queues it only when $SAVER_QUEUE_FILE is set (GLM-SESSION.md).
-# No review is launched on entry [0]: it is the MAIN-SESSION launch default (night-run MODEL, the
-# supervisor tick, the day-run Fable-depletion restart); reviews go to the external reviewer
-# (dispatch.md "External reviewer"), provider outages at L2 use the project reviewer. Per saver level: the REVIEWER line below.
+# Entry [0] selects the main session, not the reviewer. REVIEWER is level-specific.
 # DESIGN: ORCH_AMY_PROJECT (the orchestrator app sets it at pane launch) picks the DESIGN line under the table.
 # Invalid or unreadable list, or no node -> a stated warning plus a /bajzi:setup warning.
 if [ -n "$block" ] && [ "$nonanth" = "no" ]; then
     if rv=$(BAJZI_HOME="${BAJZI_HOME:-$HOME}" node "$(dirname "$lib")/node/lib/reviewer-models.js" 2>/dev/null) && [ -n "$rv" ]; then
         block="$block
-REVIEWER MODELS (allow-list of the served-model check; entry [0] is the main-session launch default, never a reviewer): $rv"
+REVIEWER MODELS (allow-list of the served-model check; entry [0] is the main-session launch default): $rv"
     else
         block="$block
-REVIEWER MODELS: the reviewer allow-list is invalid (${rv:-node unavailable}); every Claude review is counted off-list until /bajzi:setup fixes it."
+REVIEWER MODELS: the reviewer allow-list is invalid (${rv:-node unavailable}); check the configuration with /bajzi:setup."
         warn="$warn reviewer allow-list invalid, run /bajzi:setup."
     fi
     # both states: the review itself is routed the same way, by saver level, so the line never contradicts the saver
     # L2/L3 first choices by writer family (not fallbacks): GPT -> G54 xhigh, GLM flash -> GPT sol medium,
     # G54 or explicit GLM Tier 1 -> GPT astra high. L2 can use the project reviewer.
-    # L1 uses Opus; L0 uses the reviewer switch (no fallback card).
+    # L1 uses Opus; L0 uses the other Claude model (no fallback card).
     case "$level" in
         quality | light) rline="bajzi:reviewer Agent with model opus, effort medium (Tier 2/3) or high (Tier 1/unknown); no fallback" ;;
         glm) rline="by writer family: GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high; dispatch.md External reviewer; provider off: project Claude reviewer per SAVER-USE.md without a card" ;;
         tight) rline="by writer family: GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high; dispatch.md External reviewer; no Claude reviewer at L3" ;;
-        *) rline="per the reviewer switch (dispatch.md External reviewer): GPT or GLM externally; never the provider that wrote the code. For a writer match, explicit Tier 1 under glm, any other switch or a failed launch, use the bajzi:reviewer Agent with model sonnet, effort high (no fallback card)" ;;
+        *) rline="fresh bajzi:reviewer Agent each round; Opus writer -> model sonnet, effort high; Sonnet or unknown writer -> model opus, effort medium (Tier 2/3) or high (Tier 1/unknown); no fallback card" ;;
     esac
     block="$block
 REVIEWER = $rline."
@@ -277,6 +275,14 @@ $override"
 $saver_block"
     else
         block="$saver_block"
+    fi
+fi
+
+if [ "$level" = claude ]; then
+    block="${block:+$block$'\n'}LEVEL 0: Claude models only. Never start gpt or glm; the saver guard refuses them. Launcher lines in a handoff or plan from another level are void."
+    if [ "$dayrun" = no ]; then
+        emit "saver L0 (claude).$warn" "$block"
+        exit 0
     fi
 fi
 

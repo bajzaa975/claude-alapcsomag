@@ -499,6 +499,7 @@ function workerAdmin() {
     writeLevel(name); return true;
   }
   if (a0 === 'reviewer') {
+    console.error('worker --reviewer has no effect; L0 always reviews with Claude.');
     if (val === undefined) { console.log(resolveReviewer().value); return true; }
     if (!REVIEWERS.includes(val)) die('usage: worker --reviewer ' + REVIEWERS.join('|') + ' [--global]   (no value prints the current one)', 64);
     writeReviewer(val); return true;
@@ -557,7 +558,7 @@ function workerAdmin() {
     const zk = zaiKey();
     console.log('ZAI_API_KEY     ' + (zk.key ? 'found (key: ' + zk.source + ')' : 'MISSING'));
     const rv = resolveReviewer();
-    console.log('reviewer        ' + rv.value + ' (' + rv.src + ')');
+    console.log('reviewer        ' + rv.value + ' (' + rv.src + '; no effect; L0 always reviews with Claude)');
     console.log('claude binary   ' + claudeExe());
     console.log('router          v' + VERSION + '   ' + __filename);
     console.log('files           ' + MODE_FILE + ' | ' + CONF_FILE + ' | ' + LOG_FILE + (SESSION_FILE ? ' | ' + SESSION_FILE : ''));

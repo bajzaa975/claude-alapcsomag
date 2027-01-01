@@ -181,8 +181,9 @@ fi
 # off-list served id (log-safe) and its cause. BAJZI_HOME defaults to this hook's
 # HOME, as in day-run-mode.sh. No node, or any failure -> nothing counted.
 case "$agent" in bajzi:reviewer)
+    case "$level" in quality|light|glm|tight) extra=() ;; *) extra=(--claude-only) ;; esac
     off=$(printf '%s' "$input" | BAJZI_HOME="${BAJZI_HOME:-${HOME:-}}" \
-        node "$hookdir/node/lib/reviewer-models.js" --off-list-served 2>/dev/null | head -n 8) || off=""
+        node "$hookdir/node/lib/reviewer-models.js" --off-list-served "${extra[@]}" 2>/dev/null | head -n 8) || off=""
     if [ -n "$off" ]; then
         { mkdir -p "$cwd/runtime" && while IFS=' ' read -r m c; do
             m=$(printf '%s' "$m" | tr -cd 'a-z0-9._-' | head -c 64)

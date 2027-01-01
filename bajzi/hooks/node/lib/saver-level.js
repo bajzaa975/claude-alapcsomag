@@ -133,7 +133,7 @@ function enforcement({ env = process.env, home = os.homedir(), sessionId, cwd } 
   const anthropic = host === null || host === 'anthropic.com' || host.endsWith('.anthropic.com');
   const gate = String(env.CC_WORKER_MODE || '').replace(WS, '') !== '' || dayRunOn(env.CLAUDE_PROJECT_DIR || cwd, home);
   const reason = !anthropic ? 'non-Anthropic host' : !r.level ? 'level 0' : !gate ? 'gate closed' : '';
-  return { ...r, anthropic, gate, active: !reason, reason };
+  return { ...r, anthropic, gate, claudeOnly: anthropic && r.level === 0 && gate, active: !reason, reason };
 }
 
 module.exports = { paneState, dropLapsed, enforcement, resolveLevel, hostOf, readModeFile, LEVELS };

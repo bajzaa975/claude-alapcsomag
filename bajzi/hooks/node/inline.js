@@ -76,7 +76,7 @@ function calls(text) {
   }
   return count;
 }
-function inspect(cmd, cwd, accept, depth = 0) {
+function inspect(cmd, cwd, accept, depth = 0, visit) {
   const bodies = [], seen = { calls: 0 };
   const text = headers(cmd, bodies);
   let words = [], dir = cwd, piped = false, warn = false, substitution = false, pending = false;
@@ -91,7 +91,8 @@ function inspect(cmd, cwd, accept, depth = 0) {
       if (part[0] !== "'" && /\$\(|`/.test(part)) {
         substitution = true;
         if (depth < 4) for (const m of part.matchAll(/(?<!\\)(?:\$\(([^()]*)\)|`([^`]*)`)/g)) {
-          if (inspect(m[1] ?? m[2], null, accept, depth + 1)) return 'r2-claude-p';
+          const hit = inspect(m[1] ?? m[2], null, accept, depth + 1, visit);
+          if (hit) return visit ? hit : 'r2-claude-p';
         }
       }
       const val = part.startsWith('"') ? part.slice(1, -1).replace(/\\(["\\$`])/g, '$1') : part.startsWith("'") ? part.slice(1, -1) : part;
@@ -103,20 +104,27 @@ function inspect(cmd, cwd, accept, depth = 0) {
     const [exe, ...args] = executable(words.filter(a => !a.startsWith('\0')));
     const op = base(exe), doc = marker && bodies[Number(marker.slice(1)) - 1], stdin = doc?.body;
     if (/^(?:[&()]|\|\|)$/.test(part) || words.includes('{') || /^(pushd|popd)$/.test(op)) dir = null;
-    if (op === 'cd') {
+    if (visit) {
+      const hit = visit(op, args, words.slice(0, words.indexOf(exe)));
+      if (hit) return hit;
+    }
+    if (!visit && op === 'cd') {
       const p = args[0];
       seen.uncertainCd = compound > 0 || !!linked || (!absolute(p) && seen.uncertainCd);
       dir = dir && words.length === 2 && /^[\w./-]+$/.test(p) && p !== '-' && part !== '|' && !piped
         ? absolute(p) ? p : `${dir}/${p}` : null;
       if (dir?.length > 4096) dir = null;
-    } else if (op === 'claude' && !/^(?:plugin|mcp)$/.test(args[0]) && args.some(a => /^(?:-p|--print)(?:=|$)/.test(a))) {
+    } else if (!visit && op === 'claude' && !/^(?:plugin|mcp)$/.test(args[0]) && args.some(a => /^(?:-p|--print)(?:=|$)/.test(a))) {
       // The sole night-run recovery form (skills/night-run/render/allowlist.md).
       return /^claude[ \t]+-p[ \t]+--resume[ \t]+[A-Za-z0-9_-]{1,128}$/.test(cmd.trim()) ? null : 'r2-claude-p';
     } else if (depth < 4 && /^(?:ba|da|z|k)?sh$/.test(op)) {
       const i = args.findIndex(a => /^-[a-z]*c[a-z]*$/i.test(a));
-      if (i >= 0 && args[i + 1] && inspect(args[i + 1], null, accept, depth + 1)) return 'r2-claude-p';
-    } else if (op === 'cat' && stdin && !doc.expands && part !== '|') seen.calls += calls(stdin);
-    else if (PROGRAM.test(op)) {
+      if (i >= 0 && args[i + 1]) {
+        const hit = inspect(args[i + 1], null, accept, depth + 1, visit);
+        if (hit) return visit ? hit : 'r2-claude-p';
+      }
+    } else if (!visit && op === 'cat' && stdin && !doc.expands && part !== '|') seen.calls += calls(stdin);
+    else if (!visit && PROGRAM.test(op)) {
       const body = source(args, stdin);
       if (!body && /\.(?:py|js|rb|pl)$/.test(args[0])) seen.calls += calls(stdin || pipeData);
       if (body && dir && !piped && !substitution && exe === words[0]) {
@@ -135,6 +143,7 @@ function inspect(cmd, cwd, accept, depth = 0) {
       (op === 'git' && /^(?:add|commit|log|status|diff|grep|show)$/.test(args[0])) || (/^(?:gpt|glm)$/.test(op) && args.includes('-p')));
     piped = part === '|'; substitution = false; words = []; gap = true;
   }
+  if (visit) return null;
   const raw = examples && text.replace(/\$\(cat\s+\0(\d+)\s*\)/g, (s, id) => bodies[id - 1]?.quoted ? '' : s);
   if (depth || (examples && !/\$\(|`/.test(raw.replace(tokens, s => s[0] === "'" ? '' : s)))) return null;
   if (warn || seen.unverified) return { warn: 'r2-inline' };
@@ -265,4 +274,4 @@ function writes(body, op, dir, accept, seen) {
   }
   return warn ? 'warn' : null;
 }
-module.exports = { inspect };
+module.exports = { inspect, findCommand: (cmd, visit) => inspect(cmd, null, null, 0, visit) };

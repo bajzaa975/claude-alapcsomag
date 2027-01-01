@@ -284,11 +284,11 @@ else
     fail "7 day-run output is not valid JSON" "$out"
 fi
 
-# case 9: missing DAY-RUN-RULES.md emits {} rather than failing
+# case 9: missing DAY-RUN-RULES.md still gets the L0 instruction
 out="$(run_hook "$FAKE_CWD" "$FAKE_HOME" "$ALT_ROOT")"
 rc=$?
-if [ "$rc" -eq 0 ] && [ "$out" = "{}" ]; then
-    pass "9 missing DAY-RUN-RULES.md -> {} (exit 0)"
+if [ "$rc" -eq 0 ] && [[ "$out" == *'LEVEL 0: Claude models only'* ]]; then
+    pass "9 missing DAY-RUN-RULES.md -> L0 instruction (exit 0)"
 else
     fail "9 missing DAY-RUN-RULES.md" "rc=$rc out=$out"
 fi
@@ -745,8 +745,8 @@ for lvl in light glm tight; do
 done
 rm -f "$viol"
 # the routing row and its log alias exist
-grep -qF -- '- build (the repo'"'"'s build or its full gate) -> gpt, low: GPT builds via the `gpt` launcher (`GPT_MODEL` sol|astra, `GPT_EFFORT` low|medium|high); roles and efforts in the spec; default build Astra low, critical build/fix Astra high' "$RULES_MD" && grep -qF 'never start helper agents' "$RULES_MD" \
-    && pass "12w DAY-RUN-RULES.md has the gpt build row and the builder-brief rule" || fail "12w" "row or rule missing"
+grep -qF -- '-> sonnet, low; critical build/fix -> sonnet, high' "$RULES_MD" && ! grep -q 'gpt, low' "$RULES_MD" \
+    && pass "12w DAY-RUN-RULES.md has the Claude build row" || fail "12w" "row or rule missing"
 grep -qF 'glm|glm-flash|gpt (never a full id)' "$RULES_MD" && pass "12w' gpt is a log alias" || fail "12w'" "alias missing"
 # 12l: never fails, never blocks.
 for bad in '' 'not json' '{"tool_input":{"model":"haiku"' '{"tool_input":{"model":"hai\'; do
@@ -886,14 +886,14 @@ rvpay bajzi:reviewer a2 claude-opus-5-5 | cnt_raw BAJZI_HOME= CC_WORKER_MODE=cla
     && pass "12t2 reviewer served glm-5.3 -> one reviewer-model=glm-5.3 cause=off-list line" || fail "12t2" "$(cat "$viol" 2>&1)"
 rm -f "$viol"
 rvpay bajzi:reviewer nosuch claude-sonnet-5 | cnt_raw BAJZI_HOME= CC_WORKER_MODE=claude >/dev/null
-grep -q 'reviewer-model=claude-sonnet-5 cause=off-list$' "$viol" 2>/dev/null && pass "12t3 no transcript -> resolvedModel is judged" || fail "12t3" "$(cat "$viol" 2>&1)"
+[ ! -s "$viol" ] && pass "12t L0 mandated Claude reviewer exempt" || fail "12t L0 reviewer" "unexpected log"
 rm -f "$viol"
 printf '{"reviewer_models": ["glm-5.3"]}' > "$RMC"
 rvpay bajzi:reviewer a1 claude-opus-5-5 | cnt_raw BAJZI_HOME= CC_WORKER_MODE=claude >/dev/null
-grep -q 'reviewer-model=claude-opus-5-5 cause=no-allowlist$' "$viol" 2>/dev/null && pass "12t4 invalid allow-list -> served opus logged with cause=no-allowlist" || fail "12t4" "$(cat "$viol" 2>&1)"
+[ ! -s "$viol" ] && pass "12t L0 mandated Claude reviewer exempt" || fail "12t L0 reviewer" "unexpected log"
 rm -f "$viol" "$RMC"
 rvpay bajzi:reviewer a1 claude-opus-5-5 | cnt_raw BAJZI_HOME= CC_WORKER_MODE=claude >/dev/null
-grep -q 'reviewer-model=claude-opus-5-5 cause=no-allowlist$' "$viol" 2>/dev/null && pass "12t4b missing allow-list -> cause=no-allowlist (a config error, not a routing one)" || fail "12t4b" "$(cat "$viol" 2>&1)"
+[ ! -s "$viol" ] && pass "12t L0 mandated Claude reviewer exempt" || fail "12t L0 reviewer" "unexpected log"
 rm -f "$viol"; printf '{"reviewer_models": ["claude-opus-5-5"]}' > "$RMC"
 rvpay bajzi:fixer a2 glm-5.3 | cnt_raw BAJZI_HOME= CC_WORKER_MODE=claude >/dev/null
 rvpay general-purpose a2 glm-5.3 | cnt_raw BAJZI_HOME= CC_WORKER_MODE=claude >/dev/null
@@ -1179,7 +1179,7 @@ RMCFG="$FAKE_HOME/.claude/bajzi/config.json"
 mkdir -p "$FAKE_HOME/.claude/bajzi"
 printf '{"reviewer_models": ["claude-opus-5-5", "claude-sonnet-5-5"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME=)"
-expect "15a valid list -> REVIEWER MODELS allow-list line, in order" "$out" 'REVIEWER MODELS (allow-list of the served-model check; entry \[0\] is the main-session launch default, never a reviewer): opus, sonnet' 'REVIEWER = Opus'
+expect "15a valid list -> REVIEWER MODELS allow-list line, in order" "$out" 'REVIEWER MODELS (allow-list of the served-model check; entry \[0\] is the main-session launch default): opus, sonnet' 'REVIEWER = Opus'
 # Decode first: the routing table also mentions REVIEWER mid-line, and JSON escapes newlines.
 expect_reviewer() {
     local actual
@@ -1188,15 +1188,15 @@ expect_reviewer() {
         console.log(ctx.split("\n").filter(line => line.startsWith("REVIEWER = ")).join("\n"));')
     if [ "$actual" = "REVIEWER = $3." ]; then pass "$1"; else fail "$1" "$actual"; fi
 }
-expect_reviewer "15a' L0 excludes the writer and routes explicit Tier 1 under glm to Sonnet" "$out" 'per the reviewer switch (dispatch.md External reviewer): GPT or GLM externally; never the provider that wrote the code. For a writer match, explicit Tier 1 under glm, any other switch or a failed launch, use the bajzi:reviewer Agent with model sonnet, effort high (no fallback card)'
-expect "15a' L0 never launches the first model" "$out" 'REVIEWER MODELS' 'launch the first'
+expect_reviewer "15a' L0 reviewer differs from writer" "$out" 'fresh bajzi:reviewer Agent each round; Opus writer -> model sonnet, effort high; Sonnet or unknown writer -> model opus, effort medium (Tier 2/3) or high (Tier 1/unknown); no fallback card'
+expect "15a' L0 instruction" "$out" 'LEVEL 0: Claude models only' 'never a reviewer'
 expect "15a rules tail still intact" "$out" 'Day-run never merges\.'
 expect "15a'' L0: the table's review row defers to the REVIEWER line, no unconditional external" "$out" "REVIEWER = the review of this session's level\\\\n  (the REVIEWER = line below the table)" 'REVIEWER = by writer family'
 expect_msg "15a no setup warning on a valid list" "$out" 'day-run mode active' 'bajzi:setup'
 printf '{"reviewer_models": ["claude-opus-5-5", "glm-5.3"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME=)"
 expect "15b GLM id voids the list -> stated warning, no id printed" "$out" 'REVIEWER MODELS: the reviewer allow-list is invalid' 'never a reviewer): opus'
-expect "15b' invalid list: the REVIEWER line is still the level's own (L0: the reviewer switch), never Opus" "$out" 'REVIEWER = per the reviewer switch (dispatch.md External reviewer)' 'REVIEWER = Opus'
+expect "15b' invalid list still uses the L0 reviewer" "$out" 'REVIEWER = fresh bajzi:reviewer Agent' 'per the reviewer switch'
 expect_msg "15b warns: run /bajzi:setup" "$out" 'reviewer allow-list invalid, run /bajzi:setup'
 for bad in '{"reviewer_models": [' '{"reviewer_models": []}' '{"other": 1}'; do
     printf '%s' "$bad" > "$RMCFG"
@@ -1209,7 +1209,7 @@ expect "15d missing config -> stated warning, never Opus" "$out" 'REVIEWER MODEL
 printf '{"reviewer_models": ["claude-opus-5-5"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= "$ZAI")"
 expect "15e non-Anthropic session: no REVIEWER MODELS line" "$out" 'SAVER LEVEL L3' 'launch the first)'
-# 15h: L1 Opus, L2/L3 by writer family with a Sonnet fallback only at L2; L0 by switch (15a').
+# 15h: L1 Opus, L2/L3 by writer family with a Sonnet fallback only at L2; L0 by writer (15a').
 printf '{"reviewer_models": ["claude-opus-5-5"]}' > "$RMCFG"
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" BAJZI_HOME= CC_WORKER_MODE=light)"
 expect_reviewer "15h L1: Opus reviewer" "$out" 'bajzi:reviewer Agent with model opus, effort medium (Tier 2/3) or high (Tier 1/unknown); no fallback'

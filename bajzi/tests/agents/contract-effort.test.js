@@ -25,7 +25,7 @@ test('every DAY-RUN-RULES routing line names an effort', () => {
     if (/^- design\/planning/.test(r)) continue; // ORCH main thread, no dispatch
     assert.match(r, /\b(low|medium|high|xhigh)\b/, r);
   }
-  assert.match(t, /whole-branch review -> REVIEWER, xhigh/);
+  assert.match(t, /whole-branch review -> fresh REVIEWER.*medium.*high/);
   assert.match(t, /`effort` parameter/);
 });
 
@@ -68,10 +68,10 @@ test('fix row: implementer model, medium, high for a risk-bearing slice', () => 
   assert.match(row, /high.*risk|risk.*high/);
 });
 
-test('dispatch.md dispatch step names the effort parameter and xhigh final review', () => {
+test('dispatch.md dispatch step names the effort parameter and level-specific review', () => {
   const step = read('skills', 'lib', 'dispatch.md').split('2. **Dispatch**')[1].split('3. **Log**')[0];
   assert.match(step, /`effort`/);
-  assert.match(step, /xhigh/);
+  assert.match(step, /at L0 use a fresh Claude reviewer/);
   assert.match(step, /fix medium, high for a risk-bearing slice/);
   assert.doesNotMatch(step, /fix medium, risk slice high/);
 });

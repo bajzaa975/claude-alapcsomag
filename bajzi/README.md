@@ -141,7 +141,7 @@ A token-efficient working method for Claude Code and Cowork.
 Each agent sets `effort:` in its frontmatter (reviewer high, implementer medium,
 implementer-risk high, fixer medium, plan-critic medium; Claude Code 2.1.292+). Day-run passes the routing row's
 effort on every Claude dispatch: low for locate/map, tests and long-file reads, medium for
-implement, fix and documents, high for risk slices (and their fixes), debugging and reviews, xhigh for the one sprint review (its round 2 at high; Tier 2/3 reviews run at medium, Tier 1 or unknown at xhigh/high); the full gate runs once per sprint at the end of the review loop. Your own session effort is never changed. Briefs for locate/map, tests, long-file read,
+implement, fix and documents, high for risk slices (and their fixes), debugging and critical builds; review follows the level below (including xhigh on GLM-5.4 for GPT code at L2/L3); the full gate runs once per sprint at the end of the review loop. Your own session effort is never changed. Briefs for locate/map, tests, long-file read,
 implement and fix end with a pacing sentence; review, debugging and documents briefs never do.
 
 ## Saver levels
@@ -149,7 +149,7 @@ implement and fix end with a pacing sentence; review, debugging and documents br
 Day-run's routing has four levels, set with `worker --level 0|1|2|3`. From L1 up the Claude
 main thread does not write code. See Saver guard above for the permitted Claude sub-agents.
 
-- **L0 (`claude`)**: all-Claude override (`worker --level 0`).
+- **L0 (`claude`)**: Claude only, including builds, fixes and night runs. With the gate open GPT/GLM launches are refused. Use a fresh `bajzi:reviewer` Agent each round, no fallback card. Opus writer -> model `sonnet`, effort high; Sonnet or unknown writer -> model `opus`, effort medium for Tier 2/3 or high for Tier 1/unknown. `worker --reviewer` has no effect.
 - **L1 (`quality`, alias `light`)**: Fable main at medium effort orchestrates but does not write
   code or run checks. `SAVER-L1.md` sends locate/map, long reads and test/lint/build runs to
   read-only Haiku at low effort. GPT Sol low writes the simplest changes (Astra low after a failed
