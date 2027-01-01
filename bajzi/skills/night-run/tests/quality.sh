@@ -48,7 +48,8 @@ for (const [tool_name, tool_input, rule] of [
 }
 JS
 else
-  [[ ${CC_WORKER_MODE:-} == claude && $prompt != *'gpt -p'* && $prompt == *'bajzi:reviewer'* ]] || exit 2
+  [[ ${CC_WORKER_MODE:-} == claude && $prompt != *'gpt -p'* && $prompt != *'bajzi:reviewer'* &&
+     $prompt == *'general-purpose'*'writer model'*'general-purpose'*'model sonnet'* ]] || exit 2
 fi
 printf '%s\n' "$id" >>"$CALLS.ids"
 if [[ $* == *'--model fable'* || ${LIMIT:-} == repeated ]]; then

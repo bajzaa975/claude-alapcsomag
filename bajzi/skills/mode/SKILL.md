@@ -88,9 +88,9 @@ printf '%s\n' <mode> > "$t" && mv -f "$t" "<dir>/bajzi-mode"
      (`$CC_WORKER_MODE` if set, else this session's non-lapsed level file, else the pane as above, else `$BAJZI_SESSION_LEVEL`, else
      `<project>/runtime/worker-mode` (repo default), else `$HOME/.claude/worker-mode`, read the same way as above;
      a non-Anthropic `ANTHROPIC_BASE_URL` forces tight): `quality` (alias `light`), `glm` and `tight` print
-     `saver: L1 (quality)` / `saver: L2 (glm)` / `saver: L3 (tight)`, `claude` prints
-     `saver: off`, no level from any of the four prints `saver: off (no worker-mode file)`, and any other
-     word prints `saver: unknown (<word>)`; append ` - this session` when the session file set it,
+     `saver: L1 (quality)` / `saver: L2 (glm)` / `saver: L3 (tight)`. For `claude`, a missing level or
+     an unknown word, print `saver: L0 (Claude only)` with the gate open (GPT and GLM launches are
+     refused), `saver: L0 (NO GUARD)` with it closed; append ` - this session` when the session file set it,
      ` - repo default` when `<project>/runtime/worker-mode` did, ` - machine default` when `~/.claude/worker-mode` did. Never write either file from this skill.
 
 ## Saver levels (GLM rungs under day-run)
@@ -131,7 +131,7 @@ peak-window ban applies Mon-Fri 06:00-10:00 UTC; exit 75 (peak), 76 (quota), 77 
 
 - `worker --level N` sets the level (0=claude, 1=quality, alias light, 2=glm, 3=tight). Typed by the owner
   as `! worker --level N` in the prompt it sets THIS session's level only - other running sessions keep
-  theirs (Claude's own Bash/PowerShell call of it is denied by the saver guard at L1-L3); `worker --level N --global`, or the same command from a plain shell, sets the machine
+  theirs (the saver guard denies Claude's own Bash/PowerShell call at L0-L3 with the gate open); `worker --level N --global`, or the same command from a plain shell, sets the machine
   default (`~/.claude/worker-mode`), which every session without its own level follows.
   `worker --status` prints the level and where it came from (env / session / repo default /
   machine default / none), the GLM models and the state files; `worker --usage <since> --until <t>`
@@ -140,7 +140,7 @@ peak-window ban applies Mon-Fri 06:00-10:00 UTC; exit 75 (peak), 76 (quota), 77 
   owner's `worker` wrapper (`bin/cc-router.js`), not from this plugin - this skill only
   READS the level files and never writes them. Day-run on/off stays machine-wide.
 - Only the owner changes the level, by typing `! worker --level <n>` in the prompt (the saver guard
-  denies Claude's own `worker --level/--set` calls at L1-L3). The level does not switch the provider of
+  denies Claude's own `worker --level/--set` calls at L0-L3 with the gate open). The level does not switch the provider of
   a running session: a GLM session starts with `glm` (or `worker -p` at L2/L3), and a GPT session with `gpt` (or interactive `worker` at L3).
 - An L2 split session (Claude orchestrates, GLM writes the code) starts with `split`. On Linux
   (bubblewrap + socat installed) it is OS-enforced: Bash runs in Claude Code's sandbox with the

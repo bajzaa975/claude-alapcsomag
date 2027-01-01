@@ -151,6 +151,23 @@ finish_case(){ # stop the case's supervisor through SUPERVISE-STOP and check it 
   fi
 }
 
+for variant in glm-path quality stale-effort; do
+  mkcase "$variant" 3 2
+  case $variant in
+    glm-path) printf 'CLAUDE_BIN="%s/bin/glm"\n' "$WT" ;;
+    quality) printf 'MODEL="fable"\nSTORY_EFFORT="medium"\n' ;;
+    stale-effort) printf 'MODEL="opus"\nSTORY_EFFORT="medium"\n' ;;
+  esac >>"$ND/config.env"
+  start_sup
+  wait_for "$ND/logs/supervisor-ticks.log" "tick exit=0" 30 || bad "$variant supervisor tick failed"
+  if [ "$variant" = stale-effort ]; then
+    yes "effort alone does not remove the L0 supervisor pin" "$FD/env" "CC_WORKER_MODE=claude"
+  else
+    no "$variant has no L0 supervisor pin" "$FD/env" "CC_WORKER_MODE=claude"
+  fi
+  finish_case "$variant"
+done
+
 # ------------------------------------- a. happy path: sleep first, one good tick ---
 mkcase a 4 3
 printf '%s\n' 'Use claude-3-5-sonnet-20241022[1m] for docs/claude-opus-5-5' >>"$ND/SUPERVISE-PROMPT.md"

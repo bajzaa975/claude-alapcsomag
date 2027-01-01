@@ -691,7 +691,7 @@ test('worker deny-list: valid, deny-only, blocks push and the env files; every b
 });
 
 // Review routes come from the level, not the legacy switch.
-// Both rounds use Opus; a switch cannot open an external fallback.
+// L1 uses Opus in both rounds with no external fallback.
 test('L1 uses only the Opus Agent reviewer', () => {
   const BAJZI = path.join(__dirname, '..', '..', '..');
   const dispatch = fs.readFileSync(path.join(BAJZI, 'skills/lib/dispatch.md'), 'utf8');

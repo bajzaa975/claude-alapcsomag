@@ -1187,7 +1187,8 @@ prompt_for(){ # id slug note brief_path deadline_epoch finalize_epoch budget_sec
   local delegation='Do the story with sub-agents' reviewer=' (the reviewer allow-list)' fixer='a different sub-agent' gpt_reason=''
   if [ "${NIGHT_ENV[0]:-}" = CC_WORKER_MODE=claude ]; then
     delegation='Claude models only. Do the story with Claude sub-agents'
-    reviewer=' (Agent bajzi:reviewer, chosen by writer model)'
+    reviewer=' (general-purpose with a shell, explicit model chosen by writer model per 4.1)'
+    fixer='a fresh general-purpose sub-agent with explicit model sonnet per 4.2'
   elif [ "${MODEL:-}" = fable ] || [ -n "${MODEL_SWITCH:-}" ]; then
     delegation='Follow the Quality BRIEF delegation table (only gpt -p writes code)'
     reviewer=' (Agent bajzi:reviewer, model opus)'

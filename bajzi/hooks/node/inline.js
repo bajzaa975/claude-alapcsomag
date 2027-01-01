@@ -96,6 +96,11 @@ function inspect(cmd, cwd, accept, depth = 0, visit) {
         }
       }
       const val = part.startsWith('"') ? part.slice(1, -1).replace(/\\(["\\$`])/g, '$1') : part.startsWith("'") ? part.slice(1, -1) : part;
+      // Only the launch scan treats an unquoted PowerShell assignment RHS as a command.
+      if (visit && words.length <= 2 && !/^["']/.test(part) && (words[0] || part).startsWith('$')) {
+        const rhs = /^\$\w+\s*=\s*(\S+)$/.exec([...words, part].join(' '));
+        if (rhs) { words = [rhs[1]]; gap = false; continue; }
+      }
       if (gap) words.push(val); else words[words.length - 1] += val;
       gap = false;
       continue;
@@ -117,6 +122,13 @@ function inspect(cmd, cwd, accept, depth = 0, visit) {
     } else if (!visit && op === 'claude' && !/^(?:plugin|mcp)$/.test(args[0]) && args.some(a => /^(?:-p|--print)(?:=|$)/.test(a))) {
       // The sole night-run recovery form (skills/night-run/render/allowlist.md).
       return /^claude[ \t]+-p[ \t]+--resume[ \t]+[A-Za-z0-9_-]{1,128}$/.test(cmd.trim()) ? null : 'r2-claude-p';
+    } else if (visit && depth < 4 && /^(eval|cmd|powershell|pwsh)$/.test(op)) {
+      const flag = op === 'cmd' ? /^\/c$/i : /^-(?:c|command)$/i;
+      const i = op === 'eval' ? 0 : args.findIndex(a => flag.test(a)) + 1;
+      if (op === 'eval' || (i && !args.slice(0, i - 1).some(a => /^-file$/i.test(a)))) {
+        const hit = inspect(args.slice(i).join(' '), null, accept, depth + 1, visit);
+        if (hit) return hit;
+      }
     } else if (depth < 4 && /^(?:ba|da|z|k)?sh$/.test(op)) {
       const i = args.findIndex(a => /^-[a-z]*c[a-z]*$/i.test(a));
       if (i >= 0 && args[i + 1]) {

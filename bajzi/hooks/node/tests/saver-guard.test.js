@@ -2034,6 +2034,8 @@ test('L0 Claude only: launch positions, not arguments or briefs', () => {
     'gpt -p x', 'GPT_MODEL=astra GPT_EFFORT=low gpt -p < f', 'timeout 1200 glm -p x', 'cd x && glm -p y',
     '/home/u/.local/bin/gpt -p x', 'glm.cmd -p x', 'bash -c "gpt -p x"', 'cat f | gpt -p', 'x=$(glm -p y)',
     'gpt -p x &', 'nohup gpt -p x > log 2>&1 &', 'echo "$(glm -p)"', 'env sudo xargs -n 1 gpt',
+    'eval "gpt -p x"', 'cmd /c "gpt -p x"', 'powershell -c "glm -p x"', '$r = gpt -p x',
+    'PwSh -Command "$r = GPT -p x"', 'CMD.EXE /D /C "glm -p x"', 'eval gpt -p x',
     'node bin/cc-router.js -p', 'CC_ROUTER_ENTRY=glm exec node /bin/cc-router.js --status',
     'CC_ROUTER_ENTRY=ccr node cc-router.js code', 'claude -p x; gpt', 'worker --STATUS', 'worker -p top', 'node cc-router.js -p CC_ROUTER_ENTRY=split', '& "gpt.cmd" -p x']) {
     for (const tool of ['Bash', 'PowerShell']) {
@@ -2043,12 +2045,14 @@ test('L0 Claude only: launch positions, not arguments or briefs', () => {
     }
   }
   assert.match(logOf(c), /rule=l0-claude-only/);
-  for (const cmd of ['worker --level 2', 'worker --set glm', 'bash -c "worker level 1"', 'node cc-router.js --set glm'])
+  for (const cmd of ['worker --level 2', 'worker --set glm', 'bash -c "worker level 1"', 'node cc-router.js --set glm',
+    'eval "worker --level 2"', 'pwsh -Command "worker --set glm"'])
     assert.match(bash(c, cmd).reason, /only the owner may change the saver level/);
   for (const cmd of ['grep gpt f', 'command -v glm', 'which gpt', 'git commit -m "gpt -p fix"', 'echo "glm -p"',
     "cat <<'EOF'\nglm -p x\nEOF", 'cat gpt.txt', 'ls glm/', 'node --test tests/gpt.test.js', 'git log --grep glm',
     'split', 'ccr status', 'CC_ROUTER_ENTRY=split node cc-router.js', 'node cc-router.js --status', 'glm --version',
     'gpt --help', 'gpt --version', 'worker --usage', 'worker --status', 'worker --mode', 'worker log', 'worker --set-model x',
+    'eval "echo gpt"', 'cmd /c "echo glm"', 'pwsh -File demo.ps1 "gpt -p"', '$r = "gpt -p x"', '$r = "glm"',
     'worker --use', 'worker --top', 'claude -p x']) assert.equal(bash(c, cmd), null, cmd);
   assert.equal(withModel(c, 'bajzi:reviewer', 'opus'), null);
 });

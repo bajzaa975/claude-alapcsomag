@@ -128,7 +128,9 @@ tick_launch(){ # dir timeout want raw prompt claude-args...
   local dir=$1 to=$2 want=$3 raw=$4 prompt=$5 rc
   shift 5
   local -a launch_env=("${TICK_ENV[@]}")
-  if [[ ${CLAUDE_BIN:-claude} != glm && ${STORY_EFFORT:-} != medium ]]; then
+  local bin=${CLAUDE_BIN:-claude} story_model=${MODEL:-} family
+  if family=$(claude_family "$story_model"); then story_model=$family; fi
+  if [[ ${bin##*/} != glm && ! ( $story_model == fable && ${STORY_EFFORT:-} == medium ) ]]; then
     launch_env+=(CC_WORKER_MODE=claude)
   fi
   # The middle element records ITS pid, then execs timeout under it: that is the pid tick_scan

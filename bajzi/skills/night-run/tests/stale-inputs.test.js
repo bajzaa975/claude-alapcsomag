@@ -451,15 +451,15 @@ test('L0 variant extracted by the documented rule reproduces the Claude-tier tex
     '| locate code, explore layout   | Haiku        | paths plus <= 10 lines, no file contents   |',
     '| implement a slice, TDD        | Sonnet       | files changed, test counts, <= 15 lines    |',
     '| run a test suite              | Haiku        | pass/fail counts, failing test names only  |',
-    '| review a diff                 | Agent `bajzi:reviewer` per 4.1 | the section 4 verdict, <= 20 lines |',
+    '| review a diff                 | general-purpose per 4.1 | the section 4 verdict, <= 20 lines |',
     '| fix review findings           | Sonnet       | what changed, <= 10 lines                  |',
     '| write a document > 100 lines  | Sonnet       | the path plus <= 5 lines                   |',
     '',
     'Every dispatch prompt you write ends with an explicit line budget'].join('\n'));
   has(body, [
     "- **Every other sub-agent's model is your choice**, per the table in section 2:",
-    '  Sonnet for implementation, TDD, fixes (`bajzi:implementer`, `bajzi:fixer` where a',
-    '  slice exists) and documents over 100 lines; `{{MODEL}}` only for a judgment call',
+    '  Sonnet for implementation, TDD (`bajzi:implementer` where a slice exists),',
+    '  fixes (section 4.2) and documents over 100 lines; `{{MODEL}}` only for a judgment call',
     '  the story hinges on; Haiku for exploration, single-fact lookups, log grepping,',
     '  and running or summarising tests. Spend',
     '  model capability where judgment is needed and not elsewhere.'].join('\n'));

@@ -21,8 +21,7 @@ goes into generated files under `~/night-runs/<project>/`.
                      `node "${CLAUDE_PLUGIN_ROOT}/hooks/node/lib/reviewer-models.js" --first`
                      (`reviewer_models` in `~/.claude/bajzi/config.json`); exit 1 = the list
                      is invalid, a BLOCKER at the PHASE D gate ("run /bajzi:setup"), never a
-                     guessed alias. It sets ONLY the per-story orchestrator — the review-and-fix
-                     loop's reviewer is ALWAYS a model on that allow-list.
+                     guessed alias. It sets only the L0 per-story orchestrator, not the reviewer.
     hours:<n>        One night's queue budget in hours, default 8. "One night" in this file
                      means `hours:` hours from launch. When the plan's total estimate fits
                      in one night, PHASE E's `--deadline` — the hard stop — is launch time
@@ -85,10 +84,9 @@ orchestrator app's Night-run wizard). Use them as given and NEVER re-ask them:
 
 ## Review loop — when an item is actually done
 
-Every queue item goes through the review-and-fix loop, and the reviewer is **always the reviewer
-allow-list's first entry** (`{{REVIEWER_MODEL}}` in the brief) —
-whatever the per-story orchestrator is, and whatever model wrote the code. The reviewer model is
-not a variable, and it never drops a tier because a diff looks small.
+At L0, choose the reviewer by the writer's model each round: Sonnet checks Opus;
+Opus checks Sonnet or an unknown writer. L1 uses Opus. L2/L3 queue the review instead
+of running the loop in the story.
 
 The loop does not stop after one pass. Findings go to a FIXER sub-agent — never the reviewer that
 raised them — and the fix gets a NEW reviewer round; at most two rounds (BRIEF 4.5), still
@@ -754,7 +752,7 @@ entry (GLM does not serve the Claude family; `{{REVIEWER_MODEL}}` in BRIEF.md is
 unchanged and the review is queued instead, below).
 
 At L0 set `CLAUDE_BIN="claude"` and `MODEL="<reviewer allow-list entry [0]>"` (the `--first` read
-PHASE A step 0 wrote). This selects the main model only. Pin `CC_WORKER_MODE=claude` for stories, report, smoke, triage and supervisor. Remove both `Bash(glm *)` and `Bash(gpt *)` from the L0 settings. Review with a fresh `bajzi:reviewer` Agent each round, no fallback card. Opus writer -> model `sonnet`, effort high; Sonnet or unknown writer -> model `opus`, effort medium for Tier 2/3 or high for Tier 1/unknown. At L1 set `CLAUDE_BIN="claude"`, `MODEL="fable"` and `STORY_EFFORT="medium"`;
+PHASE A step 0 wrote). This selects the main model only. Pin `CC_WORKER_MODE=claude` for stories, report, smoke, triage and supervisor. Remove both `Bash(glm *)` and `Bash(gpt *)` from the L0 settings. Review with a fresh `general-purpose` Claude agent with a shell each round, no fallback card. Use a separate fresh `general-purpose` Claude agent for fixes (model `sonnet`). Pass each model explicitly. Opus writer -> model `sonnet`, effort high; Sonnet or unknown writer -> model `opus`, effort medium for Tier 2/3 or high for Tier 1/unknown. At L1 set `CLAUDE_BIN="claude"`, `MODEL="fable"` and `STORY_EFFORT="medium"`;
 remove the STORY_EFFORT override at every other level. Only L1 renders `Bash(gpt *)` in the allowlist;
 keep `gh pr merge` as at L0. At L0/L1 for triage and supervisor, ONLY when the `# off:` marker line is present (the GLM render's), delete the `WATCH_TRIAGE="0"` / `SUPERVISE="0"` lines and the `# off:` line
 the L2/L3 render added, put back each `# was-` line that is not `none` as the owner's own line, then delete the `# was-` lines. Without the `# off:` marker leave both keys exactly as they are (they are the owner's own).

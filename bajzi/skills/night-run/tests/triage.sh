@@ -128,6 +128,17 @@ not_logged(){ # case: the tick's result text never reached triage.log, nor did a
   no "$1 no TICK CONFIG OK" "$ND/triage.log" "TICK CONFIG OK"
 }
 
+mkcase glm-path
+printf 'CLAUDE_BIN="%s/bin/glm"\n' "$WT" >>"$ND/config.env"
+run_case
+yes "path-form glm triage ran" "$ND/triage.log" "TICK CONFIG OK"
+no "path-form glm has no L0 triage pin" "$FD/mode" "claude"
+
+mkcase stale-effort
+printf 'MODEL="opus"\nSTORY_EFFORT="medium"\n' >>"$ND/config.env"
+run_case
+yes "effort alone does not remove the L0 triage pin" "$FD/mode" "claude"
+
 # ------------------------------------------------------------ a. happy path ---
 mkcase a
 run_case

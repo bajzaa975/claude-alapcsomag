@@ -207,7 +207,25 @@ for level in glm tight claude; do
 done
 if grep -Fq 'Bash(glm *)' "$settings" || grep -Eq 'glm -p|gpt -p' "$BRIEF"; then exit 1; fi
 grep -Fq 'Opus writer' "$BRIEF"
-grep -Fq 'bajzi:reviewer' "$BRIEF"
+CC_WORKER_MODE=claude python3 - "$BRIEF" "$skill/../../hooks/dispatch-guard.sh" "$t" <<'PY'
+import json, pathlib, re, subprocess, sys
+brief, guard, cwd = sys.argv[1:]
+text = pathlib.Path(brief).read_text()
+loop = text.split('### 4.2 The loop', 1)[1]
+prompts = [loop.split('```')[1], loop.split('4. `BLOCKING > 0`')[1].split('5. `BLOCKING')[0]]
+dispatches = []
+for role, prompt in zip(('reviewer', 'fixer'), prompts):
+    agent = re.search(r'^\| ' + role + r' +\| [^`\n]*`([^`]+)`', text, re.M)[1]
+    desc = re.search(r'description: `([^`]+)`', loop.split('3. The reviewer')[0] if role == 'reviewer' else prompt)
+    payload = dict(cwd=cwd, tool_name='Agent', tool_input=dict(subagent_type=agent,
+                   description=desc[1] if desc else role, prompt=prompt))
+    result = subprocess.check_output(['bash', guard], input=json.dumps(payload), text=True)
+    dispatches.append((agent, bool(desc), json.loads(result)))
+assert dispatches == [('general-purpose', True, {})] * 2, dispatches
+assert 'git -C' in prompts[0] and 'VERDICT <pass|fail>' in loop and 'shell' in loop.split('3. The reviewer')[0]
+assert 'model sonnet' in prompts[1] and not re.search(r'bajzi:(reviewer|fixer)', text)
+assert pathlib.Path(cwd, 'runtime/dispatch-sizes.log').read_text().count('\tallow\n') == 2
+PY
 ok 'L0 Claude-only permissions and review by writer'
 grep -qx 'WATCH_TRIAGE=1' "$NIGHT_DIR/config.env"
 grep -qx 'MODEL="haiku"' "$NIGHT_DIR/config.env"

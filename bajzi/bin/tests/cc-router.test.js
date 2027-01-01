@@ -1571,6 +1571,7 @@ test('--status names what worker starts at this level; --router-help lists --cla
   assert.match(st({ ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: 'light' }), /^worker launch\s+claude --model sonnet --effort high\s+\(interactive; Amy project: L0-L2\)$/m);
   assert.match(st({ ORCH_AMY_PROJECT: '1', CC_WORKER_MODE: 'tight' }), /^worker launch\s+gpt session/m);   // at L3 the gpt main wins
   const help = run('worker', ['--router-help']).stdout;
+  assert.match(help, /--reviewer .*no effect/i);
   assert.match(help, /--use .*--top/); assert.match(help, /--reviewer \[opus\|glm\|gpt\]/); assert.match(help, /--claude/);
 });
 test('router tags both launch and exit with a safe parent only', () => {
