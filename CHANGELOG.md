@@ -2,6 +2,10 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 2.0.0
+- Saver level 0 now uses only Claude models for builds, fixes, reviews and night runs. Sonnet reviews work written by Opus, and Opus reviews work written by Sonnet. The external reviewer setting no longer applies at level 0.
+- Known limits: the saver guard refuses GPT and GLM launches at level 0 only while the gate is open (day-run is on or `CC_WORKER_MODE` is set). It cannot see a launcher inside a script file. The night-run checker is a general-purpose Claude agent that can edit files. Only its instructions tell it not to.
+
 ## 1.80.0
 - Changing the saver level in an attended app pane now takes effect without restarting the session. A session override that recorded the previous pane setting expires when that setting changes. The next prompt refreshes the routing instructions once when the effective level or saver gate changes.
 - Known limits: interactive `worker` sessions at L1 and L2, `worker --claude` at L3 and `split` at L2 keep their starting level. Sessions already open when you update need `/reload-plugins` or a restart.
