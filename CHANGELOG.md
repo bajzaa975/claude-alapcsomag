@@ -2,6 +2,10 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 1.80.0
+- Changing the saver level in an attended app pane now takes effect without restarting the session. A session override that recorded the previous pane setting expires when that setting changes. The next prompt refreshes the routing instructions once when the effective level or saver gate changes.
+- Known limits: interactive `worker` sessions at L1 and L2, `worker --claude` at L3 and `split` at L2 keep their starting level. Sessions already open when you update need `/reload-plugins` or a restart.
+
 ## 1.79.2
 - Fixed: the status line's GLM share refresh could leave its usage count running after the 60-second limit and start another one every minute. With a large transcript folder these piled up and slowed the machine. The whole count is now stopped at the limit, only one runs at a time, and after a failed count the next one waits 30 minutes.
 - Known limits: a usage count that needs more than 60 seconds still never finishes, so the GLM share keeps its last value, or stays empty if there was none. Counts left over from an older version are not stopped by the update.
