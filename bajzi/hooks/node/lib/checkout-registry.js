@@ -42,13 +42,15 @@ function writeRecord(ss, { id, state, cwd, env, nowMs, prune }) {
     const repo = repoOf(path.join(cwd, 'x'));
     if (!repo) return false;
     const dir = registryDir(repo);
-    if (prune) prune(dir, nowMs);
     const toplevel = git(cwd, ['rev-parse', '--show-toplevel']) || repo.root;
-    return ss.writeJson(dir, `${id}.json`, {
+    const written = ss.writeJson(dir, `${id}.json`, {
       v: 1, session_id: id, state, host: hostName(env), toplevel, branch: git(cwd, ['branch', '--show-current']),
       cwd, pane_id: env.ORCH_PANE_ID || '', entrypoint: env.CLAUDE_CODE_ENTRYPOINT || '', ts: Math.floor(nowMs / 1000),
       ...claudePid(env), ident: ident(),
     });
+    // Publish first: a slow cleanup can outlast the SessionStart hook.
+    try { if (prune) prune(dir, nowMs); } catch { /* the next SessionStart retries */ }
+    return written;
   } catch { return false; }
 }
 

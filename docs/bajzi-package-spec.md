@@ -386,8 +386,8 @@ SessionStart (matcher startup|clear|compact|resume)
                                §6.3 "Routing health line")
   session-start-balance.js -> detached daily summary and primary-only pull (every source;
                                §6.22); prints a reminder if primary_host is unset
-  session-signal.js        -> <status dir>/<id>.event.json state appears; prunes record files
-                               older than 7 days (every source; §6.5 status records)
+  session-signal.js        -> <status dir>/<id>.event.json state appears; prunes status files older than 7 days
+                               and checkout registry files older than 24 h (every source; §6.5)
   install-statusline.js refresh -> silently refreshes the installed status line and, independently,
                                the installed router and launchers (every source; §5.1)
   ask-owner.js             -> with ORCH_BUS_PANE set: the owner-questions rule as additionalContext
@@ -1646,9 +1646,12 @@ outputs and never fails the hook; the two git calls (`rev-parse --show-toplevel`
 `claude_pid` and `ident` are the same as in the event record above (`claude_pid` omitted when `CLAUDE_PID` is unset or not a positive integer).
 `host` = `os.hostname()`, or `wsl:<WSL_DISTRO_NAME>` when that variable is set; `toplevel` = `git rev-parse --show-toplevel` of
 `cwd`, `branch` = the current branch or `""` (detached); `pane_id` = `ORCH_PANE_ID` or `""`; `ts` is Unix seconds.
-`SessionEnd` keeps the file with `state` `closed` (readers ignore it), except on takeover, when the file is unchanged; `SessionStart` deletes `<id>.json` files (and stale tmp
-files) older than 7 days from that registry. Sub-agents share the parent's `session_id`: one session, one file. A session is
-live when `state` is not `closed`, `ts` is at most the reader's max age (24 h for `live-sessions.js`) and, when the reader's `ident()` equals the record's `ident` and `claude_pid` is set, that process still exists (a pane killed without `SessionEnd` ends the session at once). Readers compare paths
+`SessionEnd` writes `state` `closed` so that an older live status record cannot take precedence. On takeover it leaves the file unchanged.
+`SessionStart` writes its own registry record before deleting registry `<id>.json` files and their tmp files whose mtime is more than 24 h old, regardless of state. Cleanup is best effort and never changes the write result. Status files keep their 7-day limit.
+The first start after an update may hit the 5 s hook limit during cleanup; later starts continue it. Several hundred sessions in a day can still make registry scans slow on a slow drive. A longer reader age limit cannot recover pruned registry records.
+
+Sub-agents share the parent's `session_id`: one session, one file. A session is
+live when `state` is not `closed`, `ts` is at most the reader's max age (24 h by default for `live-sessions.js`) and, when the reader's `ident()` equals the record's `ident` and `claude_pid` is set, that process still exists (a pane killed without `SessionEnd` ends the session at once). Readers compare paths
 after `normPath` (`checkout-registry.js`): `/mnt/<x>/rest`, `<X>:/rest`, `<X>:\rest` and `\\wsl$\<distro>\...` all become
 `<x>:/rest` (drive letter lower-case, forward slashes, no trailing slash), so `/mnt/e/a`, `E:/a` and `E:\a` are one path.
 
@@ -3760,8 +3763,8 @@ Current versions (the `release.test.js` row reads the first line below):
 
 | Release unit | Current version | Where the version lives |
 |---|---|---|
-| bajzi plugin release | 2.0.0 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
-| `bajzi-cowork` variant | 2.0.0 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
+| bajzi plugin release | 2.0.1 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
+| `bajzi-cowork` variant | 2.0.1 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
 | `cache-timer`, `nightrun-pane` mods | 0.1.0 | each mod's own `.claude-plugin/plugin.json` and its marketplace entry |
 Skill descriptions stay short: purpose + trigger phrases only; they load into every session's start-up context.
 

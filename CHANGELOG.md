@@ -2,6 +2,10 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 2.0.1
+- To speed up the git target guard, each session start now writes its own checkout registry record before removing records older than 24 hours instead of 7 days. Status files still keep 7 days of history.
+- Known limits: several hundred sessions in one day can still make the guard slow on a slow drive. The first session start after the update begins cleanup, which may take several starts to finish. Readers requesting more than 24 hours of history won’t find older records in the registry after cleanup.
+
 ## 2.0.0
 - Saver level 0 now uses only Claude models for builds, fixes, reviews and night runs. Sonnet reviews work written by Opus, and Opus reviews work written by Sonnet. The external reviewer setting no longer applies at level 0.
 - Known limits: the saver guard refuses GPT and GLM launches at level 0 only while the gate is open (day-run is on or `CC_WORKER_MODE` is set). It cannot see a launcher inside a script file. The night-run checker is a general-purpose Claude agent that can edit files. Only its instructions tell it not to.

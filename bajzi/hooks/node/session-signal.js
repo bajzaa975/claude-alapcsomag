@@ -11,7 +11,8 @@ const path = require('node:path');
 const { readInput, runHook } = require('./lib/hook-io');
 
 const NEEDS_YOU = new Set(['permission_prompt', 'idle_prompt', 'elicitation_dialog', 'agent_needs_input']);
-const WEEK_MS = 7 * 86400e3;
+const DAY_MS = 86400e3;
+const WEEK_MS = 7 * DAY_MS;
 const SAMPLE_MAX = 2048;
 const CLAUDE_URL = /https:\/\/claude\.ai\/[^\s"'<>\\)\]}]*/;
 
@@ -76,7 +77,7 @@ function handle(input, env, nowMs, dir, bridgeDir = os.tmpdir()) {
     try {
       const cr = require('./lib/checkout-registry');
       cr.writeRecord(ss, { id, state: st, cwd: str(input.cwd), env: e, nowMs,
-        prune: input.hook_event_name === 'SessionStart' ? (d, n) => cr.pruneDir(d, WEEK_MS, n) : null });
+        prune: input.hook_event_name === 'SessionStart' ? (d, n) => cr.pruneDir(d, DAY_MS, n) : null });
     } catch { /* fail-open */ }
   };
   switch (input.hook_event_name) {

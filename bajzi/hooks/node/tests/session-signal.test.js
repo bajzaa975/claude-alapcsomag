@@ -522,16 +522,35 @@ test('Stop, StopFailure and SessionEnd release the session file locks; a headles
     const r = reg(repo)
     assert.equal(r.toplevel, wt); assert.equal(r.branch, 'other'); assert.equal(r.state, 'working')
   })
-  test('SessionStart prunes registry records older than 7 days, keeps fresh ones and foreign files', () => {
+  test('SessionStart prunes registry records after 24 h, not day-old status records or foreign files', () => {
+    const repo = mkrepo(), dir = regDir(repo), status = tmp(), now = Date.now()
+    fs.mkdirSync(dir, { recursive: true })
+    const seed = (file, state, hours) => {
+      const time = new Date(now - hours * 3600e3)
+      fs.writeFileSync(file, JSON.stringify({ state, ts: Math.floor(time.getTime() / 1000) }))
+      fs.utimesSync(file, time, time)
+    }
+    seed(path.join(dir, 'ended.json'), 'closed', 25)
+    seed(path.join(dir, 'idle.json'), 'working', 25)
+    seed(path.join(dir, 'fresh.json'), 'closed', 23)
+    seed(path.join(dir, 'notes.txt'), 'closed', 8 * 24)
+    seed(path.join(status, 'idle.event.json'), 'working', 25)
+    sig.handle({ session_id: 's1', hook_event_name: 'SessionStart', cwd: repo }, {}, now, status)
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['fresh.json', 'notes.txt', 's1.json'])
+    assert.equal(reg(repo).state, 'appears')
+    assert.ok(fs.existsSync(path.join(status, 'idle.event.json')))
+  })
+
+  test('writeRecord writes before pruning and returns the write result even if pruning throws', () => {
+    const { writeRecord } = require('../lib/checkout-registry')
     const repo = mkrepo()
-    fire(repo, 'Stop')
-    const dir = regDir(repo)
-    fs.copyFileSync(path.join(dir, 's1.json'), path.join(dir, 'old.json'))
-    fs.copyFileSync(path.join(dir, 's1.json'), path.join(dir, 'fresh.json'))
-    fs.writeFileSync(path.join(dir, 'notes.txt'), '')
-    const old = new Date(Date.now() - 8 * 86400e3)
-    fs.utimesSync(path.join(dir, 'old.json'), old, old); fs.utimesSync(path.join(dir, 'notes.txt'), old, old)
-    sig.handle({ session_id: 's2', hook_event_name: 'SessionStart', cwd: repo }, {}, Date.now(), tmp())
-    assert.deepEqual(fs.readdirSync(dir).sort(), ['fresh.json', 'notes.txt', 's1.json', 's2.json'])
+    let atPrune
+    const result = writeRecord(require('../lib/session-status'), {
+      id: 's1', state: 'appears', cwd: repo, env: {}, nowMs: Date.now(),
+      prune() { atPrune = reg(repo); throw new Error('cleanup failed') },
+    })
+    assert.equal(result, true)
+    assert.equal(atPrune.state, 'appears')
+    assert.deepEqual(reg(repo), atPrune)
   })
 }
