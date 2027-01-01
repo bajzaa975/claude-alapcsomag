@@ -107,3 +107,21 @@ test('review SKILL step 2 names FC effort per round; implement SKILL has step 2a
   assert.match(step, /FC effort "<slice-id>" <round>/);
   assert.match(read('skills', 'implement', 'SKILL.md'), /^2a\. `FC preflight/m);
 });
+
+test('L0 night reviewer agent: night BRIEF, spec Invariant 3 and both READMEs name the same one', () => {
+  const brief = read('skills', 'night-run', 'templates', 'BRIEF.md.tmpl');
+  const otherwise = brief.split('<!-- OTHERWISE -->')[1].split('<!-- END QUALITY -->')[0];
+  const agent = (otherwise.match(/\| reviewer\s*\|\s*Agent `([^`]+)`/) || [])[1];
+  assert.equal(agent, 'general-purpose');
+  const norm = s => s.replace(/\s+/g, ' ');
+  const spec = fs.readFileSync(path.join(B, '..', 'docs', 'bajzi-package-spec.md'), 'utf8');
+  const inv3 = norm(spec.split('3. Every diff and whole-branch review')[1].split('At L2/L3 review by writer family')[0]);
+  assert.ok(inv3.includes('night run') && inv3.includes('`' + agent + '`'), 'Invariant 3 names the L0 night reviewer agent');
+  for (const p of [['..', 'README.md'], ['..', 'bajzi', 'README.md']]) {
+    const t = norm(read(...p));
+    const i = t.indexOf('`bajzi:reviewer` Agent each round');
+    assert.ok(i >= 0, `${p.join('/')}: L0 round rule present`);
+    const around = t.slice(i, i + 400);
+    assert.ok(around.includes('night run') && around.includes('`' + agent + '`'), `${p.join('/')}: night exception names the same agent`);
+  }
+});

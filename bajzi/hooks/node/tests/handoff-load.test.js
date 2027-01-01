@@ -397,3 +397,19 @@ test('level precedes both handoff fields, session before machine', t => {
     for (const text of [sys, ctx]) assert.equal(text.split('\n')[0], 'Current saver level: ' + first);
   }
 });
+
+test('missing lib-saver-level.sh: handoff still loads, only the level line drops', t => {
+  const { d, dir, env } = fixture(t);
+  const copy = path.join(d, 'hooks-copy');
+  fs.mkdirSync(copy);
+  fs.copyFileSync(HOOK, path.join(copy, 'handoff-load.sh'));
+  fs.writeFileSync(path.join(dir, 'feat-x.md'), 'body');
+  const r = spawnSync('bash', [path.join(copy, 'handoff-load.sh')], { input: JSON.stringify({ cwd: d, session_id: 's' }), encoding: 'utf8', env });
+  assert.equal(r.status, 0, r.stderr);
+  const o = JSON.parse(r.stdout);
+  assert.ok(o.systemMessage.includes('HANDOFF loaded:'));
+  assert.ok(o.hookSpecificOutput.additionalContext.includes('body'));
+  for (const text of [o.systemMessage, o.hookSpecificOutput.additionalContext]) {
+    assert.ok(!text.includes('Current saver level'));
+  }
+});
