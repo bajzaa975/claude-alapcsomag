@@ -1507,8 +1507,10 @@ host stamp. All sessions on the host share a five-minute throttle independent of
    non-object or non-numeric (API-key users, before the first response, GLM sessions).
    5b. `7d NN%` — same, from `rate_limits.seven_day.used_percentage`.
 6. `GLM NN%` — **only at levels 2 and 3** (`glmShare()`, 5-minute cache, refreshed by a
-   **detached** child so the line never waits on `worker --usage`; a 60 s lock file prevents
-   concurrent status lines from all spawning a refresh, `takeLock`; files in §7.2). The share only,
+   **detached** child so the line never waits on `worker --usage`). After 60 s the refresher
+   stops its entire worker tree (own POSIX process group; `taskkill /PID <pid> /T /F` on Windows).
+   `takeLock` admits one refresh; only a successful cache write releases the lock early. Failure
+   keeps the last good share and blocks retries for 30 minutes even without a cache (§7.2). The share only,
    the same at every level: no percentage target and no marker, whatever the share (a zero-usage
    window shows `GLM 0%`).
 7. `Qn` — open review-queue item count (`runtime/review-queue/*.md` whose `status:` line within
@@ -3393,7 +3395,7 @@ root.
 | `<tmpdir>/bajzi-goal-<session_id>.json` | `goalStatus` (`status-parts.js`, SAFE_ID id only, `writeJsonAtomic`, only when changed) | same | `{v:1, path, ino, offset, skip, active, setAt, evals}`, schema-checked on read (bad = fresh state) | reset to fresh (offset 0) when the path differs, `ino` differs or file size < offset |
 | `<tmpdir>/bajzi-git-<sha1(cwd)[0..16]>.json` | `gitInfo` (`status-parts.js`) | same | `{"ts": <ms>, "info": null \| {"branch", "dirty"}}`, schema-checked (`validGitInfo`) | TTL 5000 ms |
 | `~/.claude/bajzi/glm-share.json` | `refreshGlm` (`status-parts.js`), a detached child running `worker --usage 24h --json` (override `BAJZI_WORKER_CMD`) | `glmShare`, only at level ≥ 1 (`statusline.js`) | `{"ts": <ms>, "pct": 64}` | TTL 5 min; a failed refresh keeps the old `pct`; a cache written by an older version (one extra flag key) is read by `pct` only and rewritten without the key at the next successful refresh |
-| `~/.claude/bajzi/glm-share.json.lock` | `takeLock` (`status-parts.js`, `wx`) | same | the lock's own ms timestamp | expires after 60 s; deleted by a successful refresh |
+| `~/.claude/bajzi/glm-share.json.lock` | `takeLock` (`status-parts.js`, `wx`; a temporary `.reclaim` suffix serializes stale removal), `refreshGlm` | `takeLock` | ms timestamp at acquisition, renewed on failure | expires after 30 min even if the refresher dies; deleted on success |
 | `~/.claude/bajzi/hook-errors.log` | `logError` (`hook-io.js`) via `runHook`, from every node hook | the user | `<ISO> <hook> <message ≤300 chars, one line>` | cap 262144 bytes: on overflow keeps the last 128 KiB from a line start |
 | `~/.claude/bajzi/sessions/<session_id>.event.json` (`BAJZI_STATUS_DIR` overrides the dir) | `session-signal.js` `handle` (`writeJson`: `wx` temp file, then rename) | an external workbench (§6.11); `handle` itself for the idle, resume and takeover rules | the status record contract (§6.5) | written whole per event; pruned at SessionStart when the mtime is > 7 days old |
 | `~/.claude/bajzi/sessions/<session_id>.line.json` | `statusline.js` `writeLine` (`writeJson`) | an external status reader; `writeLine` (its own `ts` = the throttle state) | §6.5 | rewritten when the content changed or 30 s passed; pruned as above |

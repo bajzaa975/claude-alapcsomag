@@ -5,12 +5,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { execFileSync, execSync, spawn } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 
 const GIT_TTL_MS = 5000;
 const GIT_TIMEOUT_MS = 3000;
 const GLM_TTL_MS = 5 * 60 * 1000;
-const GLM_LOCK_MS = 60 * 1000;
+const GLM_TIMEOUT_MS = 60 * 1000;
+const GLM_LOCK_MS = 30 * 60 * 1000;  // also the fallback cooldown if the refresher dies
 const LOCK_FUTURE_MS = 5000;     // clock/mtime skew: a lock this far in the future still counts as held
 
 function readJson(p) {
@@ -151,6 +152,7 @@ function glmCachePath(home) {
 function spawnRefresh(cachePath, env) {
   const child = spawn(process.execPath, [__filename, '--refresh-glm', cachePath],
     { detached: true, stdio: 'ignore', windowsHide: true, env });
+  child.on('error', () => { /* the lock covers a failed launch too */ });
   child.unref();
 }
 
@@ -175,9 +177,19 @@ function takeLock(lock, nowMs) {
       return true;
     } catch (e) {
       if (!e || e.code !== 'EEXIST' || attempt > 0) return false;
-      const age = lockAgeMs(lock, nowMs);
-      if (age !== null && age > -LOCK_FUTURE_MS && age < GLM_LOCK_MS) return false;
-      try { fs.unlinkSync(lock); } catch { /* someone else took it over first */ }
+      const expired = () => {
+        const age = lockAgeMs(lock, nowMs);
+        return age !== null && (age <= -LOCK_FUTURE_MS || age >= GLM_LOCK_MS);
+      };
+      // Serialize stale removal and recheck: a second reader must not unlink the winner's new lock.
+      const reclaim = lock + '.reclaim';
+      if (!expired() || !takeLock(reclaim, nowMs)) return false;
+      try {
+        if (!expired()) return false;
+        fs.unlinkSync(lock);
+      } catch { return false; } finally {
+        try { fs.unlinkSync(reclaim); } catch { /* expires like the main lock */ }
+      }
     }
   }
   return false;
@@ -193,29 +205,51 @@ function glmShare({ nowMs = Date.now(), home = os.homedir(), env = process.env, 
   return c && typeof c.pct === 'number' && Number.isFinite(c.pct) ? c.pct : null;
 }
 
-function refreshGlm(cachePath, env = process.env) {
-  const cmd = (env.BAJZI_WORKER_CMD || 'worker') + ' --usage 24h --json';
-  let pct = null;
+function runUsage(env, timeoutMs) {
+  return new Promise(resolve => {
+    const cmd = (env.BAJZI_WORKER_CMD || 'worker') + ' --usage 24h --json';
+    const win = process.platform === 'win32';
+    const child = spawn(cmd, { shell: true, detached: !win, windowsHide: true, env, stdio: ['ignore', 'pipe', 'ignore'] });
+    let out = '', failed = false;
+    const timer = setTimeout(() => {
+      failed = true;
+      if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+      // Kill the group we created, or let taskkill walk the tree while cmd.exe is still alive.
+      try {
+        if (win) execFileSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+        else process.kill(-child.pid, 'SIGKILL');
+      } catch { /* already gone */ }
+    }, timeoutMs);
+    child.on('error', () => { failed = true; });
+    child.stdout.on('error', () => { failed = true; });
+    child.stdout.setEncoding('utf8').on('data', chunk => {
+      if (!failed) out += chunk;
+      if (out.length > 1024 * 1024) failed = true;
+    });
+    child.on('close', code => {
+      clearTimeout(timer);
+      resolve(!failed && code === 0 ? out : null);
+    });
+  });
+}
+
+async function refreshGlm(cachePath, env = process.env, timeoutMs = GLM_TIMEOUT_MS) {
   try {
-    const out = execSync(cmd, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 60000, windowsHide: true, env });
-    const j = JSON.parse(out);
-    if (typeof j.glm_share_pct === 'number' && Number.isFinite(j.glm_share_pct)) pct = Math.round(j.glm_share_pct);
-  } catch {
-    pct = null;
-  }
-  if (pct === null) {
-    const prev = readJson(cachePath);
-    // Keep the last good value: leave the cache as it is and keep the lock, so the next attempt
-    // waits for the lock to expire (GLM_LOCK_MS) instead of re-running a failing worker per render.
-    if (prev && typeof prev.pct === 'number' && Number.isFinite(prev.pct)) return;
-  }
-  try { fs.mkdirSync(path.dirname(cachePath), { recursive: true }); } catch { /* write below fails quietly */ }
-  writeJsonAtomic(cachePath, { ts: Date.now(), pct });
-  try { fs.unlinkSync(cachePath + '.lock'); } catch { /* already gone */ }
+    const pct = JSON.parse(await runUsage(env, timeoutMs))?.glm_share_pct;
+    if (Number.isFinite(pct)) {
+      fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+      if (writeJsonAtomic(cachePath, { ts: Date.now(), pct: Math.round(pct) })) {
+        try { fs.unlinkSync(cachePath + '.lock'); } catch { /* already gone */ }
+        return;
+      }
+    }
+  } catch { /* failed launch, invalid output or unavailable cache */ }
+  // Count from failure, not launch. Never replace a good share with a failed reading.
+  try { writeJsonAtomic(cachePath + '.lock', Date.now()); } catch { /* original lock still expires */ }
 }
 
 if (require.main === module && process.argv[2] === '--refresh-glm' && process.argv[3]) {
-  try { refreshGlm(process.argv[3]); } catch { /* detached child: nobody to report to */ }
+  refreshGlm(process.argv[3]);
 }
 
 // --- goal field: incremental fold of the transcript's goal_status records (spec 6.5, 7.2) ---

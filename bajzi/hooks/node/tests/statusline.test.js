@@ -78,13 +78,13 @@ test('GLM share is shown only at L2-L3, from a fresh cache', () => {
   assert.strictEqual(l0, 'L0 (NO GUARD)');
 });
 
-test('GLM share: a cache refreshed from a zero-total worker run shows GLM 0% with no ! marker; the cache holds ts and pct only', t => {
+test('GLM share: a cache refreshed from a zero-total worker run shows GLM 0% with no ! marker; the cache holds ts and pct only', async t => {
   t.mock.method(Date, 'now', () => NIGHT);
   const home = tmpDir('bajzi-h-');
   const dir = tmpDir('bajzi-w-');
   const fake = path.join(dir, 'fake-worker.js');
   fs.writeFileSync(fake, 'process.stdout.write(JSON.stringify({ glm_share_pct: 0 }))');
-  parts.refreshGlm(parts.glmCachePath(home), Object.assign({}, process.env, { BAJZI_WORKER_CMD: `"${process.execPath}" "${fake}"` }));
+  await parts.refreshGlm(parts.glmCachePath(home), Object.assign({}, process.env, { BAJZI_WORKER_CMD: `"${process.execPath}" "${fake}"` }));
   assert.deepStrictEqual(Object.keys(JSON.parse(fs.readFileSync(parts.glmCachePath(home), 'utf8'))).sort(), ['pct', 'ts']);   // no target flag is cached
   const cwd = tmpDir('bajzi-nr-');
   const r = () => strip(render({ workspace: { current_dir: cwd } }, { env: { CC_WORKER_MODE: 'glm' }, home, nowMs: NIGHT }));
@@ -145,26 +145,69 @@ test('glmShare: stale cache returns the old value and refreshes; fresh cache doe
   assert.strictEqual(calls, 1);
 });
 
-test('refreshGlm reads glm_share_pct from the worker command; a failing command caches null', () => {
+test('refreshGlm timeout stops the worker under the shell', async t => {
+  const dir = tmpDir('bajzi-w-');
+  const fake = path.join(dir, 'slow worker.js');
+  const pidFile = path.join(dir, 'pid');
+  fs.writeFileSync(fake, `
+    const fs = require('node:fs');
+    fs.writeFileSync(process.argv[2], String(process.pid));
+    setInterval(() => { if (!fs.existsSync(process.argv[2])) process.exit(0); }, 100);
+    setTimeout(() => process.exit(1), 70000);
+  `);
+  t.after(() => fs.rmSync(pidFile, { force: true }));
+  const env = { ...process.env, BAJZI_WORKER_CMD: `"${process.execPath}" "${fake}" "${pidFile}"` };
+  await parts.refreshGlm(path.join(dir, 'glm-share.json'), env, 1000);
+  const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+  // Allow the OS to reap the worker after the shell exits.
+  for (let i = 0; i < 50; i++) {
+    try { process.kill(pid, 0); } catch (e) { if (e.code === 'ESRCH') return; throw e; }
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.fail('worker still alive after timeout');
+});
+
+for (const pct of [null, 72]) {
+  test(`refreshGlm failure backs off for 30 minutes (previous share: ${pct})`, async t => {
+    const home = tmpDir('bajzi-h-');
+    const cache = parts.glmCachePath(home);
+    fs.mkdirSync(path.dirname(cache), { recursive: true });
+    if (pct !== null) fs.writeFileSync(cache, JSON.stringify({ ts: NIGHT - 400000, pct }));
+    let calls = 0, pending;
+    const refresh = () => {
+      if (++calls === 1) pending = parts.refreshGlm(cache, { ...process.env, BAJZI_WORKER_CMD: 'bajzi-no-such-worker-xyz' });
+    };
+    t.mock.method(Date, 'now', () => NIGHT);
+    const renderAt = ms => parts.glmShare({ nowMs: NIGHT + ms, home, refresh });
+    assert.strictEqual(renderAt(-1000), pct);   // cooldown starts at failure, not launch
+    await pending;
+    assert.strictEqual(renderAt(30 * 60000 - 1), pct);
+    assert.strictEqual(calls, 1);
+    assert.strictEqual(renderAt(30 * 60000), pct);
+    assert.strictEqual(renderAt(30 * 60000 + 1), pct);
+    assert.strictEqual(calls, 2);
+  });
+}
+
+test('refreshGlm caches glm_share_pct and releases the lock on success', async () => {
   const dir = tmpDir('bajzi-w-');
   const fake = path.join(dir, 'fake-worker.js');
   fs.writeFileSync(fake, 'process.stdout.write(JSON.stringify({ glm_share_pct: 71.6 }))');
   const cache = path.join(dir, 'glm-share.json');
-  parts.refreshGlm(cache, Object.assign({}, process.env, { BAJZI_WORKER_CMD: `"${process.execPath}" "${fake}"` }));
+  fs.writeFileSync(cache + '.lock', String(Date.now()));
+  await parts.refreshGlm(cache, Object.assign({}, process.env, { BAJZI_WORKER_CMD: `"${process.execPath}" "${fake}"` }));
   assert.strictEqual(JSON.parse(fs.readFileSync(cache, 'utf8')).pct, 72);
-  const fresh = path.join(dir, 'glm-none.json');
-  parts.refreshGlm(fresh, Object.assign({}, process.env, { BAJZI_WORKER_CMD: 'bajzi-no-such-worker-xyz' }));
-  assert.strictEqual(JSON.parse(fs.readFileSync(fresh, 'utf8')).pct, null);
+  assert.strictEqual(fs.existsSync(cache + '.lock'), false);
 });
 
-test('M4: a failed refresh keeps the last good GLM value (never overwrites it with null)', () => {
+test('M4: a failed refresh keeps the last good GLM value (never overwrites it with null)', async () => {
   const dir = tmpDir('bajzi-w-');
   const cache = path.join(dir, 'glm-share.json');
   fs.writeFileSync(cache, JSON.stringify({ ts: 1000, pct: 72 }));
   fs.writeFileSync(path.join(dir, 'bad-worker.js'), 'process.stdout.write("not json")');
-  parts.refreshGlm(cache, Object.assign({}, process.env, { BAJZI_WORKER_CMD: 'bajzi-no-such-worker-xyz' }));
+  await parts.refreshGlm(cache, Object.assign({}, process.env, { BAJZI_WORKER_CMD: 'bajzi-no-such-worker-xyz' }));
   assert.strictEqual(JSON.parse(fs.readFileSync(cache, 'utf8')).pct, 72);
-  parts.refreshGlm(cache, Object.assign({}, process.env, { BAJZI_WORKER_CMD: `"${process.execPath}" "${path.join(dir, 'bad-worker.js')}"` }));
+  await parts.refreshGlm(cache, Object.assign({}, process.env, { BAJZI_WORKER_CMD: `"${process.execPath}" "${path.join(dir, 'bad-worker.js')}"` }));
   assert.strictEqual(JSON.parse(fs.readFileSync(cache, 'utf8')).pct, 72);
 });
 
@@ -176,9 +219,28 @@ test('M3: the refresh lock is taken with wx -- a just-created (still empty) lock
   let calls = 0;
   assert.strictEqual(parts.glmShare({ nowMs: Date.now(), home, env: {}, refresh: () => { calls++; } }), null);
   assert.strictEqual(calls, 0);
-  fs.writeFileSync(cache + '.lock', String(Date.now() - 120000));  // expired lock is taken over once
+  fs.writeFileSync(cache + '.lock', String(Date.now() - 120000));  // even a crashed refresher leaves a cooldown
+  parts.glmShare({ nowMs: Date.now(), home, env: {}, refresh: () => { calls++; } });
+  assert.strictEqual(calls, 0);
+  fs.writeFileSync(cache + '.lock', String(Date.now() - 30 * 60000));  // expired lock is taken over once
   parts.glmShare({ nowMs: Date.now(), home, env: {}, refresh: () => { calls++; } });
   parts.glmShare({ nowMs: Date.now(), home, env: {}, refresh: () => { calls++; } });
+  assert.strictEqual(calls, 1);
+});
+
+test('glmShare: two renders taking over the same expired lock start only one refresh', t => {
+  const home = tmpDir('bajzi-h-');
+  const lock = parts.glmCachePath(home) + '.lock';
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  fs.writeFileSync(lock, String(NIGHT - 30 * 60000));
+  let calls = 0;
+  const render = () => parts.glmShare({ home, nowMs: NIGHT, refresh: () => { calls++; } });
+  const unlink = fs.unlinkSync;
+  t.mock.method(fs, 'unlinkSync', file => {
+    if (file === lock) render();   // another reader just before stale removal
+    unlink(file);
+  }, { times: 1 });
+  render();
   assert.strictEqual(calls, 1);
 });
 
