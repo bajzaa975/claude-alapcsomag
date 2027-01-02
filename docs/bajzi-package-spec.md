@@ -892,7 +892,7 @@ to its own, unchanged and on the fly (backpressure kept), and ends only after th
 the last byte left its streams (`exit` can come before the last output, and `process.exit()` would
 cut a pending write). An interactive launch keeps `stdio: inherit` and is never read.
 - Only a non-zero child exit with a matching provider quota report triggers an outage write. A successful answer quoting an error stays successful. Z.ai 1308 means 5h, 1310 or weekly/monthly wording means a long period. 1302, 1305 and 1311 never count. GPT usage-limit errors, not request-rate errors, also return 76. The shared parser reads zone-less GLM dates as UTC+8, and explicit timestamps or epoch resets for GPT. An unreadable, expired or implausible reset on a new report uses a 30-minute retry interval, displayed as `?`. Both the triggering and subsequent refused print launches exit 76 while quota is the controlling reason.
-- The router records the observation time (`seen`) separately from the reported reset (`until`). Ignore a record at the earlier of `until` and `seen` plus 30 minutes. Also ignore malformed records, resets over eight days away and missing, invalid or more than five minutes future `seen` values. The status line keeps the provider's reset, not the recheck time. Refusals, switch reports and SessionStart explain the recheck without inviting a retry of the same task.
+- The router records the observation time (`seen`) separately from the reported reset (`until`). Ignore a record at the earlier of `until` and `seen` plus 30 minutes. Also ignore malformed records, resets over eight days away and missing, invalid or more than five minutes future `seen` values. The status line keeps the provider's reset, not the recheck time. Refusals, switch reports and SessionStart explain the recheck only when neither the owner switch nor the GLM peak window blocks that provider. Never retry the same task on it.
 - The next eligible print launch reaches the provider; there is no scheduled poll. Only a fresh quota failure starts another interval. Reads, refusals before launch and successes never renew it. Simultaneous callers can each launch before the first failure is recorded; atomic replacement leaves one complete record. No retry loop or lock.
 
 **Known trap**: `glm` (or `worker -p` at L2/L3) puts the **whole** session, sub-agents included, on GLM (Invariant 6). A "review with Opus" sub-agent dispatched inside such a session is served by GLM, whatever the session's own summary says. A review must run outside the GLM session, on a model from the reviewer allow-list.
@@ -3765,8 +3765,8 @@ Current versions (the `release.test.js` row reads the first line below):
 
 | Release unit | Current version | Where the version lives |
 |---|---|---|
-| bajzi plugin release | 2.0.1 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
-| `bajzi-cowork` variant | 2.0.1 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
+| bajzi plugin release | 2.0.2 | `bajzi/.claude-plugin/plugin.json` `version` and `.claude-plugin/marketplace.json` `plugins[0].version` (they must be equal) |
+| `bajzi-cowork` variant | 2.0.2 | generated: `node tools/build-cowork.js` restamps `bajzi-cowork/.claude-plugin/plugin.json` and its marketplace entry |
 | `cache-timer`, `nightrun-pane` mods | 0.1.0 | each mod's own `.claude-plugin/plugin.json` and its marketplace entry |
 Skill descriptions stay short: purpose + trigger phrases only; they load into every session's start-up context.
 

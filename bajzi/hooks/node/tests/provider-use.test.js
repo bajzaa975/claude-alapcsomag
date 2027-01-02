@@ -239,6 +239,29 @@ test('provider messages, not example output, identify long windows and invalid r
   }
 });
 
+test('SessionStart only advertises a quota recheck when new work can use it', t => {
+  const {write,session} = fixture(t);
+  const note = /recheck quota within 30 minutes/;
+  write('glm-limit.json',JSON.stringify({reason:'7d',until:'2027-01-02T01:05:00Z',seen:clock}));
+  assert.match(session('glm'),note);
+  write('use','gpt');
+  assert.doesNotMatch(session('glm'),note);
+  write('use','both');
+  write('glm-limit.json',JSON.stringify({reason:'5h',until:'2026-12-29T09:00:00Z',seen:peak}));
+  assert.doesNotMatch(session('glm',{CC_ROUTER_NOW:peak}),note);
+});
+
+test('GLM quota refusal during peak does not promise a recheck before peak ends', t => {
+  const {write,launch} = fixture(t);
+  const until = '2027-01-02T01:05:00Z';
+  write('glm-limit.json',JSON.stringify({reason:'7d',until,seen:'2026-12-29T05:50:00Z'}));
+  const r = launch('glm',undefined,{CC_ROUTER_NOW:'2026-12-29T06:05:00Z'});
+  assert.equal(r.status,76);
+  assert.ok(r.stderr.includes('7d quota until '+until));
+  assert.match(r.stderr,/Do not retry/);
+  assert.doesNotMatch(r.stderr,/within 30 minutes/);
+});
+
 test('overlapping GLM outages display the later reset on every surface', t => {
   const {write,line,session,launch} = fixture(t);
   const until = '2027-01-02T01:05:00Z';

@@ -633,11 +633,12 @@ function guidance(state) {
 function availability(now, reported) {
   return use.effective(os.homedir(), now, process.env.CC_GLM_PEAK_OK === '1', reported);
 }
-function refusal(p, down) {
+function refusal(p, down, state) {
   const name = p.toUpperCase();
   if (down.reason === 'you') return `${name} off (you)`;
   if (down.reason === 'peak') return `${name} off: Z.ai peak window until ${down.until}`;
-  return `${name} off: ${down.reason} quota until ${down.unknown ? '?' : down.until} (new work can recheck within 30 minutes)`;
+  const note = use.canRecheck(state, p) ? ' (new work can recheck within 30 minutes)' : '';
+  return `${name} off: ${down.reason} quota until ${down.unknown ? '?' : down.until}${note}`;
 }
 let gptOff = false;
 if (provider === 'gpt' || provider === 'glm') {
@@ -645,7 +646,7 @@ if (provider === 'gpt' || provider === 'glm') {
   const state = availability(now.getTime());
   gptOff = provider === 'glm' && !!state.off.gpt;
   const down = state.off[provider];
-  if (down && !PRINT) process.stderr.write(`[${entry}] warning: ${refusal(provider, down)}; interactive launch allowed.\n`);
+  if (down && !PRINT) process.stderr.write(`[${entry}] warning: ${refusal(provider, down, state)}; interactive launch allowed.\n`);
   else if (down) {
     let extra = '';
     if (down.reason === 'peak') {
@@ -655,7 +656,7 @@ if (provider === 'gpt' || provider === 'glm') {
     }
     const code = down.reason === 'you' ? 77 : down.reason === 'peak' ? 75 : 76;
     appendLog(['entry=' + entry, 'provider=' + provider, 'headless', 'refused', 'exit=' + code]);
-    die(`${refusal(provider, down)}. ${guidance(state)}${extra}`, code);
+    die(`${refusal(provider, down, state)}. ${guidance(state)}${extra}`, code);
   }
 }
 
@@ -889,7 +890,7 @@ function reportLimit(hit) {
   const now = routerNow().getTime();
   try { use.record(os.homedir(), provider, hit, now); } catch { /* a bad state directory cannot swallow exit 76 */ }
   const state = availability(now, { [provider]:hit });
-  process.stderr.write(`[${provider}] ${refusal(provider, hit)}. ${guidance(state)}\n`);
+  process.stderr.write(`[${provider}] ${refusal(provider, hit, state)}. ${guidance(state)}\n`);
 }
 
 const child = spawn(exe, PREFIX.concat(args), { stdio: tapped ? ['inherit', 'pipe', 'pipe'] : 'inherit', env });

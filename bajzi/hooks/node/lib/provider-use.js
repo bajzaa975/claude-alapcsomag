@@ -101,9 +101,12 @@ function label(p, o, now) {
   if (o.reason === 'you') return name+' off (you)';
   return `${name} off ${o.reason} -> ${o.unknown ? '?' : localTime(instant(o.until),now)}`;
 }
+function canRecheck(s, p) {
+  return !!s.outages[p] && s.off[p].reason !== 'you' && !(p === 'glm' && s.peak);
+}
 // Keep status labels compact; explain quota expiry once in longer replies.
 function quotaNote(s) {
-  return providers.some(p => s.outages[p]) ? ' New work can recheck quota within 30 minutes.' : '';
+  return providers.some(p => canRecheck(s,p)) ? ' New work can recheck quota within 30 minutes.' : '';
 }
 function labels(state, level = 2) {
   return providers.slice(0,level).map(p=>label(p,state.off[p],state.now));
@@ -193,4 +196,4 @@ if (require.main === module) {
   const clock = Date.parse(process.env.CC_ROUTER_NOW);
   process.stdout.write(session(os.homedir(),cwd,level,mdir,Number.isFinite(clock) ? clock : Date.now()));
 }
-module.exports = {peakStatus, parseReset, quota, record, effective, labels, localTime, command, reviewer, isTop, repo, reviewExemption, park};
+module.exports = {peakStatus, parseReset, quota, record, effective, canRecheck, labels, localTime, command, reviewer, isTop, repo, reviewExemption, park};
