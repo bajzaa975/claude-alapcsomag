@@ -2,6 +2,10 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 2.0.3
+- Mechanical Tier 2/3 changes and fixes start on Sonnet low at L0, Sol low at L1 or Flash high at L2/L3 on Claude or GPT. Sonnet retries at medium; Sol high precedes regular programming, including when Flash is unavailable.
+- Added a routing guide by level. Quota messages no longer promise a GLM recheck inside the weekday peak.
+
 ## 2.0.2
 - If GLM or GPT gets an early quota reset, new work can use it again within 30 minutes. The owner does not need to do anything.
 

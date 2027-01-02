@@ -68,11 +68,19 @@ Sources: `docs/methodology-guide.md`, `docs/slice-format.md`, `docs/findings-for
 ## 3. Agents
 | Agent | Model / effort | Tools | Role and limits |
 |---|---|---|---|
-| implementer | Sonnet / medium (L0 only; L1 Quality: GPT Sol low for simple changes, Astra low then medium after failure for real programming; L3 on Claude: `SAVER-L3-CLAUDE.md`) | Read, Edit, Write, Grep, Glob, Bash | Tier 2/3 slices. Edits only `files:`, test first. Ends with `SLICE <id> DONE` or `BLOCKED`. Never commits, pushes, rebases, self-reviews, or touches `runtime/**`, hooks, settings or `.githooks`. |
+| implementer | Sonnet / low for mechanical work, otherwise medium (L0 only; L1 Quality: GPT Sol low then high for mechanical changes, Astra low then medium after failure for real programming; L3 on Claude: `SAVER-L3-CLAUDE.md`) | Read, Edit, Write, Grep, Glob, Bash | Tier 2/3 slices. Edits only `files:`, test first. Ends with `SLICE <id> DONE` or `BLOCKED`. Never commits, pushes, rebases, self-reviews, or touches `runtime/**`, hooks, settings or `.githooks`. |
 | implementer-risk | Sonnet / high (L0 only; L1: GPT Astra high) | same | Tier 1. Same rules, plus a failing test for every changed branch. |
-| fixer | Sonnet / medium (high when risk-bearing; L0 only; L1: the writer's GPT model and effort, Astra high for Tier 1 or critical work) | Read, Edit, Grep, Glob, Bash | Severity-blind copy, all findings treated as equal. Names the invariant a finding breaks and greps for every other path that breaks it; effort high on Tier 1. Reports `FIX DONE n/m`, `OUT_OF_SLICE` / `ATTEMPTED` lines and a mandatory `CAVEAT:` line. Never dispatches agents. |
+| fixer | Sonnet / low for mechanical work, otherwise medium (high when risk-bearing; L0 only; L1: Sol low then high for mechanical fixes, otherwise the writer's GPT model and effort, Astra high for Tier 1 or critical work) | Read, Edit, Grep, Glob, Bash | Severity-blind copy, all findings treated as equal. Names the invariant a finding breaks and greps for every other path that breaks it; effort high on Tier 1. Reports `FIX DONE n/m`, `OUT_OF_SLICE` / `ATTEMPTED` lines and a mandatory `CAVEAT:` line. Never dispatches agents. |
 | plan-critic | Fable / medium (profile `plan_critic_model`; a Fable limit falls back to opus) | Read, Grep, Glob, Bash | Read-only (Bash only for git show, log and diff). Runs after the slices are cut, in an M/L repo; writes `runtime/critic/<stem>.md` (at most 3 scenarios per slice, 10 per plan). The planner is Opus at high effort and the critic a different model (Fable at medium), so the read is independent. |
 | reviewer | Sonnet / high (sprint review at xhigh, round 2 at high; Tier 2/3 reviews at medium; L2 with a provider off: Opus high on top projects, Sonnet xhigh otherwise, no card; L1 Quality: Opus medium for Tier 2/3 or high for Tier 1 or unknown, with no fallback) | Read, Grep, Glob, 2 code-review-graph tools | Read-only, no shell. Its final message is the findings file. Never writes code and never rates lower because a fix looks hard. Model allow-list in `~/.claude/bajzi/config.json`, never its entry [0] outside L1 Quality. |
+
+Mechanical Tier 2/3 work (docs, rename, config, a located one-file fix, small wiring or test-only edits), implementation or fix:
+- L0: Sonnet low -> Sonnet medium after failure, then the existing ladder.
+- L1: GPT Sol low -> Sol high -> real programming (Astra low).
+- L2 and L3 (Claude or GPT main): GLM Flash high -> after 2 failed test rounds GPT Sol high -> real programming (Astra low).
+- Flash unavailable, at peak or at quota: GPT Sol low -> Sol high -> real programming (Astra low).
+
+Advance after each failed Sol attempt. When unclear, choose real programming. Fixes stay in the writer's family unless provider overrides apply.
 
 The orchestrating session never writes slice code, fixes or reviews itself. Every agent goes through the dispatch brief, log and save steps.
 

@@ -7,6 +7,7 @@ scanner, dispatch guard), setup/manifest/project-setup, and the optional externa
 integration. Start from its §2 Change map (what → file → tests → review tier); do not explore
 the repo first.
 
+- A routing change updates `bajzi/docs/ROUTING.md` in the same commit.
 - Every change to the package updates `docs/bajzi-package-spec.md` in the SAME commit.
 - Every plugin/skill/MCP add or removal updates `bajzi/skills/setup/manifest.json` in the same commit.
 - Run `git fetch` before judging branch state — local `main` goes stale silently.

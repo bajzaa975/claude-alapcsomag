@@ -152,8 +152,8 @@ main thread does not write code. See Saver guard above for the permitted Claude 
 - **L0 (`claude`)**: Claude only, including builds, fixes and night runs. With the gate open GPT/GLM launches are refused. Use a fresh `bajzi:reviewer` Agent each round, no fallback card — at Level 0 this is every review except a night run's story review-and-fix loop, which dispatches fresh Claude `general-purpose` agents with a shell instead: all-tools, not the read-only reviewer, and outside the reviewer's served-model check, under the same writer rule. Opus writer -> model `sonnet`, effort high; Sonnet or unknown writer -> model `opus`, effort medium for Tier 2/3 or high for Tier 1/unknown. `worker --reviewer` has no effect.
 - **L1 (`quality`, alias `light`)**: Fable main at medium effort orchestrates but does not write
   code or run checks. `SAVER-L1.md` sends locate/map, long reads and test/lint/build runs to
-  read-only Haiku at low effort. GPT Sol low writes the simplest changes (Astra low after a failed
-  attempt); Astra low handles regular Tier 2/3 work (medium after a failure), and Astra high handles
+  read-only Haiku at low effort. GPT Sol low then high handles mechanical changes;
+  Astra low handles regular Tier 2/3 work (medium after a failure), and Astra high handles
   Tier 1 or critical work. Fable critiques plans. `bajzi:reviewer` runs on Opus in both rounds,
   at medium for Tier 2/3 or high for Tier 1 or unknown tier, with no fallback.
   With GPT off, GLM takes over per `SAVER-USE.md`; a Quality night checks GPT before launch.
@@ -161,13 +161,21 @@ main thread does not write code. See Saver guard above for the permitted Claude 
   GLM Flash, GPT (`sol`/`astra`) and `glm_model`. L2/L3 review by writer: GPT → GLM-5.4 xhigh;
   GLM flash → GPT sol medium; GLM-5.4 or explicit GLM Tier 1 → GPT astra high. Read-only Haiku passes without a card.
   While a provider is off, the Claude reviewer runs without a card. Claude writers remain blocked.
-- **L3 (`tight`)**: default main is a GPT session (GPT astra, effort medium; `GPT-SESSION.md`), GPT first
-  and GLM second. GPT-written work stays BUILT until GLM can review it.
+- **L3 (`tight`)**: default main is a GPT session (GPT astra, effort medium; `GPT-SESSION.md`). GPT-written work stays BUILT until GLM can review it.
   A manual Claude main (`worker --claude`: Sonnet, effort high) runs the L3 Claude-main table (`SAVER-L3-CLAUDE.md`, formerly the L1 table),
   with no Claude fallback column, no Claude reviewer and no card. A session started with `glm` runs wholly
   on GLM (`glm-5.4[1m]`, effort high; `GLM-SESSION.md`); its last review fallback is GLM-5.4 at
   effort max if GPT is down. A night run queues its
   reviews.
+
+Mechanical Tier 2/3 work (docs, rename, config, a located one-file fix, small wiring or test-only edits), implementation or fix:
+- L0: Sonnet low -> Sonnet medium after failure, then the existing ladder.
+- L1: GPT Sol low -> Sol high -> real programming (Astra low).
+- L2 and L3 (Claude or GPT main): GLM Flash high -> after 2 failed test rounds GPT Sol high -> real programming (Astra low).
+- Flash unavailable, at peak or at quota: GPT Sol low -> Sol high -> real programming (Astra low).
+
+Advance after each failed Sol attempt. When unclear, choose real programming. Fixes stay in the writer's family unless provider overrides apply. See [routing by level](docs/ROUTING.md).
+
 `worker --status` shows the active level; `worker --usage <since> --until <t>` reports the
 Anthropic/GLM weighted-token split, a measurement only (no level sets a target share);
 `worker --routing-report` and `worker --routing-selftest` check

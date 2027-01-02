@@ -18,7 +18,7 @@
 
 set -uo pipefail
 unset ORCH_CTX_LIMITS_FILE CLAUDE_CODE_SESSION_ATTENDED
-unset ANTHROPIC_BASE_URL CLAUDE_PROJECT_DIR CC_WORKER_MODE CC_ROUTER_WORKER BAJZI_SANDBOX BAJZI_UNAME BAJZI_SESSION_LEVEL BAJZI_SPLIT BAJZI_HOME BAJZI_STATUS_DIR BAJZI_SAVER_LAUNCHER ORCH_AMY_PROJECT   # the test process may itself run in a GLM/night-run/split/day-run/Amy-project session
+unset ANTHROPIC_BASE_URL CLAUDE_PROJECT_DIR CC_WORKER_MODE CC_ROUTER_WORKER CC_GPT_BUILDER BAJZI_SANDBOX BAJZI_UNAME BAJZI_SESSION_LEVEL BAJZI_SPLIT BAJZI_HOME BAJZI_STATUS_DIR BAJZI_SAVER_LAUNCHER ORCH_AMY_PROJECT   # the test process may itself run in a GLM/night-run/split/day-run/Amy-project session
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MODE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -566,7 +566,7 @@ expect "11q3h L3: a night run stays GLM-only; no Claude fallback column" "$out" 
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" "$ZAI")"
 expect "11q3 L3 on a GLM session: no Claude fallback" "$out" 'No Claude fallback from a GLM session' 'worker --fallback-ok'
 expect "11q3' GLM session keeps its table (locate on glm_model, Tier 1 at effort max) and the in-session external review" "$out" 'locate / map / search -> glm_model (glm-5.4\[1m\], NOT flash), effort high' 'review / check, every tier'
-expect "11q3a GLM session: a glm failure on a write -> the GPT fallback first (astra low simple, astra high risky) before park" "$out" 'for a WRITE the GPT fallback first' 'do the task YOURSELF'
+expect "11q3a GLM session: a glm failure on a write -> the GPT fallback first (sol low then high simple, astra high risky) before park" "$out" 'for a WRITE the GPT fallback first.*GPT_MODEL=sol GPT_EFFORT=low.*GPT sol high -> real programming' 'do the task YOURSELF'
 expect "11q3b GLM session: GPT down too -> park the task and report it" "$out" 'GPT down too -> park the task and report it'
 expect "11q3c GLM session: the ladder names the GPT fallback before park" "$out" 'glm r1 -> glm r2 -> for a WRITE the GPT fallback -> park'
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=glm)"
@@ -580,12 +580,12 @@ expect "11q6d review routing" "$out" 'Reviews with a provider off: bajzi:reviewe
 expect "11q6e night" "$out" 'A night run parks unavailable work for the morning report'
 expect "11q6f autopilot" "$out" 'Autopilot follows the same rules; log the switch'
 expect "11q6'' L2 table: tests/lint/build and a long file = flash, effort high -> Claude Haiku, effort low -> GPT sol low" "$out" 'tests/lint/build runs, a file > 300 lines (summary only) -> flash, effort high: FLASH -> Claude Haiku, effort low (read-only, no card) -> GPT sol low'
-expect "11q6''' L2 table: a mechanical Tier 2/3 code change = flash, effort high -> GPT astra low -> park" "$out" 'mechanical code change, Tier 2/3 (docs, rename, config, a located one-file fix, small wiring, test-only edits), implement OR fix -> flash, effort high: FLASH -> GPT astra low -> park'
+expect "11q6''' L2 table: a mechanical Tier 2/3 code change = flash, effort high -> GPT sol high -> real programming (GPT astra low); step up from FLASH after 2 failed test rounds" "$out" 'mechanical code change, Tier 2/3 (docs, rename, config, a located one-file fix, small wiring, test-only edits), implement OR fix -> flash, effort high: FLASH -> GPT sol high -> real programming (GPT astra low); step up from FLASH after 2 failed test rounds'
 expect "11q6r L2 table: real programming, Tier 2/3 = GPT astra low -> astra medium (only after a failed attempt) -> glm_model G54 (off-peak) -> park" "$out" 'real programming, Tier 2/3 (new behaviour, multi-file logic, a non-trivial fix), implement OR fix -> GPT astra low -> GPT astra medium (only after a failed attempt on the same task) -> glm_model, effort high: G54 (off-peak) -> park'
 expect "11q6'''' L2 table: a Tier 1 or risk-bearing slice = GPT astra low (Tier 1 astra high) -> glm_model -> park" "$out" 'write a Tier 1 or risk-bearing slice -> GPT astra low (Tier 1: GPT astra high) -> glm_model, effort high: G54 -> park' 'G54 = glm -p [^;]*--model haiku'
 expect "11q6g L2 table: the glm launch commands are defined once, both at effort high" "$out" 'COMMANDS: FLASH = glm -p --permission-mode bypassPermissions --settings .* --model haiku --effort high .*<task>.* (glm_fast_model); G54 = glm -p --permission-mode bypassPermissions --settings .* --effort high .*<task>.* (glm_model);'
 expect "11q6h L2 table: debugging without a repro = GPT astra -> glm_model -> Opus round 3, diagnosis only" "$out" 'debugging without a repro -> GPT astra high -> glm_model, effort high: G54 -> round 3, after two families failed: an Opus sub-agent, effort high (diagnosis only, never code)'
-expect "11q6i L2: GLM peak or limit -> Haiku reading, GPT astra low writing, GPT astra low for glm_model rows; a flash task after 2 failed test rounds steps up to GPT astra low" "$out" 'GLM PEAK (Mon-Fri 06:00-10:00 UTC) or GLM limit: the flash rows -> Claude Haiku (reading) or GPT astra low (writing); the glm_model rows -> GPT astra low (Tier 1: GPT astra high)\. A flash task after 2 failed test rounds steps up: GPT astra low (GPT busy or at its limit: glm_model, off-peak)\.'
+expect "11q6i L2 peak keeps reading and glm_model rows separate" "$out" 'the flash rows -> Claude Haiku (reading); the flash writing row -> GPT sol low -> GPT sol high -> real programming (GPT astra low); the glm_model rows -> GPT astra low (Tier 1: GPT astra high)'
 expect "11q6''''' review routing" "$out" 'review / check, every tier -> GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high'
 expect "11q6y L2: Opus never writes code and never reviews" "$out" 'Opus never writes code and never reviews\.' 'Opus never implements'
 expect "11q6z L2: the main session never searches, tests or reads a long file itself" "$out" 'The main session never runs search/map, tests/lint/build or reads a file > 300 lines itself: always a dispatch, the GLM Flash one (at a GLM peak or limit the GLM PEAK row)\.'
@@ -600,7 +600,7 @@ expect "11q6g4 guard" "$out" 'Haiku readers, the designated critic and reviewer 
 out="$(run_hook_env "$FAKE_CWD" "$FAKE_HOME" "$FAKE_ROOT" CC_WORKER_MODE=quality)"
 expect "11q3-602 Quality" "$out" 'SAVER LEVEL L1 (quality'
 expect "11q3-603 Quality" "$out" 'gpt -p --permission-mode'
-expect "11q3-604 Quality" "$out" 'GPT sol low -> GPT astra low'
+expect "11q3-604 Quality" "$out" 'GPT sol low -> GPT sol high -> real programming (GPT astra low)'
 expect "11q3-605 Quality" "$out" 'ONE info card per episode.*/bajzi:level 0'
 expect "11q3-606 Quality" "$out" 'no fallback reviewer'
 expect "11q3-607 Quality" "$out" 'REVIEWER = bajzi:reviewer Agent with model opus, effort medium (Tier 2/3) or high (Tier 1/unknown); no fallback'

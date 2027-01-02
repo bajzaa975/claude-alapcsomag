@@ -758,6 +758,7 @@ test('R1g GLM-SESSION.md keeps the GLM session table, falls back to the GPT rung
   const park = g.slice(g.indexOf('FALLBACK CONDITIONS:')).split('\n')[0];
   assert.match(park, /`glm` exits 75 \(Z\.ai peak window\), 76 \(quota\) or 77 \(owner\) -> for a WRITE the GPT fallback first/);
   assert.match(park, /GPT down too -> park the task and report it/);
+  assert.match(park, /GPT_MODEL=sol GPT_EFFORT=low .* -> GPT sol high -> real programming \(GPT astra low\)/);
   assert.match(park, /No Claude fallback from a GLM session/);
   assert.doesNotMatch(g, /worker --fallback-ok|use the FALLBACK column|STOP development|switch level/);
 });
@@ -773,7 +774,8 @@ test('R1h GPT-SESSION.md is the default L3 main, builds through `gpt -p` on sol 
   // exactly two builder command lines, each carrying its own GPT_MODEL and GPT_EFFORT
   const launch = 'gpt -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}"';
   const row = (re) => rowOf(p, re);
-  row(new RegExp(`^  WRITE or FIX a simple \\(Tier 2/3\\) slice -> GPT_MODEL=astra GPT_EFFORT=low ${esc(launch)} "<task>" -> GLM flash high: FLASH -> park\\.$`));
+  row(/^  WRITE or FIX a simple \(Tier 2\/3\) slice -> GLM flash high: FLASH -> GPT sol high -> real programming \(GPT astra low\); step up from FLASH after 2 failed test rounds\.$/);
+  row(new RegExp(`^  real programming .* -> GPT_MODEL=astra GPT_EFFORT=low ${esc(launch)} "<task>"`));
   row(new RegExp(`^  a Tier 1 or risk-bearing slice, critical build, debugging without a repro -> GPT_MODEL=astra GPT_EFFORT=high ${esc(launch)} "<task>" -> glm_model high: G54 -> park\\.$`));
   assert.deepStrictEqual([...p.matchAll(/(GPT_MODEL=(?:sol|astra) GPT_EFFORT=\w+ gpt -p [^\n]*"<task>")/g)].map((m) => m[1]),
     [`GPT_MODEL=astra GPT_EFFORT=low ${launch} "<task>"`, `GPT_MODEL=astra GPT_EFFORT=high ${launch} "<task>"`]);
@@ -781,13 +783,13 @@ test('R1h GPT-SESSION.md is the default L3 main, builds through `gpt -p` on sol 
   row(/^  documents > 100 lines -> GPT_MODEL=sol GPT_EFFORT=medium gpt -p \.\.\. -> glm_model high: G54\.$/);
   row(/^  debugging with a repro -> glm_model high off-peak: G54 -> GPT astra high\.$/);
   row(/^  plan critic \(when astra wrote the plan\) -> glm_model high: G54 -> park\.$/);
-  assert.match(p, /Builders = `gpt -p` with GPT_MODEL=astra, GPT_EFFORT=high for a critical or Tier 1 build\/fix, GPT_MODEL=astra, GPT_EFFORT=low for the rest\./);
+  assert.match(p, /Builders = `gpt -p` with GPT_MODEL=astra, GPT_EFFORT=high for a critical or Tier 1 build\/fix, GPT_MODEL=astra, GPT_EFFORT=low for other builds\./);
   assert.match(p, /BUILDERS RUN ALONE: a `gpt -p` builder starts no helper agents \(the saver guard refuses its Agent\/Task calls\)/);
   assert.match(p, /GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high/);
   assert.match(p, /review runs IN THIS SESSION by writer family.*BUILT until GLM is back/);
   assert.match(p, /when \$SAVER_QUEUE_FILE is set, a night runner owns the review: keep queueing/);
   assert.match(p, /ESCALATION LADDER: gpt r1 -> gpt r2 \(Astra for a critical fix\) -> the table's GLM rung -> park\. There is no Claude rung here\./);
-  assert.match(p, /GLM PEAK \(Mon-Fri 06:00-10:00 UTC\) or GLM limit hits the GLM rungs only: queue the task until 10:00 UTC or park it; the GPT rungs are unaffected\./);
+  assert.match(p, /GLM PEAK .*flash writing row -> GPT sol low -> GPT sol high -> real programming \(GPT astra low\)/);
   const fall = p.slice(p.indexOf('FALLBACK CONDITIONS:')).split('\n')[0];
   assert.match(fall, /`gpt` is unreachable or off \(76\/77: do not retry\) -> the table's GLM rung \(FLASH for a simple slice, G54 for a risky one\); GPT and GLM both down -> park/);
   assert.doesNotMatch(p, /RUNS ON GLM|worker --fallback-ok|use the FALLBACK column|glm_orchestrator_model|GLM is not part of this ladder/);
@@ -842,11 +844,11 @@ test('R2 fallback texts: provider outages never open Claude writers', () => {
   const l1 = MODE('SAVER-L3-CLAUDE.md');
   const both = l1.slice(l1.indexOf('BOTH FAMILIES DOWN')).split('\n')[0];
   assert.match(both, /BOTH FAMILIES DOWN \(a GLM and a GPT rung both fail\): PARK the task\. No Claude rung, no `--fallback-ok` at L3 Claude-main\. ONE info card per episode \(non-blocking, default = park\): "N tasks parked until <end>; wait for a provider to return"\. No new card per task\./);
-  assert.match(l1, /GLM PEAK \(Mon-Fri 06:00-10:00 UTC\) or GLM limit: the flash reading rows -> GPT sol low; the flash writing row -> GPT astra low; the G54 rows -> GPT astra low \(Tier 1: GPT astra high\)\. No card\./);
+  assert.match(l1, /GLM PEAK \(Mon-Fri 06:00-10:00 UTC\) or GLM limit: the flash reading rows -> GPT sol low; the flash writing row -> GPT sol low -> GPT sol high -> real programming \(GPT astra low\); the G54 rows -> GPT astra low \(Tier 1: GPT astra high\)\. No card\./);
   assert.match(l1, /Any other GLM failure: fresh GLM r2, then park\. Any other GPT failure: one GPT retry, then park\. A night run parks the task; the morning report lists it\./);
   // the difficulty split (1.65.3): the three L1 rows R4 pins for the L2 table, here without the Claude rungs
   const row = (re) => rowOf(l1, re);
-  row(/^  mechanical code change, Tier 2\/3 \(docs, rename, config, a located one-file fix, small wiring, test-only edits\), implement OR fix -> flash, effort high: FLASH -> GPT astra low -> park; FLASH failing 2 test rounds steps up to GPT astra low$/);
+  row(/^  mechanical code change, Tier 2\/3 \(docs, rename, config, a located one-file fix, small wiring, test-only edits\), implement OR fix -> flash, effort high: FLASH -> GPT sol high -> real programming \(GPT astra low\); step up from FLASH after 2 failed test rounds$/);
   row(/^  real programming, Tier 2\/3 \(new behaviour, multi-file logic, a non-trivial fix\), implement OR fix -> GPT astra low -> GPT astra medium \(only after a failed attempt on the same task\) -> G54 high \(off-peak\) -> park$/);
   row(/^  debugging with a repro -> GPT astra low -> GPT astra medium \(only after a failed attempt\) -> G54 high \(off-peak\) -> GPT astra high -> park$/);
   assert.match(l1, /GUARD: every Claude helper agent is refused \(Explore, Plan, bajzi:implementer, bajzi:implementer-risk, bajzi:fixer, bajzi:reviewer, general-purpose, any model\); the only passes are bajzi:plan-critic on Fable and web-fetch on Haiku \(reading pages\)\./);
@@ -899,6 +901,9 @@ test('D1 dispatch.md step 3 and the implement template follow the difficulty spl
   const step3 = dispatch.split('3. **Log**')[1].split('4. **Save the final message**')[0];
   assert.match(step3, /plus `--model haiku` for a mechanical Tier 2\/3 slice; L3: the L3 Claude-main table's rung, `SAVER-L3-CLAUDE\.md`/);
   assert.match(step3, /Rung: a mechanical \(Tier 2\/3\) slice \(docs, rename, config, a located one-file fix, small wiring, test-only edits\), implement or fix, runs with `--model haiku`/);
+  assert.match(dispatch.split('3. **Log**')[0], /L0 mechanical Tier 2\/3.*Sonnet low -> Sonnet medium/);
+  assert.match(step3, /2 failed test rounds.*GPT sol high -> real programming/);
+  assert.match(step3, /GPT sol low -> GPT sol high -> real programming/);
   assert.match(step3, /A real-programming \(Tier 2\/3\) slice \(new behaviour, multi-file logic, a non-trivial fix\), implement or fix, starts on GPT, not on `glm`/);
   assert.match(step3, /GPT_MODEL=astra GPT_EFFORT=low gpt -p --permission-mode bypassPermissions --settings "\$\{CLAUDE_PLUGIN_ROOT\}\/lib\/worker-deny\.settings\.json" < runtime\/briefs\/<slice>-<class>\.glm\.txt`\n   \(the same brief file on stdin, its first line the GPT brief line\), then `FC log <class> gpt:<agent> runtime\/briefs\/<slice>-<class>\.glm\.txt allow`\./);
   assert.match(step3, /to ONE file `runtime\/briefs\/<slice>-<class>\.glm\.txt` \(a real-programming Tier 2\/3 slice, the Rung below: that file starts with the line `Do the work yourself, never start helper agents\.`\)/);
@@ -908,6 +913,13 @@ test('D1 dispatch.md step 3 and the implement template follow the difficulty spl
   const template = fs.readFileSync(path.join(BAJZI, 'skills/mode/templates/dispatch-implement.md'), 'utf8');
   assert.match(template, /^model: glm-flash - implementing a Tier 2\/3 slice with TDD, via glm -p \(mechanical: docs, rename, config, a located one-file fix, small wiring, test-only edits\)\. Where the L3 Claude-main or the L2 table applies \(L2 and L3 on a Claude main\), a real-programming \(Tier 2\/3\) slice .* goes to GPT astra low first: `GPT_MODEL=astra GPT_EFFORT=low gpt -p --permission-mode bypassPermissions --settings "<deny file>" "<task>"`/m);
   assert.doesNotMatch(template, /simple \(Tier 2\/3\) slice/);
+  for (const text of [template, MODE('templates/dispatch-fix.md')]) {
+    assert.match(text, /Sonnet low -> Sonnet medium/);
+    assert.match(text, /2 failed test rounds.*GPT sol high -> real programming/);
+    assert.match(text, /GPT sol low -> GPT sol high -> real programming/);
+  }
+  assert.match(MODE('SAVER-USE.md').split('## L2, only GPT')[1].split('##')[0], /GPT sol low -> GPT sol high -> real programming/);
+  assert.match(MODE('DAY-RUN-RULES.md'), /mechanical Tier 2\/3.*sonnet, low -> sonnet, medium/);
 });
 
 test('D1 Tier 1 and risk-bearing fixes follow the writer family in both skills, template and spec', () => {
@@ -967,7 +979,7 @@ test('R4 SAVER-RULES.md carries the L2 3+1 table: task -> first rung (GLM or GPT
   row(/^  main session -> Claude Opus, effort medium \(never writes code, never checks\)\.$/);
   row(/^  locate \/ map \/ search -> flash, effort high: FLASH -> Claude Haiku, effort low \(read-only Explore\/Agent, model haiku; no card\) -> GPT sol low$/);
   row(/^  tests\/lint\/build runs, a file > 300 lines \(summary only\) -> flash, effort high: FLASH -> Claude Haiku, effort low \(read-only, no card\) -> GPT sol low$/);
-  row(/^  mechanical code change, Tier 2\/3 \(docs, rename, config, a located one-file fix, small wiring, test-only edits\), implement OR fix -> flash, effort high: FLASH -> GPT astra low -> park$/);
+  row(/^  mechanical code change, Tier 2\/3 \(docs, rename, config, a located one-file fix, small wiring, test-only edits\), implement OR fix -> flash, effort high: FLASH -> GPT sol high -> real programming \(GPT astra low\); step up from FLASH after 2 failed test rounds$/);
   row(/^  real programming, Tier 2\/3 \(new behaviour, multi-file logic, a non-trivial fix\), implement OR fix -> GPT astra low -> GPT astra medium \(only after a failed attempt on the same task\) -> glm_model, effort high: G54 \(off-peak\) -> park$/);
   row(/^  documents > 100 lines -> GPT sol medium -> glm_model, effort high: G54 -> park$/);
   row(/^  write a Tier 1 or risk-bearing slice -> GPT astra low \(Tier 1: GPT astra high\) -> glm_model, effort high: G54 -> park$/);
@@ -976,7 +988,7 @@ test('R4 SAVER-RULES.md carries the L2 3+1 table: task -> first rung (GLM or GPT
   row(/^  debugging with a repro -> GPT astra low -> GPT astra medium \(only after a failed attempt\) -> glm_model, effort high: G54 \(off-peak\) -> GPT astra high$/);
   row(/^  debugging without a repro -> GPT astra high -> glm_model, effort high: G54 -> round 3, after two families failed: an Opus sub-agent, effort high \(diagnosis only, never code\)$/);
   row(/^  review \/ check, every tier -> GPT -> G54 xhigh; GLM flash -> GPT sol medium; G54 or explicit GLM Tier 1 -> GPT astra high/);
-  row(/^  GLM PEAK \(Mon-Fri 06:00-10:00 UTC\) or GLM limit: the flash rows -> Claude Haiku \(reading\) or GPT astra low \(writing\); the glm_model rows -> GPT astra low \(Tier 1: GPT astra high\)\. A flash task after 2 failed test rounds steps up: GPT astra low \(GPT busy or at its limit: glm_model, off-peak\)\./);
+  row(/^  GLM PEAK \(Mon-Fri 06:00-10:00 UTC\) or GLM limit: the flash rows -> Claude Haiku \(reading\); the flash writing row -> GPT sol low -> GPT sol high -> real programming \(GPT astra low\); the glm_model rows -> GPT astra low \(Tier 1: GPT astra high\)\./);
   // exactly two glm launch commands, both at effort high; no other GPT model than sol and astra
   assert.strictEqual([...l2.matchAll(/glm -p --permission-mode/g)].length, 2);
   assert.doesNotMatch(l2, /--effort (?:low|medium|max|xhigh) "<task>"|\bluna\b/i);
@@ -995,11 +1007,13 @@ test('the exit-75 message routes Tier 1, writing and reading as the GLM PEAK row
   const val = (text, re) => { const m = text.match(re); assert.ok(m, `no match for ${re}`); return m[1]; };
   const peak = (f) => rowOf(MODE(f), /^\s*GLM PEAK/);
   const l3 = peak('SAVER-L3-CLAUDE.md'), l2 = peak('SAVER-RULES.md');
-  // Tier 1 and the writing rows -> GPT astra at the effort the message names; high for Tier 1 / critical work alone
+  // Keep the mechanical Sol path separate from Astra programming and Tier 1.
   const tier1 = val(msg, /GPT_MODEL=astra GPT_EFFORT=(\w+) for Tier 1 or critical work only/);
-  const writing = val(msg, /GPT_MODEL=astra GPT_EFFORT=(\w+) for writing, fixing and debugging/);
-  assert.strictEqual([...msg.matchAll(/GPT_EFFORT=high/g)].length, 1, msg);
-  for (const [p, writingRows] of [[l3, [/G54 rows -> GPT astra (\w+)/, /flash writing row -> GPT astra (\w+)/]], [l2, [/glm_model rows -> GPT astra (\w+)/, /GPT astra (\w+) \(writing\)/]]]) {
+  const writing = val(msg, /GPT_MODEL=astra GPT_EFFORT=(\w+) for real programming, non-mechanical fixes and debugging/);
+  assert.match(msg, /mechanical writes and fixes: GPT_MODEL=sol GPT_EFFORT=low -> GPT_MODEL=sol GPT_EFFORT=high -> real programming/);
+  assert.strictEqual([...msg.matchAll(/GPT_MODEL=astra GPT_EFFORT=high/g)].length, 1, msg);
+  for (const [p, writingRows] of [[l3, [/G54 rows -> GPT astra (\w+)/]], [l2, [/glm_model rows -> GPT astra (\w+)/]]]) {
+    assert.match(p, /flash writing row -> GPT sol low -> GPT sol high -> real programming/);
     assert.strictEqual(val(p, /\(Tier 1: GPT astra (\w+)\)/), tier1, 'Tier 1 effort');
     for (const re of writingRows) assert.strictEqual(val(p, re), writing, `writing effort: ${re}`);
   }
@@ -1064,7 +1078,7 @@ test('R6 mode SKILL.md level table: the L2 row names the card-gated fallback col
   // the pre-1.65.0 L3 design is gone from the skill text
   assert.doesNotMatch(skill, /at L2 and L3|Sonnet at L3\)|`SAVER-L3\.md`: locate and tests\/lint\/build flash low/);
   // the difficulty split: the L3 rows send a mechanical slice to the flash rung and real programming to GPT astra low; the L2 fallback names the real-programming writer
-  assert.match(row('L1 Quality')[4], /Fable main.*Haiku low.*model opus.*GPT writes: sol low.*astra low/);
+  assert.match(row('L1 Quality')[4], /Fable main.*Haiku low.*model opus.*GPT writes: sol low -> sol high.*astra low/);
   assert.match(row('L3 Tight')[2], /implement\/fix of a mechanical slice \(real programming -> GPT astra low\)$/);
   assert.match(skill, /Tier 2\/3 code is split by difficulty: a mechanical change \(docs, rename, config, a located one-file fix, small wiring, test-only edits\), implement or fix, -> the flash rung; real programming \(new behaviour, multi-file logic, a non-trivial fix\) -> GPT astra low first; when it is unclear, real programming\./);
   assert.doesNotMatch(skill, /implement\/fix of a simple/);

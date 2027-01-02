@@ -6,7 +6,7 @@ description: Manage parked review debt: --check, --drain, --calibrate. Use on "/
 # /bajzi:debt --check | --drain | --calibrate
 
 `FC` = `node "${CLAUDE_PLUGIN_ROOT}/lib/findings-cli.js"` (run from the repo root); the dispatch steps: `${CLAUDE_PLUGIN_ROOT}/skills/lib/dispatch.md`.
-A dispatch the guard denies -> print the reason and its rule id, STOP (dispatch.md step 3), except `saver-guard:` (L2/L3 on Claude: run it on GLM, or on GPT astra low when the fix is real programming, dispatch.md step 3).
+A dispatch the guard denies -> print the reason and its rule id, STOP (dispatch.md step 3), except `saver-guard:` (L2/L3 on Claude: follow dispatch.md step 3, including writer family and provider overrides). Mechanical Tier 2/3 fixes: L0 Sonnet low -> Sonnet medium after failure, then the day-run ladder; L1 GPT sol low -> GPT sol high -> real programming (GPT astra low); L2/L3 (Claude or GPT main) Flash high -> after 2 failed test rounds GPT sol high -> real programming (GPT astra low). Flash off, peak or limit: GPT sol low -> GPT sol high -> real programming (GPT astra low). If unclear, use real programming.
 
 **--check** — `FC check`. Exit 4 = `DEBT CAP HIT` (> 15 entries, or > 3 in one file, or an
 unparseable `debt.md`): the next slice/sprint does not start. Print the output; that is all.

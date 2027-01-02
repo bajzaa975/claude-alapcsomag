@@ -1614,7 +1614,8 @@ test('the exit-75 message sends the task to gpt first, without a fallback card',
   // astra-low-split r1 F1: the same model and effort per task class as the GLM PEAK rows of SAVER-L3-CLAUDE.md / SAVER-RULES.md
   // (check.test.js compares the two sides); high is for Tier 1 / critical work alone, glm_model-class work runs on astra low
   assert.match(r.stderr, /GPT_MODEL=astra GPT_EFFORT=high for Tier 1 or critical work only/);
-  assert.match(r.stderr, /GPT_MODEL=astra GPT_EFFORT=low for writing, fixing and debugging \(including work that would have run on glm_model, GLM-5\.4\)/);
+  assert.match(r.stderr, /GPT_MODEL=astra GPT_EFFORT=low for real programming, non-mechanical fixes and debugging \(including work that would have run on glm_model, GLM-5\.4\)/);
+  assert.match(r.stderr, /mechanical writes and fixes: GPT_MODEL=sol GPT_EFFORT=low -> GPT_MODEL=sol GPT_EFFORT=high -> real programming/);
   assert.match(r.stderr, /reading, search and test runs follow the GLM PEAK row of the level table \(L3 on a Claude main: GPT_MODEL=sol GPT_EFFORT=low; L2: Claude Haiku; L1 has no GLM\)/);
   assert.doesNotMatch(r.stderr, /GPT_EFFORT=high for critical work and work that would have run on glm_model|GPT_EFFORT=low for the rest/);
   assert.match(r.stderr, /L3, only GPT .*SAVER-USE.md.*Do not retry; no approval card/);

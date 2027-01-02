@@ -87,7 +87,7 @@ function effective(home, now = Date.now(), skipPeak = false, reported = {}) {
   for (const p of providers) off[p] = choice !== 'both' && choice !== p ? {reason:'you'} : outages[p];
   if (peak && off.glm?.reason !== 'you' && (!off.glm || instant(peak.until) >= instant(off.glm.until))) off.glm = peak;
   const only = off.gpt ? (off.glm ? 'none' : 'glm') : off.glm ? 'gpt' : 'both';
-  return {choice,outages,off,peak,only,now};
+  return {choice,outages,off,peak,only,now,skipPeak};
 }
 function localTime(ms, now, timeZone) {
   const fmt = options => new Intl.DateTimeFormat('en-GB',{timeZone,...options});
@@ -102,7 +102,13 @@ function label(p, o, now) {
   return `${name} off ${o.reason} -> ${o.unknown ? '?' : localTime(instant(o.until),now)}`;
 }
 function canRecheck(s, p) {
-  return !!s.outages[p] && s.off[p].reason !== 'you' && !(p === 'glm' && s.peak);
+  const hit = s.outages[p];
+  if (!hit || s.off[p].reason === 'you') return false;
+  if (p !== 'glm' || s.skipPeak) return true;
+  // An immediate router report has not yet acquired the stored record's seen field.
+  const seen = hit.seen == null ? s.now : instant(hit.seen);
+  const recheck = Math.min(instant(hit.until), seen + RECHECK_MS);
+  return !s.peak && !peakStatus(recheck).inPeak;
 }
 // Keep status labels compact; explain quota expiry once in longer replies.
 function quotaNote(s) {

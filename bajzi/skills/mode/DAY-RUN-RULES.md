@@ -7,10 +7,11 @@ ROUTING TABLE, task class -> model, effort:
 - locate/map/"where is X" -> haiku, low; paths+lines only; retry once with sonnet; never main thread
 - tests/lint/build/shellcheck -> haiku, low; pass/fail counts + first failing assertion only
 - read a file > 300 lines -> haiku, low, summary only; documents > 100 lines -> sonnet, medium
-- implement a specified slice / TDD -> sonnet, medium, the default fixer
+- L0 mechanical Tier 2/3 implement or fix (docs, rename, config, located one-file fix, small wiring, test-only) -> sonnet, low -> sonnet, medium after failure, then LADDER r3; unclear = real programming
+- implement a specified slice / TDD (real programming) -> sonnet, medium, the default fixer
 - risk-bearing slice (locks, concurrency, quotas, auth, money, migrations, destructive scripts) -> sonnet, high; file count alone is not risk
 - build (the repo's build or its full gate) -> sonnet, low; critical build/fix -> sonnet, high
-- fix review findings -> sonnet (bajzi:fixer), medium (high for a risk-bearing slice); one wave per sprint, then the close; never the reviewer
+- fix review findings -> sonnet (bajzi:fixer), medium except L0 mechanical above (high for a risk-bearing slice); one wave per sprint, then the close; never the reviewer
 - review, once per sprint over its whole range = the whole-branch review -> fresh REVIEWER each round, medium or high at L0; never the writer's model.
   EVIDENCE required or FAIL. REVIEWER = the review of this session's level
   (the REVIEWER = line below the table); use its model and effort over the `FC effort` base. L0 Opus: Tier 2/3 medium, else high; Sonnet high.

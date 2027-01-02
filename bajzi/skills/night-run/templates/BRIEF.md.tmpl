@@ -147,7 +147,7 @@ there is no Claude fallback.
 | implement a slice, TDD        | GPT per the rows below | files changed, test counts, <= 15 lines |
 | run tests, lint, read > 300 lines | Haiku low (read only) | counts and failing test names only |
 | review a diff                 | Agent `bajzi:reviewer`, model opus | section 4 verdict, <= 20 lines |
-| fix review findings           | original GPT model and effort (Tier 1: astra high) | changes, <= 10 lines |
+| fix review findings           | mechanical: see below; otherwise original GPT model and effort (Tier 1: astra high) | changes, <= 10 lines |
 | write a document > 100 lines  | GPT sol medium | path plus <= 5 lines |
 
 **Quality: only GPT writes code.** No Claude writer or GLM fallback. Use the story
@@ -156,7 +156,7 @@ worktree, in the foreground, with the explicit deny file:
 Include the worktree and file paths, acceptance criteria, return budget and
 "do the work yourself, never start helper agents" in each task.
 
-- Simplest Tier 2/3 (rename, config, small wiring, test-only): sol low, then astra low after a failed attempt.
+- Mechanical Tier 2/3 implementation or fix (docs, rename, config, located one-file fix, small wiring, test-only): sol low -> sol high -> real programming (astra low). Advance after each failed attempt. If unclear, use real programming.
 - Real programming Tier 2/3: astra low, then astra medium after a failed attempt. Repo build gate: astra low.
 - Tier 1 or critical build/fix: astra high. Debugging with a repro: astra medium then high; without one: astra high.
 - GPT unreachable or at its limit: do not escalate or merge. Treat exit 76 or 77 the same; never retry. Finalize and end
@@ -183,6 +183,7 @@ Keep section 2 routing even if the runner switches from Fable to Opus.
 
   DELEGATION_MODELS:
   ```
+Mechanical Tier 2/3 implementation or fix (docs, rename, config, located one-file fix, small wiring, test-only): Sonnet low -> Sonnet medium after failure, then the day-run ladder. If unclear, use real programming.
 Sonnet for implementation, TDD (`bajzi:implementer` where a slice exists),
   fixes (section 4.2) and documents over 100 lines; `{{MODEL}}` only for a judgment call
   the story hinges on; Haiku for exploration, single-fact lookups, log grepping,

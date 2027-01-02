@@ -652,7 +652,7 @@ if (provider === 'gpt' || provider === 'glm') {
     if (down.reason === 'peak') {
       const log = process.env.CC_PEAK_LOG || path.join(DIR, 'glm-peak-refusals.log');
       try { fs.mkdirSync(path.dirname(log), { recursive: true }); fs.appendFileSync(log, now.toISOString() + ' entry=' + entry + '\n'); } catch (_) {}
-      if (state.only === 'gpt') extra = ' Run the task on the gpt launcher instead (gpt -p, same brief on stdin): GPT_MODEL=astra GPT_EFFORT=high for Tier 1 or critical work only, GPT_MODEL=astra GPT_EFFORT=low for writing, fixing and debugging (including work that would have run on glm_model, GLM-5.4), and reading, search and test runs follow the GLM PEAK row of the level table (L3 on a Claude main: GPT_MODEL=sol GPT_EFFORT=low; L2: Claude Haiku; L1 has no GLM). Never retry on GLM inside the window.';
+      if (state.only === 'gpt') extra = ' Run the task on the gpt launcher instead (gpt -p, same brief on stdin): GPT_MODEL=astra GPT_EFFORT=high for Tier 1 or critical work only, mechanical writes and fixes: GPT_MODEL=sol GPT_EFFORT=low -> GPT_MODEL=sol GPT_EFFORT=high -> real programming (GPT_MODEL=astra GPT_EFFORT=low); GPT_MODEL=astra GPT_EFFORT=low for real programming, non-mechanical fixes and debugging (including work that would have run on glm_model, GLM-5.4), and reading, search and test runs follow the GLM PEAK row of the level table (L3 on a Claude main: GPT_MODEL=sol GPT_EFFORT=low; L2: Claude Haiku; L1 has no GLM). Never retry on GLM inside the window.';
     }
     const code = down.reason === 'you' ? 77 : down.reason === 'peak' ? 75 : 76;
     appendLog(['entry=' + entry, 'provider=' + provider, 'headless', 'refused', 'exit=' + code]);

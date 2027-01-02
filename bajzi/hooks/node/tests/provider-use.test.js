@@ -251,6 +251,36 @@ test('SessionStart only advertises a quota recheck when new work can use it', t 
   assert.doesNotMatch(session('glm',{CC_ROUTER_NOW:peak}),note);
 });
 
+for (const [day, seenTime, asked, reset, promise] of [
+  ['2026-12-29', '05:50', '05:50', '11:00', false],
+  ['2026-12-29', '05:20', '05:25', '11:00', true],
+  ['2026-12-29', '05:25', '05:45', '11:00', true],
+  ['2026-12-29', '05:50', '05:50', '05:59', true],
+  ['2026-12-29', '05:50', '05:50', '06:00', false],
+  ['2027-01-02', '05:50', '05:50', '11:00', true],
+]) test(`GLM recheck promise: ${day} seen ${seenTime}, asked ${asked}, reset ${reset}`, t => {
+  const {home,write,launch} = fixture(t);
+  const {effective,canRecheck} = require('../lib/provider-use');
+  const at = time => `${day}T${time}:00Z`;
+  const now = Date.parse(at(asked));
+  const hit = {reason:'5h',until:at(reset),seen:at(seenTime)};
+  write('glm-limit.json',JSON.stringify(hit));
+  const r = launch('glm',undefined,{CC_ROUTER_NOW:at(asked)});
+  assert.equal(r.status,76);
+  assert.equal(r.stderr.includes('recheck within 30 minutes'),promise,r.stderr);
+  assert.equal(canRecheck(effective(home,now),'glm'),promise);
+  assert.equal(canRecheck(effective(home,now,true),'glm'),true);
+  assert.equal(canRecheck(effective(home,now,false,{gpt:hit}),'gpt'),true);
+});
+
+test('new quota report before peak uses the report time before a saved observation exists', t => {
+  const {home} = fixture(t);
+  const {effective,canRecheck} = require('../lib/provider-use');
+  const state = effective(home,Date.parse('2026-12-29T05:50:00Z'),false,
+    {glm:{reason:'5h',until:'2026-12-29T11:00:00Z'}});
+  assert.equal(canRecheck(state,'glm'),false);
+});
+
 test('GLM quota refusal during peak does not promise a recheck before peak ends', t => {
   const {write,launch} = fixture(t);
   const until = '2027-01-02T01:05:00Z';

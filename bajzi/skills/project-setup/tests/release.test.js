@@ -15,6 +15,15 @@ test('plugin.json and marketplace.json carry the same bajzi version', () => {
   assert.strictEqual(m.plugins.find(p => p.name === 'bajzi').version, v);
 });
 
+test('public dispatch docs distinguish mechanical work from programming', () => {
+  for (const file of ['docs/slice-format.md', 'docs/dev-process.md', 'bajzi/README.md']) {
+    const text = read(path.join(ROOT, file));
+    assert.match(text, /Sonnet low -> Sonnet medium/, file);
+    assert.match(text, /Sol low -> Sol high -> real programming/, file);
+    assert.match(text, /Flash high -> .*Sol high -> real programming/, file);
+  }
+});
+
 test('alapcsomag is retired: skill dir gone, no references left (the repo name aside)', () => {
   assert.ok(!fs.existsSync(path.join(BAJZI, 'skills', 'alapcsomag')));
   for (const f of [path.join(ROOT, 'README.md'), path.join(BAJZI, 'README.md'), path.join(BAJZI, 'skills', 'setup', 'SKILL.md'),

@@ -38,7 +38,17 @@ test: node --test
 ## Dispatch (`/bajzi:implement`)
 
 At L0 (`worker --level 0`) `tier: 1` dispatches `implementer-risk` (sonnet, effort high, failing test per changed branch); `tier: 2` or `3` dispatches `implementer`
-(sonnet). At L1 Quality the same slice text runs through `gpt -p`: Sol low for simple changes, Astra low for regular work (medium after failure), Astra high for Tier 1 or critical work. With GPT off, L1 uses GLM per `SAVER-USE.md`. At L2/L3 the active saver table chooses `glm -p` or `gpt -p`. The saver guard refuses Claude writers at L1-L3 (dispatch.md step 3). The skill passes only the slice spec — not surrounding context — so the
+(sonnet, normally medium).
+
+Mechanical Tier 2/3 work (docs, rename, config, a located one-file fix, small wiring or test-only edits), implementation or fix:
+- L0: Sonnet low -> Sonnet medium after failure, then the existing ladder.
+- L1: GPT Sol low -> Sol high -> real programming (Astra low).
+- L2 and L3 (Claude or GPT main): GLM Flash high -> after 2 failed test rounds GPT Sol high -> real programming (Astra low).
+- Flash unavailable, at peak or at quota: GPT Sol low -> Sol high -> real programming (Astra low).
+
+Advance after each failed Sol attempt. When unclear, choose real programming. Fixes stay in the writer's family unless provider overrides apply.
+
+At L1 Quality the same slice text runs through `gpt -p`: Astra low for regular work (medium after failure), Astra high for Tier 1 or critical work. With GPT off, L1 uses GLM per `SAVER-USE.md`. At L2/L3 the active saver table chooses `glm -p` or `gpt -p`. The saver guard refuses Claude writers at L1-L3 (dispatch.md step 3). The skill passes only the slice spec — not surrounding context — so the
 Tier-1 rule is a lookup against the file, never something the orchestrator has to remember.
 
 ## Sprint file

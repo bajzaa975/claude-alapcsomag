@@ -143,6 +143,7 @@ for (const lvl of ['quality', 'light']) test(`L1 ${lvl}: only Opus review, Fable
         const d = withModel(c, t, model, tool);
         isDeny(d, `${tool} ${t} ${model}`);
         assert.match(d.reason, /GPT_MODEL=sol.*GPT_MODEL=astra.*gpt -p .*--settings "/);
+        assert.match(d.reason, /GPT sol low -> GPT sol high -> real programming/);
         assert.match(d.reason, /GPT off: use L1, only GLM/); assert.doesNotMatch(d.reason, /fallback-ok/);
       }
     }
@@ -255,6 +256,7 @@ test('the writer-agent deny at L1 and L3 carries the level rule, with a valid ma
             if (t !== 'general-purpose') { assert.match(d.reason, /as outside it\. Hand it to a headless worker: FLASH: /); assert.doesNotMatch(d.reason, /own thread/); }
             assert.match(d.reason, /FLASH: glm -p --permission-mode bypassPermissions --settings "/);
             assert.match(d.reason, /GPT: GPT_MODEL=sol GPT_EFFORT=low gpt -p --permission-mode bypassPermissions --settings "/);
+            assert.match(d.reason, /2 failed test rounds.*GPT sol high -> real programming.*Flash unavailable: GPT sol low -> GPT sol high/);
             assert.match(d.reason, /GLM and GPT both down: the task parks and ONE info card is posted per episode; never a Claude helper, and worker --fallback-ok opens nothing here/);
           }
           assert.doesNotMatch(d.reason, /fallback writers pass|never a reason to stop or to ask the owner/);
@@ -515,6 +517,7 @@ test('L2 and L3 on Anthropic: file-edit tools deny outside runtime/, ~/.claude/ 
         assert.match(d.reason, /gpt -p first/);
         assert.match(d.reason, /gpt -p --permission-mode bypassPermissions --settings "[^"]+worker-deny\.settings\.json"/);
         assert.match(d.reason, /Real programming that failed on astra low: retry once with GPT_EFFORT=medium; GPT still failing: glm -p on glm_model \(glm-5\.4\)/);
+        assert.match(d.reason, /2 failed test rounds.*GPT sol high -> real programming.*Flash unavailable: GPT sol low -> GPT sol high/);
         assert.match(d.reason, /Owner override: type ! worker --level 0 in the prompt\.$/);
       } else assert.match(d.reason, /^saver-guard: this session is at L3 \(tight\) but runs on Claude, so it writes no code itself: code goes to a headless worker\. FLASH: glm -p /);   // L3 on Claude: the L1 table text
       isDeny(call(c, 'Write', { file_path: path.join(c.cwd, 'a.js'), content: 'x' }), 'Write');

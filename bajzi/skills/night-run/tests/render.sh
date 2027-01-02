@@ -195,7 +195,7 @@ for level in light quality; do
   grep -Fq "gpt -p --permission-mode bypassPermissions --settings \"$(realpath "$skill/../../lib/worker-deny.settings.json")\"" "$BRIEF"
   grep -Fq 'bajzi:reviewer` with model opus, effort medium' "$BRIEF"
   grep -Fq 'high for Tier 1 or unknown' "$BRIEF"
-  for phrase in 'sol low' 'astra low' 'astra medium' 'astra high' 'reason=gpt' 'squash-merge'; do
+  for phrase in 'sol low -> sol high -> real programming (astra low)' 'astra low' 'astra medium' 'astra high' 'reason=gpt' 'squash-merge'; do
     grep -Fq "$phrase" "$BRIEF"
   done
   if grep -Eq 'glm -p|Sonnet|external review|bajzi:(implementer|fixer)|<!-- QUALITY' "$BRIEF"; then exit 1; fi
