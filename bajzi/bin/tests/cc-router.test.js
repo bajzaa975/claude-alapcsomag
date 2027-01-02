@@ -1634,7 +1634,7 @@ test('worker --fallback-ok: retired inside and outside peak and quota; no marker
   const withLimit = reset_at => {   // a fake HOME that already holds glm-limit.json
     const h = fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-lim-home-'));
     fs.mkdirSync(path.join(h, '.claude', 'bajzi'), { recursive: true });
-    fs.writeFileSync(path.join(h, '.claude', 'bajzi', 'glm-limit.json'), JSON.stringify({ until:reset_at, reason:'5h' }));
+    fs.writeFileSync(path.join(h, '.claude', 'bajzi', 'glm-limit.json'), JSON.stringify({ until:reset_at, reason:'5h', seen:'2026-12-07T20:30:00Z' }));
     return { h, r: run('worker', ['--fallback-ok'], { HOME: h, USERPROFILE: h, CC_ROUTER_NOW: '2026-12-07T20:30:00Z' }) };
   };
   const past = withLimit('2026-12-07T20:00:00.000Z');   // the limit is over
@@ -1659,7 +1659,7 @@ test('worker --fallback-ok: retired inside and outside peak and quota; no marker
 });
 
 const LIMIT_LINE = 'API Error: Request rejected (429) · [1308][Usage limit reached for 5 hour. Your limit will reset at 2026-12-08 06:27:05][req-7f3a]\n';
-const OUR_LINE = /\[glm\] GLM off: 5h quota until 2026-12-07T22:27:05\.000Z\. L[03], only GPT .*SAVER-USE.md.*Do not retry; no approval card\..*git status.*\n/;
+const OUR_LINE = /\[glm\] GLM off: 5h quota until 2026-12-07T22:27:05\.000Z \(new work can recheck within 30 minutes\)\. L[03], only GPT .*SAVER-USE.md.*Do not retry; no approval card\..*git status.*\n/;
 test('GLM 5-hour limit: a print launch whose output carries [1308] (stdout, stderr, after other output, glm or worker -p, split across chunks) passes its bytes through, writes glm-limit.json with the reset time in UTC and exits 76', () => {
   for (const [entry, mode] of [['glm', ''], ['worker', 'tight']]) {
     for (const [out, err] of [[LIMIT_LINE, ''], ['', LIMIT_LINE], ['partial answer\n', 'warn\n' + LIMIT_LINE + 'after\n']]) {
@@ -1668,7 +1668,7 @@ test('GLM 5-hour limit: a print launch whose output carries [1308] (stdout, stde
       assert.strictEqual(r.stdout, out, 'stdout byte-identical');
       assert.strictEqual(r.stderr.replace(OUR_LINE, ''), err, 'stderr byte-identical around our one line');
       assert.match(r.stderr, OUR_LINE);
-      assert.deepStrictEqual(jsonOf(stateFile(r, 'glm-limit.json')), { until: '2026-12-07T22:27:05.000Z', reason:'5h', unknown:false });   // 06:27:05 at UTC+8 = 22:27:05 UTC the day before
+      assert.deepStrictEqual(jsonOf(stateFile(r, 'glm-limit.json')), { until: '2026-12-07T22:27:05.000Z', reason:'5h', unknown:false, seen:'2026-12-07T20:00:00.000Z' });   // 06:27:05 at UTC+8 = 22:27:05 UTC the day before
     }
   }
   const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-fake-')), 'fake-split.js');   // the line arrives in two chunks
@@ -1693,7 +1693,7 @@ test('GLM launch without a readable [1308]: the child exit code passes and no gl
   assert.match(bare.stderr, /GLM off: 5h quota until \?.*only GPT.*Do not retry/);
   assert.strictEqual(jsonOf(stateFile(bare, 'glm-limit.json')).unknown, true);
 });
-test('quota blocks approval until reset and cannot open Claude writers', () => {
+test('a fresh quota refusal blocks approval and cannot open Claude writers', () => {
   const h = fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-lim-home-'));
   const hit = run('glm', ['-p', 'x'], Object.assign({ HOME: h, USERPROFILE: h, CC_ROUTER_NOW: '2026-12-07T20:00:00Z' }, noisyFake(LIMIT_LINE, '', 1)));
   assert.strictEqual(hit.code, 76, hit.stderr);
@@ -1701,6 +1701,47 @@ test('quota blocks approval until reset and cannot open Claude writers', () => {
   assert.strictEqual(ok.code, 64, ok.stderr);
   assert.strictEqual(jsonOf(path.join(h,'.claude','bajzi','fallback-ok.json')),null);
 });
+
+for (const provider of ['glm', 'gpt']) {
+  test(`${provider} -p: a monthly limit can clear early; only another failed launch renews it`, t => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-lim-home-'));
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    const file = path.join(home, '.claude', 'bajzi', provider+'-limit.json');
+    const at = minute => new Date(Date.parse('2026-12-29T01:00:00Z') + minute*60000).toISOString();
+    const launch = (minute, extra) => run(provider, ['-p', 'run'], {
+      HOME: home, USERPROFILE: home, GPT_ROUTER_KEY: 'test', CC_ROUTER_NOW: at(minute), ...extra,
+    });
+    const limited = until => noisyFake(provider === 'glm'
+      ? `[1310][Monthly usage limit reached. Reset at ${until}]\n`
+      : `API Error: 429 monthly usage limit reached {"resets_at":${Date.parse(until)/1000}}\n`, '', 1);
+    const refused = (minute, until) => {
+      const r = launch(minute);
+      assert.strictEqual(r.code, 76, r.stderr);
+      assert.strictEqual(r.stdout, '');
+      assert.ok(r.stderr.includes('monthly quota until ' + until), r.stderr);
+      assert.match(r.stderr, /recheck within 30 minutes.*Do not retry/);
+    };
+    const until = at(5*1440);
+    assert.strictEqual(launch(0, limited(until)).code, 76);
+    const original = { until, reason:'monthly', unknown:false, seen:at(0) };
+    assert.deepStrictEqual(jsonOf(file), original);
+    refused(29, until);
+    assert.ok(launch(31).childEnv); // quota cleared early; no write on success
+    assert.deepStrictEqual(jsonOf(file), original);
+
+    const next = at(6*1440);
+    const hit = launch(32, limited(next));
+    assert.strictEqual(hit.code, 76, hit.stderr);
+    assert.match(hit.stdout, /[Mm]onthly usage limit reached/);
+    assert.deepStrictEqual(jsonOf(file), { ...original, until:next, seen:at(32) });
+    refused(33, next);
+    refused(61, next);
+    assert.ok(launch(62).childEnv);
+
+    fs.writeFileSync(file, JSON.stringify({ until, reason:'monthly' })); // legacy record
+    assert.ok(launch(63).childEnv);
+  });
+}
 
 function balanceSandbox(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-balance-'));

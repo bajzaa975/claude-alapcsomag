@@ -2,6 +2,9 @@
 
 Newest first. Technical detail per component: [`docs/bajzi-package-spec.md`](docs/bajzi-package-spec.md).
 
+## 2.0.2
+- If GLM or GPT gets an early quota reset, new work can use it again within 30 minutes. The owner does not need to do anything.
+
 ## 2.0.1
 - To speed up the git target guard, each session start now writes its own checkout registry record before removing records older than 24 hours instead of 7 days. Status files still keep 7 days of history.
 - Known limits: several hundred sessions in one day can still make the guard slow on a slow drive. The first session start after the update begins cleanup, which may take several starts to finish. Readers requesting more than 24 hours of history won’t find older records in the registry after cleanup.

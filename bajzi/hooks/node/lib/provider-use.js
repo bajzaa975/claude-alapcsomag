@@ -6,6 +6,8 @@ const os = require('node:os');
 const { randomUUID } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const DAY = 86400000;
+const RECHECK_MS = 30 * 60000;
+const CLOCK_SKEW_MS = 5 * 60000;
 const file = (home, name) => path.join(home, '.claude', 'bajzi', name);
 const providers = ['gpt', 'glm'];
 const words = [...providers, 'both'];
@@ -60,15 +62,18 @@ function quota(provider, line, now) {
     : code === '1308' || /5[- ]hour/i.test(line) ? '5h' : 'limit';
   const reset = parseReset(line, provider);
   const unknown = !sane(reset,now);
-  return {until:new Date(unknown ? now + 1800000 : reset).toISOString(), reason, unknown};
+  return {until:new Date(unknown ? now + RECHECK_MS : reset).toISOString(), reason, unknown};
 }
-function record(home, provider, hit) {
-  atomic(file(home, provider+'-limit.json'), JSON.stringify(hit)+'\n');
+function record(home, provider, hit, now = Date.now()) {
+  atomic(file(home, provider+'-limit.json'), JSON.stringify({...hit, seen:new Date(now).toISOString()})+'\n');
 }
 function outage(home, provider, now) {
   try {
     const o = JSON.parse(read(file(home, provider+'-limit.json')));
-    if (sane(instant(o.until),now) && ['5h','7d','monthly','limit'].includes(o.reason) &&
+    // Age only the observation, not the reset displayed to the owner. Never refresh on read.
+    const seen = instant(o.seen);
+    if (seen <= now + CLOCK_SKEW_MS && now < seen + RECHECK_MS &&
+        sane(instant(o.until),now) && ['5h','7d','monthly','limit'].includes(o.reason) &&
         (o.unknown === undefined || typeof o.unknown === 'boolean')) return o;
   } catch { /* absent or invalid */ }
   return null;
@@ -95,6 +100,10 @@ function label(p, o, now) {
   if (!o) return name+' on';
   if (o.reason === 'you') return name+' off (you)';
   return `${name} off ${o.reason} -> ${o.unknown ? '?' : localTime(instant(o.until),now)}`;
+}
+// Keep status labels compact; explain quota expiry once in longer replies.
+function quotaNote(s) {
+  return providers.some(p => s.outages[p]) ? ' New work can recheck quota within 30 minutes.' : '';
 }
 function labels(state, level = 2) {
   return providers.slice(0,level).map(p=>label(p,state.off[p],state.now));
@@ -164,14 +173,14 @@ function command(name,args,home,cwd,now,{ promptReply = false } = {}) {
   const route = {both:'L1: GPT writes. L2: both providers.',none:park,
     glm:'L1 and L2: GLM writes; L1 Opus reviews.',gpt:'L1 unchanged. L2: GPT writes; Haiku reads.'}[s.only];
   const result = promptReply && v ? `Done: machine switch is now ${s.choice}.\nWrote ${v} to ${file(home,'use')}.\n` : `Machine switch: ${s.choice}. `;
-  return result+`Quota outages: ${providers.map(p=>label(p,s.outages[p],s.now)).join(', ')}.\n`+
+  return result+`Quota outages: ${providers.map(p=>label(p,s.outages[p],s.now)).join(', ')}.${quotaNote(s)}\n`+
     `Effective: ${labels(s).join(', ')}. ${route} ${s.only !== 'both' ? 'L2 review: '+reviewer(home,cwd)+'. ' : ''}`+
     'Running tasks finish. Undo: /bajzi:use both (does not clear outages).';
 }
 function session(home,cwd,level,mdir,now) {
   const s = effective(home,now);
   if (s.only === 'both') return '';
-  const summary = `SAVER-USE override: ${labels(s).join('; ')}.`;
+  const summary = `SAVER-USE override: ${labels(s).join('; ')}.${quotaNote(s)}`;
   if (level === 'tight') return summary+' '+(s.only === 'none' ? park : '75/76/77: provider down; follow L3 fallback or park, no retry or Claude writer.');
   const review = level === 'glm' ? ` Review: ${reviewer(home,cwd)}, no card.` : '';
   if (s.only === 'none') return summary+' '+park+review;

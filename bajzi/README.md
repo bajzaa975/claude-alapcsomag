@@ -179,7 +179,7 @@ Type `/bajzi:use glm`, `/bajzi:use gpt` or `/bajzi:use both` to choose providers
 
 When either provider is off, L2 uses the remaining one and `bajzi:reviewer` (Sonnet xhigh; Opus high on top projects). `/bajzi:top on` or `off` in a repo updates this machine's list; `/bajzi:top` lists it. Linked worktrees share the main repo. Plain shell: `worker --top [on|off]`. No writers available: park and post one info card per episode.
 
-The line shows GPT at L1 and both at L2/L3, plus `top` on listed projects. `on` means no known outage. Off shows owner, weekday peak or quota and local reset (`?` if unknown; recheck after 30 minutes). A quota resets automatically, independently of the switch.
+The line shows GPT at L1 and both at L2/L3, plus `top` on listed projects. `on` means no known outage. Off shows owner, weekday peak or quota and local reset (`?` if unknown). New work can use the provider again at the reported reset or after 30 minutes, whichever comes first. This does not change the switch or the weekday peak window.
 
 ## Adding a new tool
 

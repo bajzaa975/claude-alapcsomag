@@ -823,7 +823,7 @@ done
     for kind in expired normal unlisted; do
         rm -f "$viol" "$mk/glm-limit.json"
         [ "$kind" != unlisted ] || rm -f "$mk/top-projects"
-        [ "$kind" = normal ] || printf '%s\n' '{"reason":"5h","until":"2026-12-29T02:00:00Z"}' > "$mk/glm-limit.json"
+        [ "$kind" = normal ] || printf '%s\n' '{"reason":"5h","until":"2026-12-29T02:00:00Z","seen":"2026-12-29T01:00:00Z"}' > "$mk/glm-limit.json"
         payload=$(printf '{"session_id":"test","tool_use_id":"%s","tool_name":"Agent","tool_input":{"subagent_type":"bajzi:reviewer","model":"opus"},"cwd":"%s"}' "$kind" "$FAKE_CWD")
         printf '%s' "$payload" | env -u ANTHROPIC_BASE_URL HOME="$FAKE_HOME" CC_WORKER_MODE=glm CLAUDE_PROJECT_DIR="$FAKE_CWD" \
             node -e 'const d=require(process.argv[1]).check(JSON.parse(require("fs").readFileSync(0)),{now:new Date("2026-12-29T01:00:00Z")}); if (!!d !== (process.argv[2] === "unlisted")) process.exit(1)' "$BAJZI_DIR/hooks/node/saver-guard.js" "$kind" || exit 1

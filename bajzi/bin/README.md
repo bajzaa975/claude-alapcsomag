@@ -33,7 +33,7 @@ cannot start the `claude` binary.
 
 ## Provider availability
 
-`worker --use [glm|gpt|both]` and `worker --top [on|off]` are owner controls for this machine. See `../skills/mode/SAVER-USE.md`. Headless launches check the switch, weekday peak and quota before credentials or spawn. Both GPT and GLM print launches forward the child's output, recording confirmed limits until reset (unknown: try again after 30 minutes). Interactive launches warn but keep inherited stdio. No Claude writer fallback at L1-L3.
+`worker --use [glm|gpt|both]` and `worker --top [on|off]` are owner controls for this machine. See `../skills/mode/SAVER-USE.md`. Headless launches check the switch, weekday peak and quota before credentials or spawn. Both GPT and GLM print launches forward the child's output, recording confirmed limits for 30 minutes at most, or less if the provider resets sooner. The next eligible launch checks with the provider. Only a new quota failure starts another interval. Interactive launches warn but keep inherited stdio. No Claude writer fallback at L1-L3.
 
 
 The level is per session when set from inside a session. `--level`/`--set` run from a Claude

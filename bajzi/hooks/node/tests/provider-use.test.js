@@ -98,6 +98,44 @@ test('quota trip and expiry on both launchers, overlapping owner switch and two 
   fs.unlinkSync(file('glm-limit.json')); assert.match(launch('gpt').stderr,/park.*ONE info card/);
 });
 
+for (const p of ['glm','gpt']) {
+  const until = '2027-01-02T01:05:00Z';
+  const name = p.toUpperCase();
+  test(`${name}: quota expires at 30 minutes or reset; allow at most five minutes of clock skew`, t => {
+    const {home,write} = fixture(t);
+    const {effective} = require('../lib/provider-use');
+    const off = (seen, at = nowMs, reset = until) => {
+      write(p+'-limit.json',JSON.stringify({reason:'monthly',until:reset,seen}));
+      return effective(home,at).off[p];
+    };
+    for (const seen of [undefined,null,nowMs,'bad','2026-12-29T01:00:00','2026-12-29T01:05:00.001Z'])
+      assert.equal(off(seen),null);
+    assert.equal(off('2026-12-29T01:05:00Z').until,until);
+    assert.equal(off(clock,nowMs+1800000-1).until,until);
+    assert.equal(off(clock,nowMs+1800000),null);
+    assert.equal(off(clock,nowMs+60000,'2026-12-29T01:01:00Z'),null);
+  });
+
+  test(`${name}: status line, saver guard, SessionStart and router agree before and after recheck`, t => {
+    const {line,guard,session,launch,write} = fixture(t);
+    const reviewer = {subagent_type:'bajzi:reviewer',model:'opus'};
+    const local = require('../lib/provider-use').localTime(Date.parse(until),nowMs);
+    write(p+'-limit.json',JSON.stringify({reason:'monthly',until,seen:clock}));
+    for (const [at,blocked] of [['2026-12-29T01:29:00Z',true],['2026-12-29T01:31:00Z',false]]) {
+      const opts = {CC_ROUTER_NOW:at};
+      const status = line('glm',at);
+      const label = blocked ? `${name} off monthly -> ${local}` : `${name} on`;
+      assert.ok(status.split(' · ').includes(label),status); // no extra width for the recheck note
+      assert.equal(guard(reviewer,{},undefined,at)?.kind,blocked ? 'deny' : undefined);
+      assert.equal(session('glm',opts).includes('SAVER-USE override:'),blocked);
+      assert.equal(launch('worker',['--use'],opts).stdout.includes('recheck quota within 30 minutes'),blocked);
+      assert.equal(launch(p,undefined,opts).status,blocked ? 76 : 0);
+    }
+    write('use',p === 'glm' ? 'gpt' : 'glm');
+    assert.equal(launch(p,undefined,{CC_ROUTER_NOW:'2026-12-29T01:31:00Z'}).status,77);
+  });
+}
+
 test('simultaneous routers leave one complete outage file and no temporary files', async t => {
   const {cwd,env,router,file,dir} = fixture(t);
   const results = await Promise.allSettled([1,2].map(() => promisify(execFile)(process.execPath,[router,'-p','run'],{cwd,env:{...env,CC_ROUTER_ENTRY:'glm',FAIL:limit}})));
@@ -108,7 +146,7 @@ test('simultaneous routers leave one complete outage file and no temporary files
 
 test('bad files fail open; no reset uses a hidden 30-minute retry; rate/plan and prose are not outages', t => {
   const {write,launch,line,file} = fixture(t);
-  for (const text of ['oops','null','{}',...['oops','2099-01-01T00:00:00Z','2026-12-29T00:59:00Z'].map(until=>JSON.stringify({until,reason:'5h'}))]) {
+  for (const text of ['oops','null','{}',...['oops','2099-01-01T00:00:00Z','2026-12-29T00:59:00Z'].map(until=>JSON.stringify({until,reason:'5h',seen:clock}))]) {
     write('glm-limit.json',text); assert.equal(launch('glm').status,0); assert.match(line(),/GLM on/);
   }
   for (const code of [1302,1305,1311]) assert.equal(launch('glm',undefined,{FAIL:`[${code}][weekly usage limit reached]`}).status,1);
@@ -204,13 +242,16 @@ test('provider messages, not example output, identify long windows and invalid r
 test('overlapping GLM outages display the later reset on every surface', t => {
   const {write,line,session,launch} = fixture(t);
   const until = '2027-01-02T01:05:00Z';
-  write('glm-limit.json',JSON.stringify({reason:'7d',until}));
+  write('glm-limit.json',JSON.stringify({reason:'7d',until,seen:peak}));
   const local = require('../lib/provider-use').localTime(Date.parse(until),Date.parse(peak));
   assert.ok(line('glm',peak).includes('GLM off 7d -> '+local));
   assert.match(session('glm',{CC_ROUTER_NOW:peak}),/GLM off 7d -> Sat 02:05/);
   const r = launch('glm',undefined,{CC_ROUTER_NOW:peak});
   assert.equal(r.status,76); assert.ok(r.stderr.includes('7d quota until '+until));
-  write('glm-limit.json',JSON.stringify({reason:'5h',until:'2026-12-29T09:00:00Z'}));
+  const later = '2026-12-29T08:31:00Z';
+  assert.match(line('glm',later),/GLM off peak/);
+  assert.equal(launch('glm',undefined,{CC_ROUTER_NOW:later}).status,75);
+  write('glm-limit.json',JSON.stringify({reason:'5h',until:'2026-12-29T09:00:00Z',seen:peak}));
   assert.match(line('glm',peak),/GLM off peak/);
   assert.equal(launch('glm',undefined,{CC_ROUTER_NOW:peak}).status,75);
 });

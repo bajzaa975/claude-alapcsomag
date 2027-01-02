@@ -1,6 +1,6 @@
 # Provider overrides
 
-These replace conflicting level rows for new work only. On 75 (weekday peak), 76 (quota) or 77 (owner), do not retry that provider. Before takeover wait for the first writer to stop, inspect `git status`, then continue the partial change or reset only that worker's files. Never two writers. If neither provider can write, park with ONE info card per episode; never use a Claude writer.
+These replace conflicting level rows for new work only. On 75 (weekday peak), 76 (quota) or 77 (owner), do not retry that provider for the same task. For new work, a quota refusal expires at reset or after 30 minutes, whichever comes first. No owner action is needed. Before takeover wait for the first writer to stop, inspect `git status`, then continue the partial change or reset only that worker's files. Never two writers. If neither provider can write, park with ONE info card per episode; never use a Claude writer.
 
 ## L1, only GPT
 No table change. GPT writes, Haiku reads, Opus reviews.

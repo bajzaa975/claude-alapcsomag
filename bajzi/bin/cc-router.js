@@ -636,8 +636,8 @@ function availability(now, reported) {
 function refusal(p, down) {
   const name = p.toUpperCase();
   if (down.reason === 'you') return `${name} off (you)`;
-  const why = down.reason === 'peak' ? 'Z.ai peak window' : `${down.reason} quota`;
-  return `${name} off: ${why} until ${down.unknown ? '? (check again in 30 minutes)' : down.until}`;
+  if (down.reason === 'peak') return `${name} off: Z.ai peak window until ${down.until}`;
+  return `${name} off: ${down.reason} quota until ${down.unknown ? '?' : down.until} (new work can recheck within 30 minutes)`;
 }
 let gptOff = false;
 if (provider === 'gpt' || provider === 'glm') {
@@ -887,7 +887,7 @@ function inspect(line) {
 }
 function reportLimit(hit) {
   const now = routerNow().getTime();
-  try { use.record(os.homedir(), provider, hit); } catch { /* a bad state directory cannot swallow exit 76 */ }
+  try { use.record(os.homedir(), provider, hit, now); } catch { /* a bad state directory cannot swallow exit 76 */ }
   const state = availability(now, { [provider]:hit });
   process.stderr.write(`[${provider}] ${refusal(provider, hit)}. ${guidance(state)}\n`);
 }
