@@ -734,6 +734,18 @@ test('R1 SAVER-L3.md: the default L3 main is the GPT session; a manual Claude ma
   assert.doesNotMatch(l3, /L3 TABLE, task -> GLM rung|Claude fallback|worker --fallback-ok|THIS SESSION RUNS ON GLM|glm_orchestrator_model|effort max|IN THIS SESSION|no Claude model is reachable/);
 });
 
+test('GLM sessions route real programming separately from the mechanical GPT fallback', () => {
+  const g = MODE('GLM-SESSION.md');
+  const table = g.split('Everything else')[0];
+  assert.match(table, /^  real programming \(Tier 2\/3\).*WRITE.*FIX/m);
+  assert.match(g, /real programming.*GPT_MODEL=astra GPT_EFFORT=low/);
+});
+
+test('GPT sessions never send escalated mechanical work back to Flash', () => {
+  const row = MODE('GPT-SESSION.md').split('\n').find(line => line.startsWith('  real programming'));
+  assert.match(row, /after Sol high[^.]*never return to FLASH/i);
+});
+
 // R1g: GLM-SESSION.md (a session started with `glm`, a night story) keeps the GLM-session table; on a GLM peak or
 // limit a WRITE or FIX falls back to the GPT rung first and parks when GPT is down too; there is still no Claude
 // fallback from a GLM session.

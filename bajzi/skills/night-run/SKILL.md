@@ -752,10 +752,14 @@ entry (GLM does not serve the Claude family; `{{REVIEWER_MODEL}}` in BRIEF.md is
 unchanged and the review is queued instead, below).
 
 At L0 set `CLAUDE_BIN="claude"` and `MODEL="<reviewer allow-list entry [0]>"` (the `--first` read
-PHASE A step 0 wrote). This selects the main model only. Mechanical Tier 2/3 implementation or fix (docs, rename, config, located one-file fix, small wiring, test-only): L0 Sonnet low -> Sonnet medium after failure, then the day-run ladder; L1 sol low -> sol high -> real programming (astra low). If unclear, use real programming. Pin `CC_WORKER_MODE=claude` for stories, report, smoke, triage and supervisor. Remove both `Bash(glm *)` and `Bash(gpt *)` from the L0 settings. Review with a fresh `general-purpose` Claude agent with a shell each round, no fallback card. Use a separate fresh `general-purpose` Claude agent for fixes (model `sonnet`). Pass each model explicitly. Opus writer -> model `sonnet`, effort high; Sonnet or unknown writer -> model `opus`, effort medium for Tier 2/3 or high for Tier 1/unknown. At L1 set `CLAUDE_BIN="claude"`, `MODEL="fable"` and `STORY_EFFORT="medium"`;
+PHASE A step 0 wrote). This selects the main model only. Pin `CC_WORKER_MODE=claude` for stories, report, smoke, triage and supervisor. Remove both `Bash(glm *)` and `Bash(gpt *)` from the L0 settings. Review with a fresh `general-purpose` Claude agent with a shell each round, no fallback card. Use a separate fresh `general-purpose` Claude agent for fixes (model `sonnet`). Pass each model explicitly. Opus writer -> model `sonnet`, effort high; Sonnet or unknown writer -> model `opus`, effort medium for Tier 2/3 or high for Tier 1/unknown.
+
+At L1 set `CLAUDE_BIN="claude"`, `MODEL="fable"` and `STORY_EFFORT="medium"`;
 remove the STORY_EFFORT override at every other level. Only L1 renders `Bash(gpt *)` in the allowlist;
 keep `gh pr merge` as at L0. At L0/L1 for triage and supervisor, ONLY when the `# off:` marker line is present (the GLM render's), delete the `WATCH_TRIAGE="0"` / `SUPERVISE="0"` lines and the `# off:` line
 the L2/L3 render added, put back each `# was-` line that is not `none` as the owner's own line, then delete the `# was-` lines. Without the `# off:` marker leave both keys exactly as they are (they are the owner's own).
+
+Mechanical Tier 2/3 implementation or fix (docs, rename, config, located one-file fix, small wiring, test-only): L0 Sonnet low -> Sonnet medium after failure, then the day-run ladder; L1 sol low -> sol high -> real programming (astra low). If unclear, use real programming.
 
 The BRIEF.md render takes the Quality variant at L1: GPT writers with the worker deny settings,
 `bajzi:reviewer` model opus (medium for Tier 2/3, high for Tier 1 or unknown), then the L0 merge flow.

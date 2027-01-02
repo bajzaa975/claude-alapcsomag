@@ -439,6 +439,12 @@ test('peak check parses the deadline as LOCAL time: TZ-independent result', () =
   has(d, 'append the local offset (`date +%z`, e.g. `2026-10-07 04:30 +0900`) to `<deadline>`');
 });
 
+test('L0 night brief spells out the mechanical retry ladder without relying on day-run rules', () => {
+  const models = flat(variant('DELEGATION_MODELS', 'l0'));
+  assert.doesNotMatch(models, /day-run ladder/i);
+  assert.match(models, /Sonnet low -> Sonnet medium after failure .* -> orchestrator -> park/);
+});
+
 test('L0 variant extracted by the documented rule reproduces the Claude-tier text around both placeholders', () => {
   has(flat(phase('## PHASE C', '## PHASE D')), "the lines strictly between the two fence lines, joined with a single newline, no trailing newline, and the closing fence's indent is not part of it");
   const body = BRIEF.slice(BRIEF.indexOf('\n-->'))

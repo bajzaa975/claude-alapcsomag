@@ -32,6 +32,16 @@ test('each level has one short, populated table', () => {
   for (const row of page.match(/^\|.*$/gm) || []) assert.ok(row.split('|').length <= 6, row);
 });
 
+test('critical builds start high and reproducible debugging reaches the main session at Level 0', () => {
+  const l0 = page.split('## Level 0')[1].split('## ')[0];
+  assert.match(l0, /^\| Full build \| [^|]*high for critical builds[^|]*\|/m);
+  assert.match(l0, /^\| Debug a reproducible failure \| Sonnet high \| Fresh Sonnet, then Opus, then main session \|/m);
+});
+
+test('the default Level 3 main waits for other unavailable GLM steps', () => {
+  assert.match(page, /Level 3 with GPT[^.]*queue[^.]*or park/i);
+});
+
 test('routing help matches the current rules fingerprint', () => {
   const hash = createHash('sha256');
   for (const name of ['DAY-RUN-RULES.md', 'SAVER-L1.md', 'SAVER-RULES.md', 'SAVER-L3-CLAUDE.md', 'GPT-SESSION.md', 'SAVER-USE.md']) {

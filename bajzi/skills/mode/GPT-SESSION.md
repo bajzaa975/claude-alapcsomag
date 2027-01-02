@@ -6,7 +6,7 @@ TABLE, task class -> model and effort -> fallback (the class picks the model AND
   locate / map / search, tests/lint/build, a file > 300 lines (summary only) -> a read-only sub-agent of this session (served by GPT), effort low; paths, counts and the first failing assertion only -> GLM flash high: FLASH -> park.
   WRITE or FIX a simple (Tier 2/3) slice -> GLM flash high: FLASH -> GPT sol high -> real programming (GPT astra low); step up from FLASH after 2 failed test rounds.
   Simple means mechanical (docs, rename, config, located one-file fix, small wiring, test-only); if unclear, use real programming. For Sol use the programming command below with GPT_MODEL=sol and GPT_EFFORT=low or high. Advance after each failed Sol attempt.
-  real programming (Tier 2/3) -> GPT_MODEL=astra GPT_EFFORT=low gpt -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" "<task>" -> GLM flash high: FLASH -> park.
+  real programming (Tier 2/3) -> GPT_MODEL=astra GPT_EFFORT=low gpt -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" "<task>" -> GLM flash high: FLASH -> park. Exception: after Sol high, never return to FLASH; park if the GPT programming attempts fail or GPT is unavailable.
   a Tier 1 or risk-bearing slice, critical build, debugging without a repro -> GPT_MODEL=astra GPT_EFFORT=high gpt -p --permission-mode bypassPermissions --settings "{{WORKER_SETTINGS}}" "<task>" -> glm_model high: G54 -> park.
   documents > 100 lines -> GPT_MODEL=sol GPT_EFFORT=medium gpt -p ... -> glm_model high: G54.
   debugging with a repro -> glm_model high off-peak: G54 -> GPT astra high.

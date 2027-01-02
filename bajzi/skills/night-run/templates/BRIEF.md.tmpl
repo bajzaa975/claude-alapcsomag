@@ -136,7 +136,8 @@ there is no Claude fallback.
 `glm -p` for implementation, TDD, fixes and any judgment call the story
   hinges on; documents over 100 lines also via `glm -p`; `glm -p --model haiku`
   for exploration, single-fact lookups, log grepping, and running or
-  summarising tests.
+  summarising tests. Spend
+  model capability where judgment is needed and not elsewhere.
   ```
 
   DELEGATION VARIANT L1 (Quality):
@@ -183,11 +184,12 @@ Keep section 2 routing even if the runner switches from Fable to Opus.
 
   DELEGATION_MODELS:
   ```
-Mechanical Tier 2/3 implementation or fix (docs, rename, config, located one-file fix, small wiring, test-only): Sonnet low -> Sonnet medium after failure, then the day-run ladder. If unclear, use real programming.
 Sonnet for implementation, TDD (`bajzi:implementer` where a slice exists),
   fixes (section 4.2) and documents over 100 lines; `{{MODEL}}` only for a judgment call
   the story hinges on; Haiku for exploration, single-fact lookups, log grepping,
-  and running or summarising tests.
+  and running or summarising tests. Spend
+  model capability where judgment is needed and not elsewhere.
+- Mechanical Tier 2/3 implementation or fix (docs, rename, config, located one-file fix, small wiring, test-only): Sonnet low -> Sonnet medium after failure (fresh agent) -> orchestrator -> park. If unclear, use real programming.
   ```
 
   QUALITY / OTHERWISE blocks select L1 / all other levels. The non-L1
@@ -940,8 +942,7 @@ report session and the 30-minute supervisor carry them out.
   attempt to change it.
 - **Choose the reviewer by writer model** each round (section 4.1). Pass the model explicitly.
 - **Every other sub-agent's model is your choice**, per the table in section 2:
-  {{DELEGATION_MODELS}} Spend
-  model capability where judgment is needed and not elsewhere.
+  {{DELEGATION_MODELS}}
 - State the model and the reason in the first line of every dispatch prompt.
 - **On a manual Claude main at L3:** use the L3 Claude-main table
   (`SAVER-L3-CLAUDE.md`) instead: headless GLM/GPT writers, external review by writer family,

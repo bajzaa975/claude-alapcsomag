@@ -128,8 +128,9 @@ Check the install with `claude plugin list`.
   code by default (the slices and their fixes go to `gpt -p` at L1 and to routed `glm -p` or `gpt -p` workers at L2/L3; see SAVER-USE.md for provider overrides; see Saver levels). Design and planning stay on the session's own model; the DESIGN line under the table says whether a critical design decision may go to an Opus sub-agent (never in an Amy project). Escalation ladder:
   sonnet round 1, fresh sonnet round 2, the orchestrator round 3, then park (debugging keeps an opus rung).
   Each class also carries a subagent effort (Claude Code 2.1.292+), passed as the Agent tool's
-  `effort` parameter: low for locating/mapping, tests/lint/build and long-file reads; medium for
-  implementation, fixes and documents; high for risk slices (and their fixes), debugging and critical builds. Your own session's effort is never changed. Briefs for
+  `effort` parameter: low for locating/mapping, tests/lint/build and long-file reads;
+  L0 mechanical Tier 2/3 implementation and fixes: Sonnet low -> Sonnet medium after failure;
+  medium for other implementation, fixes and documents; high for risk slices (and their fixes), debugging and critical builds. Your own session's effort is never changed. Briefs for
   locate/map, tests, long-file read, implement and fix end with a pacing sentence
   ("Time matters here: ..."); review, debugging and documents briefs never do.
 - **Slice** — one unit of work described in `runtime/slices/<id>.md` (tier, files it may touch,

@@ -140,8 +140,9 @@ A token-efficient working method for Claude Code and Cowork.
 
 Each agent sets `effort:` in its frontmatter (reviewer high, implementer medium,
 implementer-risk high, fixer medium, plan-critic medium; Claude Code 2.1.292+). Day-run passes the routing row's
-effort on every Claude dispatch: low for locate/map, tests and long-file reads, medium for
-implement, fix and documents, high for risk slices (and their fixes), debugging and critical builds; review follows the level below (including xhigh on GLM-5.4 for GPT code at L2/L3); the full gate runs once per sprint at the end of the review loop. Your own session effort is never changed. Briefs for locate/map, tests, long-file read,
+effort on every Claude dispatch: low for locate/map, tests and long-file reads;
+L0 mechanical Tier 2/3 implementation and fixes: Sonnet low -> Sonnet medium after failure;
+medium for other implementation, fixes and documents; high for risk slices (and their fixes), debugging and critical builds; review follows the level below (including xhigh on GLM-5.4 for GPT code at L2/L3); the full gate runs once per sprint at the end of the review loop. Your own session effort is never changed. Briefs for locate/map, tests, long-file read,
 implement and fix end with a pacing sentence; review, debugging and documents briefs never do.
 
 ## Saver levels

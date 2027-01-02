@@ -15,6 +15,14 @@ test('plugin.json and marketplace.json carry the same bajzi version', () => {
   assert.strictEqual(m.plugins.find(p => p.name === 'bajzi').version, v);
 });
 
+test('both README effort summaries qualify the medium implementation and fix default', () => {
+  for (const file of ['README.md', 'bajzi/README.md']) {
+    const text = read(path.join(ROOT, file)).replace(/\s+/g, ' ');
+    assert.doesNotMatch(text, /medium for implement(?:ation)?, fix(?:es)? and documents/i, file);
+    assert.match(text, /L0 mechanical Tier 2\/3 [^.]*Sonnet low -> Sonnet medium/i, file);
+  }
+});
+
 test('public dispatch docs distinguish mechanical work from programming', () => {
   for (const file of ['docs/slice-format.md', 'docs/dev-process.md', 'bajzi/README.md']) {
     const text = read(path.join(ROOT, file));

@@ -516,6 +516,7 @@ test('L2 and L3 on Anthropic: file-edit tools deny outside runtime/, ~/.claude/ 
         assert.match(d.reason, /^saver-guard: this session is at L2 but runs on Claude\. The main session stays on Claude and writes no code/);
         assert.match(d.reason, /gpt -p first/);
         assert.match(d.reason, /gpt -p --permission-mode bypassPermissions --settings "[^"]+worker-deny\.settings\.json"/);
+        assert.match(d.reason, /FLASH: glm -p --permission-mode bypassPermissions --settings "[^"]+" --model haiku --effort high/);
         assert.match(d.reason, /Real programming that failed on astra low: retry once with GPT_EFFORT=medium; GPT still failing: glm -p on glm_model \(glm-5\.4\)/);
         assert.match(d.reason, /2 failed test rounds.*GPT sol high -> real programming.*Flash unavailable: GPT sol low -> GPT sol high/);
         assert.match(d.reason, /Owner override: type ! worker --level 0 in the prompt\.$/);

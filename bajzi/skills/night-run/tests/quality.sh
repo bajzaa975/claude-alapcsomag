@@ -71,9 +71,12 @@ run(){
   nr_config "$nd/cfg" "$nd" "$t/base" "$t/claude" 'QUOTA_MAX_WAITS=0' "$@"
   export CALLS=$nd/calls
   setsid -w bash "$NR_RUN" --config "$nd/cfg" >"$nd/out" 2>&1
+}
+
 grep -Fq 'Sonnet low -> Sonnet medium' "$NR_SKILL_DIR/templates/BRIEF.md.tmpl"
 grep -Fq 'sol low -> sol high -> real programming' "$NR_SKILL_DIR/SKILL.md"
-}
+ok 'L0 and L1 spell out mechanical implementation and fix retries'
+
 run default
 [[ $(wc -l <"$CALLS.ids") == 2 ]] && ! grep -q -- '--effort' "$CALLS" || exit 1
 ! grep -vx claude "$CALLS.modes" || exit 1
